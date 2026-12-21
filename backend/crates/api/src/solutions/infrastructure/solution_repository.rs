@@ -1,23 +1,24 @@
 use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::application::CountedPosts;
+use domain::problems::application::{CountedPosts, ProblemRepository};
 use domain::problems::{
-    CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
+    CapsInForce, Hiding, ListedRemoval, NewTagCap, PostKind, RemovalRecord, Remover, StoredPosts,
 };
 use domain::solutions::application::{
     Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
-    PublicRepository, RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving,
-    SolutionRepository, SolutionState, Withdrawal,
+    PublicRepository, RemovedSolution, SolutionContent, SolutionEditing, SolutionPosting,
+    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
-use domain::solutions::{AddressStatement, SolutionText, WhereToUse};
+use domain::solutions::{AddressStatement, WhereToUse};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::filing;
 use super::queries::lock_visible_solution;
 use super::storage::{failed, lock_member};
-use crate::problems;
+use crate::problems::{self, PgProblemRepository, claim_tags, delete_unused_tags};
 
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
@@ -37,6 +38,10 @@ impl<'a> PgSolutionRepository<'a> {
 }
 
 impl SolutionRepository for PgSolutionRepository<'_> {
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        PgProblemRepository::new(self.pool).category_slugs().await
+    }
+
     async fn with_repository(
         &self,
         repository: &PublicRepository,
@@ -55,6 +60,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         solution: &NewSolution,
         problem: i64,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
@@ -93,6 +99,23 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                     return Ok(SolutionPosting::AlreadyASolution(existing));
                 }
             };
+            // After the insert, so that a post waiting for another of the same Repository holds no
+            // Tag; a refusal leaves the transaction uncommitted, and the Solution with it.
+            let claimed = claim_tags(
+                &mut transaction,
+                solution.posted_by,
+                solution.posted_at,
+                &[],
+                &solution.content.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(SolutionPosting::TagCapReached(reached)),
+            };
+            let categories = &solution.content.categories;
+            filing::file(&mut transaction, solution.id, categories, &tag_ids).await?;
             let statement = AddressStatement {
                 said_by: Some(solution.posted_by),
                 said_at: solution.posted_at,
@@ -111,8 +134,9 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Option<&SolutionText>,
+        content: Option<&SolutionContent>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError> {
         let edit = async {
             let mut transaction = self.pool.begin().await?;
@@ -140,16 +164,32 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             if solution.hidden {
                 return Ok(SolutionEditing::Hidden);
             }
-            let Some(text) = text else {
+            let Some(content) = content else {
                 return Ok(SolutionEditing::Refused);
             };
-            if text.is_stored_as(
+            let text = &content.text;
+            let same_text = text.is_stored_as(
                 &solution.name,
                 &solution.description,
                 solution.where_to_use.as_deref(),
-            ) {
+            );
+            if same_text && filing::is_filed_as(&mut transaction, solution.id, content).await? {
                 return Ok(SolutionEditing::Unchanged);
             }
+            let carried = filing::tags_on(&mut transaction, solution.id).await?;
+            let claimed = claim_tags(
+                &mut transaction,
+                edited_by,
+                edited_at,
+                &carried,
+                &content.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(SolutionEditing::TagCapReached(reached)),
+            };
             sqlx::query!(
                 "UPDATE solutions
                  SET name = $2, description = $3, where_to_use = $4, edited_at = $5,
@@ -163,6 +203,9 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
+            filing::unfile(&mut transaction, solution.id).await?;
+            filing::file(&mut transaction, solution.id, &content.categories, &tag_ids).await?;
+            delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
             Ok(SolutionEditing::Edited)
         };
@@ -561,8 +604,8 @@ async fn lock_to_remove(
 }
 
 /// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, every
-/// statement that it addresses a **Problem**, its **Reports** and the rows of its **Images**
-/// first, by themselves rather than through the references, as a **Problem's** removal does.
+/// statement that it addresses a **Problem**, its **Reports**, the rows of its **Images** and its
+/// links to its **Categories** and **Tags** first, with every Tag no other post carries, by themselves rather than through the references, as a **Problem's** removal does.
 /// Answers what went, the keys of the Images included, whose objects the caller deletes once
 /// this commits.
 async fn erase(
@@ -605,6 +648,9 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
+    let carried = filing::tags_on(transaction, solution_id).await?;
+    filing::unfile(transaction, solution_id).await?;
+    delete_unused_tags(transaction, &carried).await?;
     sqlx::query!("DELETE FROM solutions WHERE id = $1", solution_id)
         .execute(transaction)
         .await?;
@@ -684,8 +730,11 @@ async fn insert_solution(
     solution: &NewSolution,
 ) -> Result<Option<i64>, sqlx::Error> {
     let NewSolution {
-        repository, text, ..
+        repository,
+        content,
+        ..
     } = solution;
+    let text = &content.text;
     sqlx::query_scalar!(
         "INSERT INTO solutions (id, host, host_repository_id, path, licence, name, description,
                                 where_to_use, posted_by, created_at, updated_at)

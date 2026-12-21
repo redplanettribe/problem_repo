@@ -57,6 +57,49 @@ pub const CATEGORIES: [&str; 12] = [
     "otro",
 ];
 
+/// The rows of the **Tags** and the log of those created, as the repository of either kind of post
+/// keeps them.
+#[derive(Default)]
+pub struct TagRows {
+    /// The folded form of each **Tag** that has a row.
+    pub folded: RefCell<BTreeSet<String>>,
+    /// The log of **Tags** created: who created one, and when.
+    pub creations: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+}
+
+impl TagRows {
+    /// Whether the **Tags** of `tags` the cap counts that have no row fit `cap` for
+    /// `member_id`; if so, gives each a row and logs it as created by them at `now`, and gives
+    /// a row, logging nothing, to each Tag reached by a merge that has none.
+    pub fn create(
+        &self,
+        tags: &Tags,
+        member_id: MemberId,
+        cap: &NewTagCap,
+        now: OffsetDateTime,
+    ) -> Result<(), TagCapReached> {
+        let new: Vec<String> = tags
+            .countable()
+            .map(Tag::folded)
+            .filter(|folded| !self.folded.borrow().contains(*folded))
+            .map(str::to_owned)
+            .collect();
+        let created: Vec<_> = self
+            .creations
+            .borrow()
+            .iter()
+            .filter(|(by, at)| *by == member_id && *at > cap.counted_after())
+            .map(|(_, at)| *at)
+            .collect();
+        cap.judge(&created, new.len())?;
+        let mut rows = self.folded.borrow_mut();
+        rows.extend(tags.as_slice().iter().map(|tag| tag.folded().to_owned()));
+        let mut log = self.creations.borrow_mut();
+        log.extend(new.iter().map(|_| (member_id, now)));
+        Ok(())
+    }
+}
+
 /// The state of each **Problem**, by number, the ones **Members** posted, the **Votes**,
 /// **Reports** and **Images** on them and the records of the **Removed** ones, kept in memory. It can be told
 /// to fail, and that a **Member** left the site.
@@ -70,10 +113,7 @@ pub struct InMemoryProblems {
     /// The key of each **Image**, by the number of the **Problem** it is on.
     images: RefCell<Vec<(i64, ImageKey)>>,
     edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
-    /// The folded form of each **Tag** that has a row.
-    tags: RefCell<BTreeSet<String>>,
-    /// The log of **Tags** created: who created one, and when.
-    tag_creations: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+    tag_rows: TagRows,
     /// The folded forms refused.
     refused_tags: RefCell<BTreeSet<String>>,
     /// The display form of the **Tag** each folded form stands for, by a merge.
@@ -148,13 +188,14 @@ impl InMemoryProblems {
 
     /// Keeps a row for the **Tag** folded as `folded`, whether or not a **Problem** carries it.
     pub fn with_tag(self, folded: &str) -> Self {
-        self.tags.borrow_mut().insert(folded.to_owned());
+        self.tag_rows.folded.borrow_mut().insert(folded.to_owned());
         self
     }
 
     /// Logs a **Tag** created by `member_id` at `created_at`.
     pub fn with_tag_created(self, member_id: MemberId, created_at: OffsetDateTime) -> Self {
-        self.tag_creations
+        self.tag_rows
+            .creations
             .borrow_mut()
             .push((member_id, created_at));
         self
@@ -162,12 +203,12 @@ impl InMemoryProblems {
 
     /// The folded form of each **Tag** that has a row, in order.
     pub fn tags(&self) -> Vec<String> {
-        self.tags.borrow().iter().cloned().collect()
+        self.tag_rows.folded.borrow().iter().cloned().collect()
     }
 
     /// The log of **Tags** created, in the order they were logged.
     pub fn tag_creations(&self) -> Vec<(MemberId, OffsetDateTime)> {
-        self.tag_creations.borrow().clone()
+        self.tag_rows.creations.borrow().clone()
     }
 
     /// Records the folded form `folded` as refused, as `tag refuse` does.
@@ -202,37 +243,6 @@ impl InMemoryProblems {
             .collect()
     }
 
-    /// Whether the **Tags** of `tags` the cap counts that have no row fit `cap` for
-    /// `member_id`; if so, gives each a row and logs it as created by them at `now`, and gives
-    /// a row, logging nothing, to each Tag reached by a merge that has none.
-    fn create_tags(
-        &self,
-        tags: &Tags,
-        member_id: MemberId,
-        cap: &NewTagCap,
-        now: OffsetDateTime,
-    ) -> Result<(), TagCapReached> {
-        let new: Vec<String> = tags
-            .countable()
-            .map(Tag::folded)
-            .filter(|folded| !self.tags.borrow().contains(*folded))
-            .map(str::to_owned)
-            .collect();
-        let created: Vec<_> = self
-            .tag_creations
-            .borrow()
-            .iter()
-            .filter(|(by, at)| *by == member_id && *at > cap.counted_after())
-            .map(|(_, at)| *at)
-            .collect();
-        cap.judge(&created, new.len())?;
-        let mut rows = self.tags.borrow_mut();
-        rows.extend(tags.as_slice().iter().map(|tag| tag.folded().to_owned()));
-        let mut log = self.tag_creations.borrow_mut();
-        log.extend(new.iter().map(|_| (member_id, now)));
-        Ok(())
-    }
-
     /// Deletes the row of each **Tag** of `candidates`, every one when `None`, that no
     /// **Problem** carries, and answers how many: an edit and a removal pass the Tags they took
     /// off, as the adapter deletes only those, and the cleanup passes `None`.
@@ -243,7 +253,7 @@ impl InMemoryProblems {
             .iter()
             .flat_map(|post| folded(&post.tags))
             .collect();
-        let mut tags = self.tags.borrow_mut();
+        let mut tags = self.tag_rows.folded.borrow_mut();
         let before = tags.len();
         tags.retain(|tag| {
             carried.contains(tag) || candidates.is_some_and(|taken_off| !taken_off.contains(tag))
@@ -430,7 +440,7 @@ impl ProblemRepository for InMemoryProblems {
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
         let created_at = problem.created_at();
-        if let Err(reached) = self.create_tags(tags, posted_by, new_tags, created_at) {
+        if let Err(reached) = self.tag_rows.create(tags, posted_by, new_tags, created_at) {
             return Ok(Posting::TagCapReached(reached));
         }
         let number = self.next_number();
@@ -560,7 +570,10 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(duplicate) = duplicate {
             return Ok(Editing::Duplicate(duplicate.number));
         }
-        if let Err(reached) = self.create_tags(revision.tags, edited_by, new_tags, edited_at) {
+        if let Err(reached) = self
+            .tag_rows
+            .create(revision.tags, edited_by, new_tags, edited_at)
+        {
             return Ok(Editing::TagCapReached(reached));
         }
         let stored = &posts[index].problem;
@@ -668,7 +681,7 @@ impl TagRepository for InMemoryProblems {
             post.tags.retain(|display| !displays_as(display, tag));
             touched += u64::from(post.tags.len() != before);
         }
-        self.tags.borrow_mut().remove(tag.folded());
+        self.tag_rows.folded.borrow_mut().remove(tag.folded());
         self.refused_tags
             .borrow_mut()
             .insert(tag.folded().to_owned());
@@ -706,7 +719,7 @@ impl TagRepository for InMemoryProblems {
                 into.display().clone_into(display);
             }
         }
-        let mut tags = self.tags.borrow_mut();
+        let mut tags = self.tag_rows.folded.borrow_mut();
         if touched > 0 {
             tags.insert(into.folded().to_owned());
         }
@@ -726,7 +739,7 @@ impl TagRepository for InMemoryProblems {
 
     async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
         self.check()?;
-        drop_where(&mut self.tag_creations.borrow_mut(), |(_, at)| {
+        drop_where(&mut self.tag_rows.creations.borrow_mut(), |(_, at)| {
             *at <= before
         });
         Ok(())

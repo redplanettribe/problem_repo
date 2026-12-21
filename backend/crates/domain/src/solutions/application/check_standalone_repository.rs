@@ -233,7 +233,11 @@ mod tests {
         let at_every_cap = betos_solution()
             .with_removed_at(ana().id(), [NOW; 2])
             .with_logged_at(ana().id(), [NOW; 5]);
-        let name = a_solution_by(beto().id(), NOW).text.name().to_owned();
+        let name = a_solution_by(beto().id(), NOW)
+            .content
+            .text
+            .name()
+            .to_owned();
 
         let seen = check(&InMemoryChecks::default(), &at_every_cap, &public());
         let hidden = check(

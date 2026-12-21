@@ -425,7 +425,7 @@ async fn posting_a_solution_logs_no_statement_and_no_posting_cap_stops_one(pool:
     let new = "https://github.com/minka-ec/mapa-basura";
     check(&pool, &jose, 2, new).await;
     let form = format!(
-        "repository={}&name=Mapa&description=Muestra.",
+        "repository={}&name=Mapa&description=Muestra.&category=otro",
         percent_encoded(new)
     );
 

@@ -67,7 +67,7 @@ async fn joses_solution_of_anas_problem(pool: &PgPool) -> People {
 /// and is answered by the second.
 async fn propose(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
     let form = format!(
-        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
+        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.&category=otro",
         percent_encoded(repository)
     );
     check_repository_as(pool, member, problem, &form).await;

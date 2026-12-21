@@ -7,7 +7,7 @@ use domain::problems::application::{
 };
 use domain::problems::{
     CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
-    RemovalRecord, Remover, StoredPosts, Tag, TagCapReached, Tags,
+    RemovalRecord, Remover, StoredPosts, Tag, Tags,
 };
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::removal_records::{self, removed, removed_by, store_removal, stored_hiding};
 use super::storage::{classify, delete_unused_tags, failed};
+use super::tags_of_a_post::claim_tags;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -125,16 +126,16 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 Ok(fills_site_cap) => fills_site_cap,
                 Err(reached) => return Ok(Posting::CapReached(reached)),
             };
-            // The Problem is not stored yet, so it carries no Tag to lock.
-            let new = lock_tags(&mut transaction, problem.id(), tags).await?;
-            if let Err(reached) = judge_new_tags(&mut transaction, posted_by, new_tags, new).await?
-            {
-                return Ok(Posting::TagCapReached(reached));
-            }
+            let posted_at = problem.created_at();
+            let claimed =
+                claim_tags(&mut transaction, posted_by, posted_at, &[], tags, new_tags).await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(Posting::TagCapReached(reached)),
+            };
             let number = insert_problem(&mut transaction, problem, posted_by).await?;
             file_under(&mut transaction, problem.id(), categories).await?;
-            let created = tag_with(&mut transaction, problem.id(), tags).await?;
-            log_tag_creations(&mut transaction, posted_by, problem.created_at(), created).await?;
+            tag_with(&mut transaction, problem.id(), &tag_ids).await?;
             classify(&mut transaction, problem.id()).await?;
             transaction.commit().await?;
             Ok(Posting::Posted {
@@ -277,11 +278,20 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if let Some(duplicate) = duplicate {
                 return Ok(Editing::Duplicate(duplicate.number));
             }
-            let new = lock_tags(&mut transaction, problem.id, revision.tags).await?;
-            if let Err(reached) = judge_new_tags(&mut transaction, edited_by, new_tags, new).await?
-            {
-                return Ok(Editing::TagCapReached(reached));
-            }
+            let carried = tags_on(&mut transaction, problem.id).await?;
+            let claimed = claim_tags(
+                &mut transaction,
+                edited_by,
+                edited_at,
+                &carried,
+                revision.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(Editing::TagCapReached(reached)),
+            };
             sqlx::query!(
                 "UPDATE problems
                  SET title = $2, description = $3, place = $4, edited_at = $5, updated_at = $5
@@ -294,10 +304,9 @@ impl ProblemRepository for PgProblemRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
-            let carried = unfile_and_untag(&mut transaction, problem.id).await?;
+            unfile_and_untag(&mut transaction, problem.id).await?;
             file_under(&mut transaction, problem.id, revision.categories).await?;
-            let created = tag_with(&mut transaction, problem.id, revision.tags).await?;
-            log_tag_creations(&mut transaction, edited_by, edited_at, created).await?;
+            tag_with(&mut transaction, problem.id, &tag_ids).await?;
             classify(&mut transaction, problem.id).await?;
             delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
@@ -382,7 +391,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
 /// every statement that a **Solution** addresses it, the rows of its **Images** and its links to
 /// its **Categories** and **Tags** first, by
 /// themselves rather than through the references, as the erase of a **Member** handles every
-/// reference itself, and every Tag no other Problem carries; then stores `record`. Answers what
+/// reference itself, and every Tag no other post carries; then stores `record`. Answers what
 /// went, the keys of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
     connection: &mut PgConnection,
@@ -425,7 +434,8 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
-    let carried = unfile_and_untag(connection, problem_id).await?;
+    let carried = tags_on(connection, problem_id).await?;
+    unfile_and_untag(connection, problem_id).await?;
     delete_unused_tags(connection, &carried).await?;
     sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
         .execute(&mut *connection)
@@ -559,158 +569,51 @@ async fn file_under(
     Ok(())
 }
 
-/// Puts `tags` on the **Problem** `problem_id`, creating each **Tag** nobody has used yet, and
-/// answers how many of the Tags it created count toward the cap on new Tags: a Tag the form
-/// reached by following a merge gets its row if it has none, but never counts (see
-/// [`Tags::counts`]).
-///
-/// A Tag that exists keeps its row and display form, whatever spelling was typed. Of two
-/// transactions creating the same Tag at once, the second waits on the unique folded form and,
-/// once the first commits, reuses its row, so only the first may count it as created; the id
-/// is issued here, never by the database.
+/// Puts the **Tags** `tag_ids` on the **Problem** `problem_id`.
 async fn tag_with(
     connection: &mut PgConnection,
     problem_id: Uuid,
-    tags: &Tags,
-) -> Result<usize, sqlx::Error> {
-    if tags.as_slice().is_empty() {
-        return Ok(0);
-    }
-    // Inserted in order of folded form, so two posts creating the same new Tags wait on them
-    // in the same order and never deadlock.
-    let mut sorted: Vec<_> = tags.as_slice().iter().collect();
-    sorted.sort_unstable_by_key(|tag| tag.folded());
-    let (ids, (folded, display)): (Vec<Uuid>, (Vec<&str>, Vec<&str>)) = sorted
-        .into_iter()
-        .map(|tag| (Uuid::now_v7(), (tag.folded(), tag.display())))
-        .unzip();
-    // The no-op update locks a Tag that exists until this commits, so an edit or a removal
-    // taking it off its last other Problem waits, then sees this link and keeps the row; if
-    // that one deleted the row first, this waits for it and creates the Tag again.
-    // A row this statement inserted has no `xmax`; one the update locked has this
-    // transaction's.
-    let rows = sqlx::query!(
-        r#"INSERT INTO tags (id, folded, display)
-           SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])
-           ON CONFLICT (folded) DO UPDATE SET folded = EXCLUDED.folded
-           RETURNING id, folded, xmax = 0 AS "created!""#,
-        &ids,
-        &folded as &[&str],
-        &display as &[&str],
-    )
-    .fetch_all(&mut *connection)
-    .await?;
-    let created = rows
-        .iter()
-        .filter(|row| row.created && tags.counts(&row.folded))
-        .count();
-    let tag_ids: Vec<Uuid> = rows.into_iter().map(|row| row.id).collect();
+    tag_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO problem_tags (problem_id, tag_id) SELECT $1, unnest($2::uuid[])",
         problem_id,
-        &tag_ids,
-    )
-    .execute(connection)
-    .await?;
-    Ok(created)
-}
-
-/// Whether `new` more **Tags** fit `cap` beside those the **Member** `member_id` created after
-/// [`NewTagCap::counted_after`]. Inside a transaction that locks the Member, two forms of
-/// theirs cannot both be let in by the same count.
-async fn judge_new_tags(
-    connection: &mut PgConnection,
-    member_id: MemberId,
-    cap: &NewTagCap,
-    new: usize,
-) -> Result<Result<(), TagCapReached>, sqlx::Error> {
-    if new == 0 {
-        return Ok(Ok(()));
-    }
-    let created = sqlx::query_scalar!(
-        "SELECT created_at FROM tag_creations WHERE member_id = $1 AND created_at > $2",
-        member_id.as_uuid(),
-        cap.counted_after(),
-    )
-    .fetch_all(connection)
-    .await?;
-    Ok(cap.judge(&created, new))
-}
-
-/// Logs `count` **Tags** created by the **Member** `member_id` at `created_at`: who and when,
-/// never which, since a Tag can hold a name. The ids are issued here, never by the database.
-async fn log_tag_creations(
-    connection: &mut PgConnection,
-    member_id: MemberId,
-    created_at: OffsetDateTime,
-    count: usize,
-) -> Result<(), sqlx::Error> {
-    if count == 0 {
-        return Ok(());
-    }
-    let ids: Vec<Uuid> = (0..count).map(|_| Uuid::now_v7()).collect();
-    sqlx::query!(
-        "INSERT INTO tag_creations (id, member_id, created_at)
-         SELECT unnest($1::uuid[]), $2, $3",
-        &ids,
-        member_id.as_uuid(),
-        created_at,
+        tag_ids,
     )
     .execute(connection)
     .await?;
     Ok(())
 }
 
-/// Locks, in one statement and in order of folded form, every **Tag** the **Problem**
-/// `problem_id` carries and every one of `tags` that exists, and answers how many of `tags`
-/// have no row and are not reached by following a merge: the ones the post or edit would
-/// create that the cap on new Tags counts (see [`Tags::countable`]).
-///
-/// An edit then takes no other Tag lock out of that order, so two edits swapping Tags between
-/// two Problems never deadlock. A Tag locked cannot be deleted before this commits, so it is
-/// not created again behind the count; one another transaction creates meanwhile is counted
-/// as new and then reused, which only errs on the side of the cap.
-async fn lock_tags(
-    connection: &mut PgConnection,
-    problem_id: Uuid,
-    tags: &Tags,
-) -> Result<usize, sqlx::Error> {
-    let folded: Vec<&str> = tags.as_slice().iter().map(Tag::folded).collect();
-    let locked = sqlx::query_scalar!(
-        "SELECT folded FROM tags
-         WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1)
-            OR folded = ANY($2::text[])
-         ORDER BY folded
-         FOR UPDATE",
-        problem_id,
-        &folded as &[&str],
-    )
-    .fetch_all(connection)
-    .await?;
-    Ok(tags
-        .countable()
-        .filter(|tag| !locked.iter().any(|row| row == tag.folded()))
-        .count())
-}
-
-/// Takes the **Problem** `problem_id` out of every **Category** and every **Tag** off it, and
-/// answers the ids of the Tags it carried, for [`delete_unused_tags`].
-async fn unfile_and_untag(
+/// The ids of the **Tags** the **Problem** `problem_id` carries.
+async fn tags_on(
     connection: &mut PgConnection,
     problem_id: Uuid,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT tag_id FROM problem_tags WHERE problem_id = $1",
+        problem_id
+    )
+    .fetch_all(connection)
+    .await
+}
+
+/// Takes the **Problem** `problem_id` out of every **Category** and every **Tag** off it. The
+/// caller then deletes the Tags no post carries any more, with [`delete_unused_tags`].
+async fn unfile_and_untag(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "DELETE FROM problem_categories WHERE problem_id = $1",
         problem_id
     )
     .execute(&mut *connection)
     .await?;
-    sqlx::query_scalar!(
-        "DELETE FROM problem_tags WHERE problem_id = $1 RETURNING tag_id",
-        problem_id
-    )
-    .fetch_all(connection)
-    .await
+    sqlx::query!("DELETE FROM problem_tags WHERE problem_id = $1", problem_id)
+        .execute(connection)
+        .await?;
+    Ok(())
 }
 
 /// Whether the **Problem** `problem_id` is filed under exactly the **Categories** of

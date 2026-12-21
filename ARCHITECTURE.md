@@ -278,8 +278,9 @@ crates/domain/src/
       clean_up_tags.rs     clean_up_tags: the hourly cleanup's steps for Tags, which prune the
                            log of Tags created of rows older than a day and delete every Tag no
                            post carries; and its unit tests
-      judged_tags.rs       judged_tags: the Tags field of a post or an edit, judged for shape
-                           and then against the TagRulings the TagRepository answers
+      judged_tags.rs       judged_tags: the Tags field of a post or an edit of either kind, judged
+                           for shape and then against the TagRulings the TagRepository answers,
+                           which the Solutions' use cases call too
       refuse_tag.rs        refuse_tag: a maintainer takes a Tag off every post and refuses
                            it from then on; and its unit tests
       allow_tag.rs         allow_tag: a maintainer forgets a refusal; and its unit tests
@@ -430,13 +431,16 @@ crates/domain/src/
                            one a Repository already is (ExistingSolution, with its NamedSolution,
                            what its address needs), Hidden or not, and
                            post, which judges the posting caps and stores a NewSolution and the
-                           statement that it addresses the Problem in one step and answers
+                           statement that it addresses the Problem in one step, creating the
+                           Tags nobody has used when the NewTagCap lets it, and answers
                            SolutionPosting (Posted, with the site-wide cap it fills,
-                           AlreadyASolution, CapReached, NoProblem or NoMember);
-                           edit, which writes a SolutionText over the one stored, or none when
-                           what was typed breaks a rule, in one step that locks the Solution,
-                           and answers SolutionEditing (Edited, Unchanged, Refused, Hidden,
+                           AlreadyASolution, CapReached, TagCapReached, NoProblem or NoMember);
+                           edit, which writes a SolutionContent, the text, the Categories and
+                           the Tags, over the one stored, or none when what was typed breaks a
+                           rule, in one step that locks the Solution, and answers
+                           SolutionEditing (Edited, Unchanged, Refused, TagCapReached, Hidden,
                            NoSolution or NoMember), and never touches its Repository;
+                           category_slugs, the list a Solution is filed from;
                            state, whether one is Shown or Hidden (SolutionState), and hide and
                            unhide, which record a Hiding and clear it;
                            remove, which erases a Solution with its statements, its Reports and
@@ -480,16 +484,22 @@ crates/domain/src/
       post_solution.rs     post_solution: the second step of both ways in, a Member posts the
                            Solution, refused unless their consent is current, may_write lets
                            them, they chose a Problem and anyone can see it, their own check of the Repository is less than an hour
-                           old, the Repository is no Solution yet, the text keeps its rules and
-                           no posting cap is reached (PostSolutionError, SolutionRefusal); the
+                           old, the Repository is no Solution yet, the form keeps its rules, no
+                           posting cap is reached and the new Tags fit theirs, counted with
+                           those on Problems (PostSolutionError, SolutionRefusal); the
                            same Repository for the same Problem within REPEAT_WINDOW is a
                            Repeat, and the one that fills a site-wide cap emails the Operator;
                            and its unit tests
-      edit_solution.rs     edit_solution: a Member edits the text of a Solution they posted,
-                           refused unless their consent is current, may_write lets them, it is
-                           theirs and not Hidden, and the text keeps the rules of posting
+      edit_solution.rs     edit_solution: a Member edits the text, the Categories and the Tags of
+                           a Solution they posted, refused unless their consent is current,
+                           may_write lets them, it is theirs and not Hidden, the form keeps the
+                           rules of posting and the new Tags fit their cap
                            (EditSolutionError); one that changes nothing is a success that
                            sets no edit mark (SolutionEdited); and its unit tests
+      solution_form.rs     judged_form: what a form of a Solution holds, posting or editing one,
+                           as a SolutionContent, or the first rule it breaks
+                           (SolutionFormError), of the text, the Categories or the Tags, the
+                           last two by the Problems feature's own types
       hide_solution.rs     hide_solution: takes a shown Solution out of view, its statements
                            kept; and its unit tests
       unhide_solution.rs   unhide_solution: shows a Hidden Solution again, clearing what the
@@ -895,18 +905,22 @@ crates/api/src/
                            Problems with the rows; a removal deletes the row, its Votes, its
                            Reports, the statements that Solutions address it, its Images'
                            rows, answering their keys, its links to its Categories and Tags
-                           and every Tag no other Problem carries, and
+                           and every Tag no other post carries, and
                            inserts the record in one transaction; an edit locks the row it
                            overwrites, replaces its Categories and Tags, writes its searched
-                           words again and deletes a Tag it took off the last Problem that
+                           words again and deletes a Tag it took off the last post that
                            carried it
+      tags_of_a_post.rs    claim_tags(), which a post and an edit of either kind take their Tags
+                           with: it locks those that exist, judges the new ones against the
+                           NewTagCap, creates them and logs each
       tag_repository.rs    PgTagRepository, the sqlx implementation of TagRepository: a
                            maintainer's refusal or merge of a Tag locks the
                            Problems that carry it before the Tag, as an edit does, and writes
                            their searched words again; the targets of the merges remembered
                            are folded in Rust, since SQL never folds a Tag
       storage.rs           what the feature's adapters share: classify(), which writes a
-                           Problem's searched words, delete_unused_tags() and failed()
+                           Problem's searched words, delete_unused_tags(), which spares a Tag
+                           that a Solution carries, and failed()
       removal_records.rs   the records of Removed posts of either kind, which the Solutions feature
                            writes through too: removed_by(), store_removal(),
                            forget_posters_before(); removed() and removals_since(), which read
@@ -1019,8 +1033,10 @@ crates/api/src/
                            with `aviso=solucion-eliminada`, `/soluciones/<number>` or the login
                            page
       requests.rs          the request DTOs (RepositoryCheckForm, SolutionForm,
-                           StandaloneSolutionForm, the same with the Problem's number,
-                           SolutionEditForm, which has no Repository, AddressForm, the number
+                           StandaloneSolutionForm, the same with the Problem's number, and
+                           SolutionEditForm, which has no Repository: the three describe their
+                           bodies to the contract, and the routes read each as a TypedSolution,
+                           since `category` repeats; AddressForm, the number
                            of the Problem a Solution is said to address, ProposalParams,
                            SolutionListParams, the list's `category`); private to http
       responses.rs         the response DTOs (ProposalResponse, with the checked Repository and
@@ -1030,7 +1046,8 @@ crates/api/src/
                            PostingStateResponse, the wait of the cap on checks and the
                            Categories; RepositoryResponse; SolutionSummaryResponse, what a list shows of a
                            Solution, with the excerpt and no description, how many Problems it
-                           addresses and the first, a FirstProblemResponse; SolutionResponse for
+                           addresses and the first, a FirstProblemResponse, and its Categories
+                           and Tags; SolutionResponse for
                            one in full, a summary, the AddressedProblemResponses and the Images
                            feature's ImageResponses and ImageAddingResponse, and a
                            PostingStateResponse of the caps on statements;
@@ -1061,7 +1078,9 @@ crates/api/src/
                            Removed since); and on a refusal of a step the login page, the
                            re-consent page, the block `#proponer` of the Problem's page with an
                            `error` (a cap's code carries its wait, `ya-atiende` the Solution's
-                           number), or the second step with the code of the text rule broken
+                           number), or the second step with the code of the rule the form breaks
+                           or of the cap on new Tags, those of a Problem's form for its
+                           Categories and Tags
     infrastructure/
       check_repository.rs  PgRepositoryCheckRepository, the sqlx implementation of
                            RepositoryCheckRepository: a check locks its Member's row, so two at
@@ -1073,12 +1092,16 @@ crates/api/src/
                            the Member's row, then the Problem's while anyone can see it, looks
                            for the Solution the Repository already is, judges the posting caps
                            against the Solutions and the records of Removed ones, and inserts
-                           the Solution, unless the unique host and numeric id refuse it, and
-                           the statement; a removal deletes the rows of its Images too,
+                           the Solution, unless the unique host and numeric id refuse it, its
+                           Categories, its Tags through claim_tags of the Problems feature, and
+                           the statement; a removal and an edit delete a Tag no post carries any
+                           more; a removal deletes the rows of its Images too,
                            answering their keys; saying it, undoing it, and editing and removing the
                            Solution lock its row too, and a hide and an unhide are one UPDATE; a
                            maintainer's removal locks its poster's row before it, as their
                            leaving does
+      filing.rs            a Solution's own links to Categories and Tags, which no Problem's
+                           touch: file(), unfile(), tags_on() and is_filed_as()
       storage.rs           what both adapters share: lock_member() and failed()
       queries.rs           latest_public_check, the Member's latest check that found the Repository
                            public, by either path of a renamed one, which the second step shows
@@ -1090,7 +1113,9 @@ crates/api/src/
                            address and last change of every visible one; of_problem, a Problem's, oldest
                            statement first, with whether the reader may withdraw each,
                            and count_of_each_problem, how many they are for each Problem of a
-                           page, in one query; posted_by_member for a
+                           page, in one query; on_cards, what the cards of a page of Solutions
+                           show beside their rows, the Problems and the Categories and Tags of
+                           each, the last two from filing_of; posted_by_member for a
                            Public page, and count_posted_by_member, its total and whether any
                            of it is Hidden, which a Member's own read takes too; search,
                            which reads the words as the search of Problems does, and once
@@ -1107,7 +1132,9 @@ crates/api/src/
                            decides which Solutions a read shows, by visible_problems!'s rule
       read_models.rs       the structs they fill (CheckedRepositoryReadModel, SolutionReadModel,
                            PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
-                           ProposedSolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel)
+                           ProposedSolutionReadModel, SolutionSearchReadModel,
+                           SolutionSitemapEntryReadModel, SolutionFilingReadModel, the
+                           Categories and Tags of one, and SolutionCardsReadModel)
       hosts.rs             HostsAdapter, the enum that implements RepositoryHosts and that
                            REPOSITORY_HOSTS selects: Live and Sample; and its unit test
       live_hosts.rs        LiveHosts, which Live asks: one anonymous request, and one more for a
@@ -1686,7 +1713,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time with the functions of `common/time.rs`, which rewrite a row's timestamps, never by sleeping. What else it arranges comes from the helpers of `common/` too, never from SQL of its own that writes | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, what that does to **Solutions** and to who said what they address in `tests/leaving_solutions.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, sending one about a **Solution**, the caps both kinds share and what `backend report list` says of each in `tests/reporting_solutions.rs`, proposing a **Solution** for a **Problem**, with the checks of **Repositories** and their cleanup, in `tests/proposing.rs`, posting it, its caps, and the reads of one **Solution** and of a **Problem's** in `tests/posting_solutions.rs`, both steps when they start from the **Repository** and the reads its pages ask in `tests/standalone_solutions.rs`, its poster editing one in `tests/editing_solutions.rs`, removing one, what a **Problem's** removal does to its **Solutions**, and the count each kind's read gives of the other in `tests/removing_solutions.rs`, hiding one and showing it again, and what a hide of either kind does to the other's page in `tests/hiding_solutions.rs`, what the sitemap lists from the **Solutions** in `tests/solutions_sitemap.rs`, the list of every **Solution**, narrowed by a **Category**, and the sitemap's **Categories** for it in `tests/listing_solutions.rs`, saying that one addresses another **Problem**, its cap and log, and undoing it in `tests/addressing.rs`, saying it on the **Solution's** page, and what the read tells the block there, in `tests/addressing_another.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, filing it under **Categories** and the list of them in `tests/categories.rs`, tagging it, and a **Tag's** row going with the last **Problem** that carried it, in `tests/tags.rs`, the cap on new **Tags**, their log and the cleanup's steps for them in `tests/tag_cap.rs`, the list narrowed by a **Category** and a **Tag**, the popular **Tags** and the sitemap's **Categories** in `tests/narrowed_list.rs`, refusing, allowing and merging a **Tag** with the `backend tag` commands and the forms honouring them in `tests/tag_commands.rs`, editing one, its **Categories** and **Tags** included, in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, a maintainer erasing one with `backend image remove`, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, the same for a **Solution's** **Images**, from adding one to its removal, `backend image remove` included, with the caps both kinds share, in `tests/solution_images.rs`, the hourly cleanup deleting the objects no row points at and pruning the upload log in `tests/image_cleanup.rs`, setting and removing an **Avatar**, its address, its caps, the reads that carry it, leaving the site erasing it and a maintainer removing it with `backend member remove-avatar`, in `tests/avatar.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, the same for a **Solution**, removing one with `backend solution remove` and deleting the statement that one addresses a **Problem** with `backend solution stop-addressing` in `tests/solution_commands.rs`, dropping the rows whose picture is missing after a restore with `backend image reconcile` in `tests/image_reconcile.rs`, the dev seed's sample pictures, what the reads and addresses then answer and seeding them again, in `tests/seed_pictures.rs`, its sample **Solutions** in every state, their **Repositories** held to the sample adapter's, the second page of their list, the **Categories**, **Tags** and **Votes** they carry, the one posted together with a **Problem** and the words its comments name for the search checks in `tests/seed_solutions.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, its second list, of the **Solutions** a **Member** posted, and the counts of them in `tests/public_page_solutions.rs`, searching **Problems** by keyword, by their **Tags** and the names of their **Categories** too, and no longer by a refused or merged-away **Tag**, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, searching **Solutions** by name, **Repository** path and description, the count of exact matches and the similar ones in `tests/search_solutions.rs`, that threshold checked against the dev seed's names in `tests/similar_solutions.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, what a **Blocked** one may do with **Solutions** and hiding theirs with the block in `tests/blocking_solutions.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time with the functions of `common/time.rs`, which rewrite a row's timestamps, never by sleeping. What else it arranges comes from the helpers of `common/` too, never from SQL of its own that writes | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, what that does to **Solutions** and to who said what they address in `tests/leaving_solutions.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, sending one about a **Solution**, the caps both kinds share and what `backend report list` says of each in `tests/reporting_solutions.rs`, proposing a **Solution** for a **Problem**, with the checks of **Repositories** and their cleanup, in `tests/proposing.rs`, posting it, its caps, and the reads of one **Solution** and of a **Problem's** in `tests/posting_solutions.rs`, both steps when they start from the **Repository** and the reads its pages ask in `tests/standalone_solutions.rs`, its poster editing one in `tests/editing_solutions.rs`, its own **Categories** and **Tags**, on both routes, an edit and a removal, and the cap on new **Tags** both kinds share in `tests/filing_solutions.rs`, removing one, what a **Problem's** removal does to its **Solutions**, and the count each kind's read gives of the other in `tests/removing_solutions.rs`, hiding one and showing it again, and what a hide of either kind does to the other's page in `tests/hiding_solutions.rs`, what the sitemap lists from the **Solutions** in `tests/solutions_sitemap.rs`, the list of every **Solution**, narrowed by a **Category**, and the sitemap's **Categories** for it in `tests/listing_solutions.rs`, saying that one addresses another **Problem**, its cap and log, and undoing it in `tests/addressing.rs`, saying it on the **Solution's** page, and what the read tells the block there, in `tests/addressing_another.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, filing it under **Categories** and the list of them in `tests/categories.rs`, tagging it, and a **Tag's** row going with the last **Problem** that carried it, in `tests/tags.rs`, the cap on new **Tags**, their log and the cleanup's steps for them in `tests/tag_cap.rs`, the list narrowed by a **Category** and a **Tag**, the popular **Tags** and the sitemap's **Categories** in `tests/narrowed_list.rs`, refusing, allowing and merging a **Tag** with the `backend tag` commands and the forms honouring them in `tests/tag_commands.rs`, editing one, its **Categories** and **Tags** included, in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, a maintainer erasing one with `backend image remove`, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, the same for a **Solution's** **Images**, from adding one to its removal, `backend image remove` included, with the caps both kinds share, in `tests/solution_images.rs`, the hourly cleanup deleting the objects no row points at and pruning the upload log in `tests/image_cleanup.rs`, setting and removing an **Avatar**, its address, its caps, the reads that carry it, leaving the site erasing it and a maintainer removing it with `backend member remove-avatar`, in `tests/avatar.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, the same for a **Solution**, removing one with `backend solution remove` and deleting the statement that one addresses a **Problem** with `backend solution stop-addressing` in `tests/solution_commands.rs`, dropping the rows whose picture is missing after a restore with `backend image reconcile` in `tests/image_reconcile.rs`, the dev seed's sample pictures, what the reads and addresses then answer and seeding them again, in `tests/seed_pictures.rs`, its sample **Solutions** in every state, their **Repositories** held to the sample adapter's, the second page of their list, the **Categories**, **Tags** and **Votes** they carry, the one posted together with a **Problem** and the words its comments name for the search checks in `tests/seed_solutions.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, its second list, of the **Solutions** a **Member** posted, and the counts of them in `tests/public_page_solutions.rs`, searching **Problems** by keyword, by their **Tags** and the names of their **Categories** too, and no longer by a refused or merged-away **Tag**, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, searching **Solutions** by name, **Repository** path and description, the count of exact matches and the similar ones in `tests/search_solutions.rs`, that threshold checked against the dev seed's names in `tests/similar_solutions.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, what a **Blocked** one may do with **Solutions** and hiding theirs with the block in `tests/blocking_solutions.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, the dev seed's **Categories** and **Tags** and the searched words of its sample **Problems** and **Solutions** rebuilt from the tables, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, `backend member block`, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, the cleanup of pictures, a post with **Categories** and **Tags**, a **Member's** removal of a **Problem**, `backend problem remove`, the `backend solution` commands, `backend image remove`, `backend member remove-avatar`, `backend image reconcile`, the `backend tag` commands, a search, a check of a **Repository**, a post, an edit and a removal of a **Solution**, a check and a post that start from its **Repository**, and saying that one addresses a **Problem** and undoing it leave in the logs, each captured with `capture_logs()` in a binary of its own, for the reason `common/logging.rs` gives | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `blocking_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `image_cleanup_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `solution_command_logging.rs`, `remove_solution_command_logging.rs`, `tag_command_logging.rs`, `picture_command_logging.rs`, `reconcile_command_logging.rs`, `search_logging.rs`, `search_solutions_logging.rs`, `tag_logging.rs`, `proposing_logging.rs`, `solution_logging.rs`, `standalone_solution_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
@@ -1833,7 +1860,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, `forget_old_statements` and its own `forget_old_posters`, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `problems::reapply_removals`, run after the leaves, drives `reapply_removals` once for its whole list, `solutions::reapply_solution_removals` the Solutions feature's use case of that name, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
 The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, `problems::remove_problem_by_number` drives `remove_problem`, the use case the "Sí, eliminar" button calls, as a maintainer with a reason, `solutions::hide_solution_by_number` and `solutions::unhide_solution_by_number` drive `hide_solution` and `unhide_solution`, `solutions::remove_solution_by_number` drives `remove_solution` as a maintainer, `solutions::stop_addressing` the use case of that name, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
 `members::remove_votes_by_username` drives `remove_votes` of the Problems feature, with `problems::PgVoteRepository` from its surface, since it reads the **Username** as the Members feature does.
-A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository` and `TagRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, and `check_repository` and `check_standalone_repository` one beside their `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution` and `say_it_addresses` one beside their `RepositoryCheckRepository` and `SolutionRepository`, and `edit_solution` one beside its `SolutionRepository`, to ask `may_write`; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
+A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository` and `TagRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, and `check_repository` and `check_standalone_repository` one beside their `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution` and `say_it_addresses` one beside their `RepositoryCheckRepository` and `SolutionRepository`, and `edit_solution` one beside its `SolutionRepository`, to ask `may_write`; `post_solution` and `edit_solution` take the Problems feature's `TagRepository` too, with `problems::PgTagRepository` from its surface, since the pool of **Tags** is one; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
 A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 `proposing_state`, which the read of a **Problem's** **Solutions** asks for the **Member** reading, does the same with the cap on checks, as `check_repository` does; a posting cap reached does not close the block, since the **Repository** may be a **Solution** already, nor does the cap on statements, since it may not: only both do, until the first opens.
 `solution_posting_state`, which the pages that start from a **Repository** read through `GET /api/v1/solutions/posting`, tells the posting cap and the cap on checks apart, since the second closes the first step alone.
@@ -1898,6 +1925,6 @@ Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **P
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
 Other features take the shape: a **Solution** takes `PostingCaps::POSTS`, counted apart from **Problems**, which `check_repository` and `check_standalone_repository` ask for a new **Repository** and `SolutionRepository::post` asks again, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, counted from a log since undoing one deletes it, which `check_repository` asks for a **Repository** that is a **Solution** already, `addressing_state` for the block on a **Solution's** page, and `SolutionRepository::say_it_addresses` asks again, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
 `posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` and `standalone_outcome.rs` take as `posting_cap_code`, with a `statement_cap_code` of its own that `addressing_outcome.rs` shares, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
-New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with their last **Problem**: the adapter locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
+New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with the last post that carries them, and it counts both kinds of post: `claim_tags`, which the adapters of **Problems** and **Solutions** share, locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 
 **The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

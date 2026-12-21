@@ -27,11 +27,10 @@ const PAGE: &str = "/soluciones/1-mapa-de-la-basura";
 const EDIT_PAGE: &str = "/soluciones/1-mapa-de-la-basura/editar";
 
 /// The form that renames it, changes its description and moves where to use it.
-const REWRITTEN: &str = "name=++Plano+de%09la+basura+&description=Uno.%0D%0A%0D%0A%0D%0ADos.&where_to_use=Plano.example.org";
+const REWRITTEN: &str = "name=++Plano+de%09la+basura+&description=Uno.%0D%0A%0D%0A%0D%0ADos.&where_to_use=Plano.example.org&category=otro";
 
 /// The form as it is stored, but for how it is spaced.
-const AS_STORED: &str =
-    "name=+Mapa++de+la+basura&description=As%C3%AD.%0D%0A&where_to_use=mapa.example.org";
+const AS_STORED: &str = "name=+Mapa++de+la+basura&description=As%C3%AD.%0D%0A&where_to_use=mapa.example.org&category=otro";
 
 /// José, logged in, and the **Solution** numbered 1, posted by him an hour ago and
 /// addressing no **Problem**.
@@ -128,7 +127,7 @@ async fn where_to_use_it_is_cleared_added_and_changed(pool: PgPool) {
         ),
         ("&where_to_use=+", Value::Null),
     ] {
-        let body = format!("name=Mapa+de+la+basura&description=As%C3%AD.{field}");
+        let body = format!("name=Mapa+de+la+basura&description=As%C3%AD.&category=otro{field}");
 
         let response = edit_solution_as(&pool, &jose, 1, &body).await;
 
@@ -339,7 +338,7 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
     edit_solution_as(&pool, &jose, 1, AS_STORED).await;
 
     let repository = "repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua";
-    let form = format!("{repository}&name=Cortes&description=Avisa.");
+    let form = format!("{repository}&name=Cortes&description=Avisa.&category=otro");
     check_repository_as(&pool, &jose, 1, &form).await;
     let posted = post_solution_as(&pool, &jose, 1, &form).await;
 

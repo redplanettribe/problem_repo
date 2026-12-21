@@ -4,15 +4,16 @@
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal sent
 //! back to the edit page names why with the codes of posting a **Solution**, and the page is named
 //! by its current address, number and slug as stored, since the redirect from a bare number drops
-//! the query string. Nothing typed travels back in a URL.
+//! the query string. Nothing typed travels back in a URL but a **Tag** to change.
 
 use axum::response::Response;
-use domain::solutions::SolutionError;
-use domain::solutions::application::EditedSolution;
+use domain::problems::TagCapReached;
+use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
-use super::proposing_outcome::text_refusal_code;
+use super::proposing_outcome::form_refusal_code;
 use crate::http::redirect::see_other;
+use crate::problems::tag_cap_code;
 
 // A consent to an older Privacy notice is answered as for posting.
 pub use super::proposing_outcome::accept_privacy_notice_first;
@@ -41,9 +42,15 @@ pub fn blocked(number: i64, name: &str) -> Response {
     back_to_edit_page(number, name, "bloqueado")
 }
 
-/// The edit page, naming the rule what was typed breaks.
-pub fn refused(number: i64, name: &str, error: SolutionError) -> Response {
-    back_to_edit_page(number, name, text_refusal_code(error))
+/// The edit page, naming the rule what was typed or ticked breaks.
+pub fn refused(number: i64, name: &str, error: &SolutionFormError) -> Response {
+    back_to_edit_page(number, name, &form_refusal_code(error))
+}
+
+/// The edit page, which says the **Tags** the edit would create pass the cap on new Tags and how
+/// many hours until they fit.
+pub fn tag_cap_reached(number: i64, name: &str, reached: TagCapReached) -> Response {
+    back_to_edit_page(number, name, &tag_cap_code(reached))
 }
 
 /// The **Solution's** page, which says a **Hidden** **Solution** cannot be edited.

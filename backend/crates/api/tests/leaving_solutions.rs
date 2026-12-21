@@ -25,7 +25,7 @@ use common::{
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
 const PROPOSED: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura\
-                        &name=Mapa&description=Muestra.";
+                        &name=Mapa&description=Muestra.&category=otro";
 
 /// Where a **Member** who may not undo a statement about the **Problem** numbered 2 is sent.
 const NOT_THEIRS: &str = "/problemas/2-sin-agua?error=desenlazar-ajena";

@@ -4,7 +4,7 @@
 //! **Tags** too. A maintainer runs commands that hide a Problem, show it again and remove it, and
 //! that refuse, allow and merge a Tag; the **Operator** runs one that reapplies removals after a
 //! restore. The hourly cleanup lets the records of **Removed** Problems forget their posters,
-//! the log of Tags created forget what is more than a day old, and deletes every Tag no Problem
+//! the log of Tags created forget what is more than a day old, and deletes every Tag no post
 //! carries. Each write copies the shape of `members/`: a use case of the `domain` crate with an
 //! adapter from `infrastructure`.
 //!
@@ -17,7 +17,8 @@
 //! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
 //! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, and its address on the site; the
-//! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
+//! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
+//! of the Tags a post of either kind carries, created and deleted, and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
 //! search takes, its time limit, what it compares when nothing matches and how similar that
 //! must be, and its list the **Category** one is narrowed by; and `PgVoteRepository`, for the
@@ -36,15 +37,17 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, PostingStateResponse, SearchParams, post_number, posting_cap_code,
-    problem_number_path, problem_path, public_page_routes, routes,
+    CategoryResponse, PostingStateResponse, SearchParams, category_refusal_code, post_number,
+    posting_cap_code, problem_number_path, problem_path, public_page_routes, routes, tag_cap_code,
+    tag_refusal,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, PgProblemRepository,
-    PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
-    addressed_by_each, begin_search, by_number, categories, category_by_slug,
-    count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
-    removals_since, removed, removed_by, store_removal, stored_hiding, words_to_compare,
+    PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
+    addressed_by, addressed_by_each, begin_search, by_number, categories, category_by_slug,
+    claim_tags, count_posted_by_member, delete_unused_tags, forget_posters_before, image_seen_by,
+    lock_visible_problem, removals_since, removed, removed_by, store_removal, stored_hiding,
+    words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -11,15 +11,17 @@ use uuid::Uuid;
 use super::ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
-    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
-    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
+use crate::problems::application::fakes::{CATEGORIES, TagRows};
 use crate::problems::{
-    CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, RemovalRecord,
+    Remover, StoredPosts, Tag, Tags,
 };
 use crate::reports::ReportReason;
 use crate::solutions::{AddressStatement, RepositoryAddress, RepositoryHost, SolutionText};
@@ -314,6 +316,7 @@ pub struct InMemorySolutions {
     reports: Cell<u64>,
     /// The keys of the **Images** the first **Solution** holds.
     images: RefCell<Vec<ImageKey>>,
+    tag_rows: TagRows,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
@@ -375,6 +378,33 @@ impl InMemorySolutions {
             self.records.borrow_mut().push(record);
         }
         self
+    }
+
+    /// Keeps a row for the **Tag** folded as `folded`, which no **Solution** here carries.
+    pub fn with_tag(self, folded: &str) -> Self {
+        self.tag_rows.folded.borrow_mut().insert(folded.to_owned());
+        self
+    }
+
+    /// Logs a **Tag** created by `member_id` at each moment of `at`, on whichever kind of post.
+    pub fn with_tags_created(
+        self,
+        member_id: MemberId,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        let created = at.into_iter().map(|created_at| (member_id, created_at));
+        self.tag_rows.creations.borrow_mut().extend(created);
+        self
+    }
+
+    /// The folded form of each **Tag** that has a row, in order.
+    pub fn tags(&self) -> Vec<String> {
+        self.tag_rows.folded.borrow().iter().cloned().collect()
+    }
+
+    /// The log of **Tags** created, in the order they were logged.
+    pub fn tag_creations(&self) -> Vec<(MemberId, OffsetDateTime)> {
+        self.tag_rows.creations.borrow().clone()
     }
 
     /// Keeps `count` **Reports** about the first **Solution**.
@@ -507,7 +537,7 @@ impl InMemorySolutions {
             .map(|kept| ExistingSolution {
                 solution: NamedSolution {
                     number: kept.number,
-                    name: kept.solution.text.name().to_owned(),
+                    name: kept.solution.content.text.name().to_owned(),
                 },
                 hidden: kept.hiding.is_some(),
                 statement: problem.and_then(|problem| statement_of(&kept.statements, problem)),
@@ -561,7 +591,11 @@ pub fn a_solution_by(posted_by: MemberId, posted_at: OffsetDateTime) -> NewSolut
             path: "Ana/mapa".to_owned(),
             licence: Some("MIT".to_owned()),
         },
-        text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+        content: SolutionContent {
+            text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+            categories: CategoryChoice::new(&["otro"], &CATEGORIES).unwrap(),
+            tags: Tags::default(),
+        },
         posted_by,
         posted_at,
     }
@@ -582,7 +616,17 @@ fn statement_of(statements: &[(i64, AddressStatement)], problem: i64) -> Option<
         .map(|(_, statement)| *statement)
 }
 
+/// The folded forms of `tags`, in order, to compare two as sets.
+fn folded(tags: &Tags) -> BTreeSet<&str> {
+    tags.as_slice().iter().map(Tag::folded).collect()
+}
+
 impl SolutionRepository for InMemorySolutions {
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        self.check()?;
+        Ok(CATEGORIES.map(str::to_owned).to_vec())
+    }
+
     async fn with_repository(
         &self,
         repository: &PublicRepository,
@@ -597,6 +641,7 @@ impl SolutionRepository for InMemorySolutions {
         solution: &NewSolution,
         problem: i64,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError> {
         self.check()?;
         if let Some(outcome) = self.meanwhile.borrow_mut().take() {
@@ -612,6 +657,15 @@ impl SolutionRepository for InMemorySolutions {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
         };
+        let created = self.tag_rows.create(
+            &solution.content.tags,
+            solution.posted_by,
+            new_tags,
+            solution.posted_at,
+        );
+        if let Err(reached) = created {
+            return Ok(SolutionPosting::TagCapReached(reached));
+        }
         Ok(SolutionPosting::Posted {
             number: self.store(solution.clone(), problem),
             fills_site_cap,
@@ -622,8 +676,9 @@ impl SolutionRepository for InMemorySolutions {
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Option<&SolutionText>,
+        content: Option<&SolutionContent>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError> {
         self.check()?;
         if self.departed.contains(&edited_by) {
@@ -642,13 +697,23 @@ impl SolutionRepository for InMemorySolutions {
         if hiding.is_some() {
             return Ok(SolutionEditing::Hidden);
         }
-        let Some(text) = text else {
+        let Some(content) = content else {
             return Ok(SolutionEditing::Refused);
         };
-        if solution.text == *text {
+        let stored = &solution.content;
+        if stored.text == content.text
+            && stored.categories == content.categories
+            && folded(&stored.tags) == folded(&content.tags)
+        {
             return Ok(SolutionEditing::Unchanged);
         }
-        solution.text = text.clone();
+        let created = self
+            .tag_rows
+            .create(&content.tags, edited_by, new_tags, edited_at);
+        if let Err(reached) = created {
+            return Ok(SolutionEditing::TagCapReached(reached));
+        }
+        solution.content = content.clone();
         self.edited_at.borrow_mut().insert(number, edited_at);
         Ok(SolutionEditing::Edited)
     }

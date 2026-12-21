@@ -14,7 +14,7 @@ use crate::problems::{TagError, Tags};
 ///
 /// [`RepositoryError`] when the rulings could not be read. The rule the Tags break is the
 /// inner error.
-pub(super) async fn judged_tags<T: TagRepository>(
+pub(crate) async fn judged_tags<T: TagRepository>(
     tag_pool: &T,
     field: &str,
 ) -> Result<Result<Tags, TagError>, RepositoryError> {

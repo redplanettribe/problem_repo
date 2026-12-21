@@ -88,7 +88,7 @@ mod tests {
     use crate::images::application::fakes::InMemoryStore;
     use crate::members::MemberId;
     use crate::members::application::fakes::{NOW, member};
-    use crate::problems::{PostKind, PostingCaps, RemovalRecord};
+    use crate::problems::{NewTagCap, PostKind, PostingCaps, RemovalRecord};
     use crate::reports::ReportReason;
 
     fn ana() -> MemberId {
@@ -226,7 +226,9 @@ mod tests {
         remove(&solutions, Remover::Poster(ana())).unwrap();
 
         let caps = PostingCaps::POSTS.in_force(NOW - Duration::days(30), NOW);
-        let again = block_on(solutions.post(&a_solution_by(ana(), NOW), 7, &caps)).unwrap();
+        let again =
+            block_on(solutions.post(&a_solution_by(ana(), NOW), 7, &caps, &NewTagCap::at(NOW)))
+                .unwrap();
 
         assert!(
             matches!(again, SolutionPosting::Posted { number: 2, .. }),

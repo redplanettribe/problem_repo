@@ -91,7 +91,7 @@ A request to remove one, from them or from a person whose data it holds, or a **
 
 The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
 So is every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
-The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
+The same transaction deletes the row of each of its **Tags** that no other **Problem** and no **Solution** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
 What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide, never its note.
@@ -320,7 +320,7 @@ Two more limits are each **Member's** alone, so neither closes the site nor emai
 - Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered, or if it could not.
   A check refused without a request, while the host's limit is spent, spends nothing.
 
-A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+A **Member** may also create 20 **Tags** a day that nobody has used before, on **Problems** and **Solutions** together, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
 
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
@@ -663,7 +663,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 ### The hourly cleanup
 
 `backend serve` runs the cleanup when it starts and every hour after.
-Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
+Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** and no **Solution** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
 Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.

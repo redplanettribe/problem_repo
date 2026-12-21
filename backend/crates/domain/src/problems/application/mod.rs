@@ -8,7 +8,7 @@ mod cast_vote;
 mod clean_up_tags;
 mod edit_problem;
 #[cfg(test)]
-mod fakes;
+pub(crate) mod fakes;
 mod forget_old_posters;
 mod hide_problem;
 mod judged_tags;
@@ -30,6 +30,7 @@ pub use clean_up_tags::clean_up_tags;
 pub use edit_problem::{EditProblemError, EditRequest, EditedProblem, ProblemEdited, edit_problem};
 pub use forget_old_posters::forget_old_posters;
 pub use hide_problem::{HideProblemError, hide_problem};
+pub(crate) use judged_tags::judged_tags;
 pub use merge_tag::{MergeTagError, merge_tag};
 pub use ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,

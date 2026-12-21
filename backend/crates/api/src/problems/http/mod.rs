@@ -18,7 +18,7 @@ mod routes;
 mod vote_outcome;
 
 pub use address::{post_number, problem_number_path, problem_path};
-pub use posting_outcome::posting_cap_code;
+pub use posting_outcome::{category_refusal_code, posting_cap_code, tag_cap_code, tag_refusal};
 pub use requests::SearchParams;
 pub use responses::{CategoryResponse, PostingStateResponse};
 pub use routes::{public_page_routes, routes};

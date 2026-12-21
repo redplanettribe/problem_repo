@@ -10,10 +10,11 @@ mod common;
 
 use axum::http::StatusCode;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, block, capture_logs, logged_in_member, press, read,
-    with_problem_by_nobody,
+    with_problem_by_nobody, with_tags_created,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -41,8 +42,9 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     // At `debug`, below production's `info`, with sqlx's lines, which name statements and never
     // what is bound to them.
     let (guard, buffer) = capture_logs("debug");
-    let filled =
-        format!("{REPOSITORY}&name=Mapita&description=Camiones&where_to_use=uso.example.org");
+    let filled = format!(
+        "{REPOSITORY}&name=Mapita&description=Camiones&where_to_use=uso.example.org&category=otro&tags=Quinchas"
+    );
 
     presses(
         &pool,
@@ -62,7 +64,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     }
     // Edited, refused for its address, and left as it is.
     let edit = "/api/v1/solutions/1/edit";
-    let edited = "name=Plano&description=Volquetas&where_to_use=ahora.example.org";
+    let edited = "name=Plano&description=Volquetas&where_to_use=ahora.example.org&category=otro&tags=Veredas";
     for form in [
         edited,
         &edited.replace("ahora.", "ftp%3A%2F%2Fahora."),
@@ -70,6 +72,9 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     ] {
         presses(&pool, &jose, edit, form.to_owned()).await;
     }
+    // Refused by the cap on new Tags.
+    with_tags_created(&pool, &jose, 20, Duration::HOUR).await;
+    presses(&pool, &jose, edit, edited.replace("Veredas", "Malecones")).await;
     // Another Repository within the minute is refused by the cap, at both steps.
     let another = filled
         .replace("github.com", "codeberg.org")
@@ -99,7 +104,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     let logged = buffer.text();
     assert_eq!(
         logged.matches("request finished").count(),
-        19,
+        20,
         "every request is logged: {logged}"
     );
     for part in [
@@ -113,6 +118,9 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         "plano",
         "Volquetas",
         "ahora.",
+        "uinchas",
+        "eredas",
+        "alecones",
     ] {
         assert!(!logged.contains(part), "{part}: {logged}");
     }
@@ -121,6 +129,10 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         ("a Member edited a Solution", 1),
         ("a Blocked Member's edit of a Solution was refused", 1),
         ("a Solution was refused by a posting cap", 2),
+        (
+            "an edit of a Solution was refused by the cap on new Tags",
+            1,
+        ),
         ("a Blocked Member's Solution was refused", 1),
         (
             "a statement that a Solution addresses a Problem was refused by its cap",

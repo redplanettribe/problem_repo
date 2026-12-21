@@ -6,19 +6,23 @@
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! names why with a short code in the query string and returns to the block, or, for what was
 //! typed in the second step, to that step with the checked address alone; the page picks the
-//! Spanish copy. Nothing typed travels back in a URL.
+//! Spanish copy. Nothing typed travels back in a URL but a **Tag** to change, as for a
+//! **Problem**.
 
 use axum::response::Response;
 use domain::problems::CapReached;
 use domain::solutions::application::{
-    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
-    StatementRefusal,
+    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionFormError,
+    SolutionRefusal, StatementRefusal,
 };
 use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
-use crate::problems::{posting_cap_code, problem_number_path, problem_path};
+use crate::problems::{
+    category_refusal_code, posting_cap_code, problem_number_path, problem_path, tag_cap_code,
+    tag_refusal,
+};
 
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
@@ -129,6 +133,10 @@ pub fn statement_cap_code(reached: CapReached) -> String {
 /// when there is something left to do there.
 pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Response {
     let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
+    let to_the_form = |repository, error: &str| {
+        let form = second_step_path(problem, repository);
+        see_other(format!("{form}&error={error}"))
+    };
     match refusal {
         SolutionRefusal::NoUsableCheck => to_the_block(NO_USABLE_CHECK),
         SolutionRefusal::AlreadyAddresses(solution) => {
@@ -136,10 +144,13 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
         }
         SolutionRefusal::Hidden => to_the_block(UNAVAILABLE),
         SolutionRefusal::CapReached(reached) => to_the_block(&posting_cap_code(*reached)),
-        SolutionRefusal::Text { repository, error } => {
-            let form = second_step_path(problem, repository);
-            see_other(format!("{form}&error={}", text_refusal_code(*error)))
+        SolutionRefusal::Form { repository, error } => {
+            to_the_form(repository, &form_refusal_code(error))
         }
+        SolutionRefusal::TagCapReached {
+            repository,
+            reached,
+        } => to_the_form(repository, &tag_cap_code(*reached)),
         // The second step is where an existing Solution may be said to address the Problem.
         SolutionRefusal::AlreadyASolution { repository, .. } => {
             see_other(second_step_path(problem, repository))
@@ -147,8 +158,18 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
     }
 }
 
-/// The code that names the rule of the text what was typed breaks.
-pub const fn text_refusal_code(error: SolutionError) -> &'static str {
+/// The code that names the rule what was typed or ticked in the form breaks: of the text, or, with
+/// the codes of a **Problem's** form, of the **Categories** or the **Tags**, naming the first Tag to
+/// change.
+pub fn form_refusal_code(error: &SolutionFormError) -> String {
+    match error {
+        SolutionFormError::Text(error) => text_refusal_code(*error).to_owned(),
+        SolutionFormError::Categories(error) => category_refusal_code(*error).to_owned(),
+        SolutionFormError::Tags(error) => tag_refusal(error),
+    }
+}
+
+const fn text_refusal_code(error: SolutionError) -> &'static str {
     match error {
         SolutionError::BlankName => "nombre",
         SolutionError::NameTooLong => "nombre-largo",

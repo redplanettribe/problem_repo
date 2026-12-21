@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::requests::{ProposalParams, RepositoryCheckForm, StandaloneSolutionForm};
+use super::requests::{ProposalParams, RepositoryCheckForm, StandaloneSolutionForm, TypedSolution};
 use super::responses::{ProposalResponse, SolutionPostingStateResponse};
 use super::routes::{log_blocked_check, log_check_refusal, posted_and_logged, proposal_of};
 use super::standalone_outcome;
@@ -259,8 +259,9 @@ async fn posting_state(
 /// first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
 /// the block where a Member says that it addresses another Problem,
 /// `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
-/// `solucion-no-disponible`. What was typed breaks a rule: the form with its code. A posting cap is
-/// reached: the first step with its code and wait.
+/// `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
+/// posting cap is reached: the first step with its code and wait. The Tags it would create pass the
+/// cap on new Tags: the form with `limite-etiquetas&horas=<n>`.
 ///
 /// A Solution posted is answered with its own page,
 /// `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -308,13 +309,16 @@ async fn posting_state(
 async fn post_solution(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
-    form: Result<Form<StandaloneSolutionForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(standalone_outcome::log_in_first());
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = TypedSolution::from_fields(fields);
+    let categories = form.categories();
     let request = PostSolutionRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -324,6 +328,8 @@ async fn post_solution(
         name: &form.name,
         description: &form.description,
         where_to_use: Some(&form.where_to_use),
+        categories: &categories,
+        tags: &form.tags,
     };
     match posted_and_logged(&state, request).await {
         Ok(SolutionPosted::Stored { solution, .. } | SolutionPosted::Repeat { solution, .. }) => {

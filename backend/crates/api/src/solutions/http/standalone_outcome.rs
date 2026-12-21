@@ -4,7 +4,8 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. The codes are
 //! those of proposing one on a **Problem's** page, so that both ways in say the same, and the two
-//! about the **Problem**. Nothing typed travels back in a URL but the checked address.
+//! about the **Problem**. Nothing typed travels back in a URL but the checked address and
+//! a **Tag** to change.
 
 use axum::response::Response;
 use domain::solutions::application::{
@@ -14,10 +15,10 @@ use domain::solutions::application::{
 use super::address::solution_path;
 use super::addressing_outcome;
 use super::proposing_outcome::{
-    NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, repository_in_query, text_refusal_code,
+    NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, form_refusal_code, repository_in_query,
 };
 use crate::http::redirect::see_other;
-use crate::problems::posting_cap_code;
+use crate::problems::{posting_cap_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
 pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
@@ -80,9 +81,13 @@ pub fn not_posted(refusal: &SolutionRefusal) -> Response {
         SolutionRefusal::NoUsableCheck => back_to_the_first_step(NO_USABLE_CHECK),
         SolutionRefusal::Hidden => back_to_the_first_step(UNAVAILABLE),
         SolutionRefusal::CapReached(reached) => back_to_the_first_step(&posting_cap_code(*reached)),
-        SolutionRefusal::Text { repository, error } => {
-            back_to_the_form(repository, text_refusal_code(*error))
+        SolutionRefusal::Form { repository, error } => {
+            back_to_the_form(repository, &form_refusal_code(error))
         }
+        SolutionRefusal::TagCapReached {
+            repository,
+            reached,
+        } => back_to_the_form(repository, &tag_cap_code(*reached)),
         SolutionRefusal::AlreadyAddresses(solution) => already_a_solution(solution),
         SolutionRefusal::AlreadyASolution { solution, .. } => already_a_solution(solution),
     }

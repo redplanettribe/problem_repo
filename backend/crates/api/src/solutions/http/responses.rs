@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
 use domain::problems::application::PostingState;
@@ -15,12 +13,12 @@ use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
 use crate::problems::{
-    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, CategoryResponse,
-    PostingStateResponse,
+    AddressedProblemReadModel, CategoryReadModel, CategoryResponse, PostingStateResponse,
 };
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
-    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+    SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel, SolutionSearchReadModel,
+    SolutionSitemapEntryReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -217,11 +215,12 @@ pub struct SolutionResponse {
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, which addresses `problems`, in their order, and holds `images`
+    /// The Solution `solution`, filed as `filing`, which addresses `problems`, in their order, and holds `images`
     /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
     /// one does, and who may say that it addresses another as `addressing` tells.
     pub fn new(
         solution: SolutionReadModel,
+        filing: SolutionFilingReadModel,
         problems: Vec<AddressedProblemReadModel>,
         images: Vec<ImageReadModel>,
         cap: Option<CapReached>,
@@ -246,7 +245,7 @@ impl SolutionResponse {
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::new(solution, problem_count, first_problem),
+            summary: SolutionSummaryResponse::new(solution, filing, problem_count, first_problem),
         }
     }
 }
@@ -336,11 +335,11 @@ pub struct ProblemSolutionsResponse {
 }
 
 impl ProblemSolutionsResponse {
-    /// The Solutions `solutions`, in their order, each with what `addressed` holds for it by its
-    /// id, read by a Member in the state `proposing`.
+    /// The Solutions `solutions`, in their order, each with what `cards` holds for it by its id,
+    /// read by a Member in the state `proposing`.
     pub fn new(
         solutions: Vec<SolutionReadModel>,
-        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+        mut cards: SolutionCardsReadModel,
         proposing: Option<ProposingState>,
     ) -> Self {
         Self {
@@ -349,7 +348,7 @@ impl ProblemSolutionsResponse {
                 .into_iter()
                 .map(|solution| ProblemSolutionResponse {
                     may_withdraw: solution.may_withdraw,
-                    summary: SolutionSummaryResponse::with_problems_from(solution, &mut addressed),
+                    summary: SolutionSummaryResponse::from_cards(solution, &mut cards),
                 })
                 .collect(),
         }
@@ -437,16 +436,13 @@ pub struct PublicPageSolutionResponse {
 }
 
 impl PublicPageSolutionResponse {
-    /// Each of `solutions`, in its order, with what `addressed` holds for it by its id.
-    pub fn each(
-        solutions: Vec<SolutionReadModel>,
-        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
-    ) -> Vec<Self> {
+    /// Each of `solutions`, in its order, with what `cards` holds for it by its id.
+    pub fn each(solutions: Vec<SolutionReadModel>, mut cards: SolutionCardsReadModel) -> Vec<Self> {
         solutions
             .into_iter()
             .map(|solution| Self {
                 hidden: solution.hidden,
-                summary: SolutionSummaryResponse::with_problems_from(solution, &mut addressed),
+                summary: SolutionSummaryResponse::from_cards(solution, &mut cards),
             })
             .collect()
     }
@@ -568,6 +564,13 @@ pub struct SolutionSummaryResponse {
     /// The one of them it was said to address first; null when there is none.
     #[schema(required = true)]
     pub first_problem: Option<FirstProblemResponse>,
+    /// The **Categories** it is filed under, one to three, in the list's order: its own, whatever
+    /// those of the Problems it addresses; none for a Solution posted before Solutions had them,
+    /// until its poster edits it.
+    pub categories: Vec<CategoryResponse>,
+    /// The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+    /// capitals and accents do not move a Tag.
+    pub tags: Vec<String>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -577,34 +580,30 @@ pub struct SolutionSummaryResponse {
 }
 
 impl SolutionSummaryResponse {
-    /// Each of `solutions`, in its order, with what `addressed` holds for it by its id.
-    pub fn each(
-        solutions: Vec<SolutionReadModel>,
-        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
-    ) -> Vec<Self> {
+    /// Each of `solutions`, in its order, with what `cards` holds for it by its id.
+    pub fn each(solutions: Vec<SolutionReadModel>, mut cards: SolutionCardsReadModel) -> Vec<Self> {
         solutions
             .into_iter()
-            .map(|solution| Self::with_problems_from(solution, &mut addressed))
+            .map(|solution| Self::from_cards(solution, &mut cards))
             .collect()
     }
 
-    /// The Solution `solution`, with the Problems `addressed` holds for it by its id, which it
-    /// takes out: none when it is not a key.
-    fn with_problems_from(
-        solution: SolutionReadModel,
-        addressed: &mut HashMap<Uuid, AddressedOnCardReadModel>,
-    ) -> Self {
-        let Some(problems) = addressed.remove(&solution.id) else {
-            return Self::new(solution, 0, None);
+    /// The Solution `solution`, with what `cards` holds for it by its id, which it takes out: no
+    /// Problem, or no Category and no Tag, when it is not a key.
+    fn from_cards(solution: SolutionReadModel, cards: &mut SolutionCardsReadModel) -> Self {
+        let filing = cards.filed.remove(&solution.id).unwrap_or_default();
+        let Some(problems) = cards.addressed.remove(&solution.id) else {
+            return Self::new(solution, filing, 0, None);
         };
         let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
-        Self::new(solution, problems.count, Some(first))
+        Self::new(solution, filing, problems.count, Some(first))
     }
 
-    /// The Solution `solution`, which addresses `problem_count` Problems anyone can see, the first
+    /// The Solution `solution`, filed as `filing`, which addresses `problem_count` Problems anyone can see, the first
     /// of them `first_problem`.
     fn new(
         solution: SolutionReadModel,
+        filing: SolutionFilingReadModel,
         problem_count: i64,
         first_problem: Option<FirstProblemResponse>,
     ) -> Self {
@@ -623,6 +622,12 @@ impl SolutionSummaryResponse {
             posted_by: solution.posted_by.map(PostedByResponse::from),
             problem_count,
             first_problem,
+            categories: filing
+                .categories
+                .into_iter()
+                .map(CategoryResponse::from)
+                .collect(),
+            tags: filing.tags,
             created_at: solution.created_at,
             updated_at: solution.updated_at,
         }
@@ -688,13 +693,13 @@ pub struct SolutionSearchResultsResponse {
 
 impl SolutionSearchResultsResponse {
     /// What a search found, on the page asked for, for the words as cleaned, each Solution with
-    /// what `addressed` holds for it by its id. Similar Solutions are one page whatever page was
+    /// what `cards` holds for it by its id. Similar Solutions are one page whatever page was
     /// asked for, with `total` the number listed, so the answer describes what it holds.
     pub fn new(
         found: SolutionSearchReadModel,
         page: PageRequest,
         query: String,
-        addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+        cards: SolutionCardsReadModel,
     ) -> Self {
         let (page, solutions, total, similar) = match found {
             SolutionSearchReadModel::Matched { solutions, total } => {
@@ -713,7 +718,7 @@ impl SolutionSearchResultsResponse {
                 (one_page, solutions, listed, true)
             }
         };
-        let items = SolutionSummaryResponse::each(solutions, addressed);
+        let items = SolutionSummaryResponse::each(solutions, cards);
         Self {
             page: Page::new(page, items, total),
             query,

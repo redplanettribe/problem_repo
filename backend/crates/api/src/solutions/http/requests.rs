@@ -11,46 +11,113 @@ pub struct RepositoryCheckForm {
     pub repository: String,
 }
 
+/// What a form of a **Solution** posts, read: the forms below describe it to the contract, each
+/// with the fields it has. A field left out is read as empty.
+// `category` comes once per box ticked, which axum's `Form` cannot read into a list, so the routes
+// read every field as a pair, as those of a **Problem's** form do.
+#[derive(Debug, Default)]
+pub struct TypedSolution {
+    pub problem: String,
+    pub repository: String,
+    pub name: String,
+    pub description: String,
+    pub where_to_use: String,
+    pub categories: Vec<String>,
+    pub tags: String,
+}
+
+impl TypedSolution {
+    /// The form from its fields as the browser sent them, in order. A field other than `category`
+    /// sent twice keeps its last value; one no form has is ignored.
+    pub fn from_fields(fields: Vec<(String, String)>) -> Self {
+        let mut typed = Self::default();
+        for (name, value) in fields {
+            match name.as_str() {
+                "problem" => typed.problem = value,
+                "repository" => typed.repository = value,
+                "name" => typed.name = value,
+                "description" => typed.description = value,
+                "where_to_use" => typed.where_to_use = value,
+                "category" => typed.categories.push(value),
+                "tags" => typed.tags = value,
+                _ => {}
+            }
+        }
+        typed
+    }
+
+    /// The slugs of the **Categories** ticked, as a use case takes them.
+    pub fn categories(&self) -> Vec<&str> {
+        self.categories.iter().map(String::as_str).collect()
+    }
+}
+
 /// What the form "Proponer una Solución", the second step, posts.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(ToSchema)]
+#[expect(
+    dead_code,
+    reason = "it describes the body in the contract; the route reads a `TypedSolution`"
+)]
 pub struct SolutionForm {
     /// The address of the Repository, as the first step's `Location` carries it in
     /// `repositorio`, or in any form the first step accepts. It only finds the Member's check
     /// of it: what is stored of the Repository is what its host answered then.
-    #[serde(default)]
+    #[schema(required = false)]
     pub repository: String,
     /// The name: at most 120 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub name: String,
     /// The description: at most 5,000 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub description: String,
     /// Where to use it: blank or missing for nowhere, or an address on a domain name, `https`
     /// or with no scheme, of at most 200 characters.
-    #[serde(default)]
+    #[schema(required = false)]
     pub where_to_use: String,
+    /// "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+    /// One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+    /// not ticked.
+    #[schema(required = false)]
+    pub category: Vec<String>,
+    /// The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+    /// 30 letters, digits, single spaces or hyphens. Empty or missing is none.
+    #[schema(required = false)]
+    pub tags: String,
 }
 
 /// What the second step of posting a Solution that starts from its Repository posts: the form of
 /// the second step on a Problem's page, and the Problem.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(ToSchema)]
+#[expect(
+    dead_code,
+    reason = "it describes the body in the contract; the route reads a `TypedSolution`"
+)]
 pub struct StandaloneSolutionForm {
     /// The public number of the one Problem it addresses, from 1. Blank, missing, or no number the
     /// site gives, it is no Problem chosen.
-    #[serde(default)]
+    #[schema(required = false)]
     pub problem: String,
     /// The address of the Repository, as in `SolutionForm`.
-    #[serde(default)]
+    #[schema(required = false)]
     pub repository: String,
     /// The name: at most 120 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub name: String,
     /// The description: at most 5,000 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub description: String,
     /// Where to use it, as in `SolutionForm`.
-    #[serde(default)]
+    #[schema(required = false)]
     pub where_to_use: String,
+    /// "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+    /// One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+    /// not ticked.
+    #[schema(required = false)]
+    pub category: Vec<String>,
+    /// The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+    /// 30 letters, digits, single spaces or hyphens. Empty or missing is none.
+    #[schema(required = false)]
+    pub tags: String,
 }
 
 /// What the block on a Solution's page posts, which says that it addresses another Problem.
@@ -64,18 +131,31 @@ pub struct AddressForm {
 
 /// What the edit form of a Solution posts. The Repository is never edited, so the form has no
 /// field for it, and one sent all the same is ignored.
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(ToSchema)]
+#[expect(
+    dead_code,
+    reason = "it describes the body in the contract; the route reads a `TypedSolution`"
+)]
 pub struct SolutionEditForm {
     /// The name: at most 120 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub name: String,
     /// The description: at most 5,000 characters, once cleaned.
-    #[serde(default)]
+    #[schema(required = false)]
     pub description: String,
     /// Where to use it: blank or missing clears it, or an address on a domain name, `https` or
     /// with no scheme, of at most 200 characters.
-    #[serde(default)]
+    #[schema(required = false)]
     pub where_to_use: String,
+    /// "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+    /// One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+    /// not ticked.
+    #[schema(required = false)]
+    pub category: Vec<String>,
+    /// The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+    /// 30 letters, digits, single spaces or hyphens. Empty or missing is none.
+    #[schema(required = false)]
+    pub tags: String,
 }
 
 /// Which **Repository** the second step of proposing is about.

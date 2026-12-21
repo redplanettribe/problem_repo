@@ -29,8 +29,10 @@ pub async fn classify(connection: &mut PgConnection, problem_id: Uuid) -> Result
     Ok(())
 }
 
-/// Deletes each **Tag** of `tag_ids` that no **Problem** carries now, a **Hidden** one counted:
-/// a Tag can hold a name, so it does not outlive its last Problem (spec #311).
+/// Deletes each **Tag** of `tag_ids` that no post carries now, a **Problem** or a **Solution** and
+/// a **Hidden** one counted: a Tag can hold a name, so it does not outlive its last post
+/// (spec #311, ADR 0027). A row of `solution_tags` goes with its Tag, so the database would not
+/// refuse to delete one a **Solution** still carries: this must look.
 pub async fn delete_unused_tags(
     connection: &mut PgConnection,
     tag_ids: &[Uuid],
@@ -39,8 +41,8 @@ pub async fn delete_unused_tags(
         return Ok(0);
     }
     // Locked first, in order of folded form, by a statement of its own: a post or an edit
-    // putting one of them on another Problem holds its row until it commits, so this waits,
-    // and the delete's own later snapshot then sees that Problem's link.
+    // putting one of them on another post holds its row until it commits, so this waits,
+    // and the delete's own later snapshot then sees that post's link.
     sqlx::query!(
         "SELECT id FROM tags WHERE id = ANY($1) ORDER BY folded FOR UPDATE",
         tag_ids,
@@ -50,7 +52,8 @@ pub async fn delete_unused_tags(
     let deleted = sqlx::query!(
         "DELETE FROM tags
          WHERE id = ANY($1)
-           AND NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
+           AND NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)
+           AND NOT EXISTS (SELECT 1 FROM solution_tags WHERE tag_id = tags.id)",
         tag_ids,
     )
     .execute(connection)

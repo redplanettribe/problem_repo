@@ -887,18 +887,25 @@ export interface paths {
          *
          *     What was typed breaks a rule: `Location` is the second step,
          *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
-         *     typed travels back. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+         *     typed travels back but a Tag to change. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
          *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
          *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
-         *     `uso-largo`.
+         *     `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
+         *     list does not hold counting as not ticked), `categorias-demasiadas` (more than three) and
+         *     `categoria-otro` ("Otro" with another); and the Tags, split on commas, each one a maintainer
+         *     merged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),
+         *     `etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).
+         *     They are the Solution's own, whatever the Problem's.
          *
-         *     Last, the caps, counted from every Solution stored in a rolling window, a Hidden one and the
+         *     Then the caps, counted from every Solution stored in a rolling window, a Hidden one and the
          *     record of a Removed one included, and never from the Problems: the whole site has taken 60
          *     Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
          *     last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
          *     `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
          *     that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
-         *     `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator.
+         *     `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
+         *     the Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and
+         *     Solutions together: the second step with `error=limite-etiquetas&horas=<n>`.
          *
          *     A Solution posted is answered with the Problem's page,
          *     `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -1152,13 +1159,14 @@ export interface paths {
         /**
          * One page of the list of every Solution anyone can see, newest first, each as a **Public
          *     page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-         *     see it addresses, and the one of them it was said to address first.
+         *     see it addresses, the one of them it was said to address first, and its own **Categories** and
+         *     **Tags**.
          * @description The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
          *     least one Problem anyone can see that is filed under it, and the answer names the Category by
          *     its slug and name. A Solution whose Problems are filed under two Categories is in the list of
          *     each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
          *     in the full list only. A Category the list of them does not hold is a `404`; one that holds
-         *     no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+         *     no Solutions is an empty page. The Solutions' own Categories and Tags narrow nothing yet:
          *     there is no narrowing by a Tag and no other order.
          *
          *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
@@ -1185,8 +1193,9 @@ export interface paths {
          *     first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
          *     the block where a Member says that it addresses another Problem,
          *     `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
-         *     `solucion-no-disponible`. What was typed breaks a rule: the form with its code. A posting cap is
-         *     reached: the first step with its code and wait.
+         *     `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
+         *     posting cap is reached: the first step with its code and wait. The Tags it would create pass the
+         *     cap on new Tags: the form with `limite-etiquetas&horas=<n>`.
          *
          *     A Solution posted is answered with its own page,
          *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -1360,8 +1369,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One Solution in full, with the Problems it addresses that anyone can see, each with its count
-         *     of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
+         * One Solution in full, with its own **Categories**, in the list's order, and **Tags**, and with
+         *     the Problems it addresses that anyone can see, each with its count of Votes, in the order it was
+         *     said of each, and how many they are. Who said it is never sent.
          *     Its Images come in upload order, and, for the Member it was posted by, whether they may add
          *     one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
          *     three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
@@ -1431,7 +1441,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The logged-in Member who posted a Solution edits its name, its description and where to use it.
+         * The logged-in Member who posted a Solution edits its name, its description, where to use it,
+         *     its Categories and its Tags.
          * @description The edit form is a plain HTML form that posts here, so every answer but a malformed or
          *     cross-site request, or a number that is not one, is a `303`. What is sent overwrites what was
          *     stored, and no earlier version is kept. The Repository is never edited: its host, its path and
@@ -1445,11 +1456,16 @@ export interface paths {
          *     renders the `404` page otherwise. The Solution is Hidden: it is its page, with
          *     `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
          *     code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
-         *     `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`.
+         *     `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one
+         *     of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
+         *     Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
+         *     Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
+         *     together: the edit page with `error=limite-etiquetas&horas=<n>`.
          *
-         *     A saved edit sets `editedAt`, and one that changes nothing sets no date; both are answered the
+         *     A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
+         *     nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
          *     Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
-         *     no cap.
+         *     no posting cap.
          */
         post: operations["editSolution"];
         delete?: never;
@@ -1877,6 +1893,12 @@ export interface components {
         Page_SolutionSummary: {
             items: {
                 /**
+                 * @description The **Categories** it is filed under, one to three, in the list's order: its own, whatever
+                 *     those of the Problems it addresses; none for a Solution posted before Solutions had them,
+                 *     until its poster edits it.
+                 */
+                categories: components["schemas"]["Category"][];
+                /**
                  * Format: date-time
                  * @description RFC 3339.
                  */
@@ -1913,6 +1935,11 @@ export interface components {
                  *     empty when the name leaves nothing usable (ADR 0018).
                  */
                 slug: string;
+                /**
+                 * @description The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+                 *     capitals and accents do not move a Tag.
+                 */
+                tags: string[];
                 /**
                  * Format: date-time
                  * @description RFC 3339.
@@ -2450,10 +2477,21 @@ export interface components {
          *     field for it, and one sent all the same is ignored.
          */
         SolutionEditForm: {
+            /**
+             * @description "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+             *     One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+             *     not ticked.
+             */
+            category?: string[];
             /** @description The description: at most 5,000 characters, once cleaned. */
             description?: string;
             /** @description The name: at most 120 characters, once cleaned. */
             name?: string;
+            /**
+             * @description The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+             *     30 letters, digits, single spaces or hyphens. Empty or missing is none.
+             */
+            tags?: string;
             /**
              * @description Where to use it: blank or missing clears it, or an address on a domain name, `https` or
              *     with no scheme, of at most 200 characters.
@@ -2462,6 +2500,12 @@ export interface components {
         };
         /** @description What the form "Proponer una Solución", the second step, posts. */
         SolutionForm: {
+            /**
+             * @description "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+             *     One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+             *     not ticked.
+             */
+            category?: string[];
             /** @description The description: at most 5,000 characters, once cleaned. */
             description?: string;
             /** @description The name: at most 120 characters, once cleaned. */
@@ -2472,6 +2516,11 @@ export interface components {
              *     of it: what is stored of the Repository is what its host answered then.
              */
             repository?: string;
+            /**
+             * @description The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+             *     30 letters, digits, single spaces or hyphens. Empty or missing is none.
+             */
+            tags?: string;
             /**
              * @description Where to use it: blank or missing for nowhere, or an address on a domain name, `https`
              *     or with no scheme, of at most 200 characters.
@@ -2546,6 +2595,12 @@ export interface components {
          */
         SolutionSummary: {
             /**
+             * @description The **Categories** it is filed under, one to three, in the list's order: its own, whatever
+             *     those of the Problems it addresses; none for a Solution posted before Solutions had them,
+             *     until its poster edits it.
+             */
+            categories: components["schemas"]["Category"][];
+            /**
              * Format: date-time
              * @description RFC 3339.
              */
@@ -2583,6 +2638,11 @@ export interface components {
              */
             slug: string;
             /**
+             * @description The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+             *     capitals and accents do not move a Tag.
+             */
+            tags: string[];
+            /**
              * Format: date-time
              * @description RFC 3339.
              */
@@ -2598,6 +2658,12 @@ export interface components {
          *     the second step on a Problem's page, and the Problem.
          */
         StandaloneSolutionForm: {
+            /**
+             * @description "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+             *     One to three are required, and "otro" goes alone; a slug the list does not hold counts as
+             *     not ticked.
+             */
+            category?: string[];
             /** @description The description: at most 5,000 characters, once cleaned. */
             description?: string;
             /** @description The name: at most 120 characters, once cleaned. */
@@ -2609,6 +2675,11 @@ export interface components {
             problem?: string;
             /** @description The address of the Repository, as in `SolutionForm`. */
             repository?: string;
+            /**
+             * @description The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to
+             *     30 letters, digits, single spaces or hyphens. Empty or missing is none.
+             */
+            tags?: string;
             /** @description Where to use it, as in `SolutionForm`. */
             where_to_use?: string;
         };

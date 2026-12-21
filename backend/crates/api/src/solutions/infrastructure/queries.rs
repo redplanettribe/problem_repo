@@ -9,11 +9,12 @@ use uuid::Uuid;
 
 use super::read_models::{
     CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
-    ProposedSolutionReadModel, SolutionReadModel, SolutionSearchReadModel,
-    SolutionSitemapEntryReadModel,
+    ProposedSolutionReadModel, SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel,
+    SolutionSearchReadModel, SolutionSitemapEntryReadModel,
 };
 use crate::problems::{
-    SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
+    self, CategoryReadModel, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search,
+    words_to_compare,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -67,6 +68,57 @@ pub async fn by_number(
     ))
     .fetch_optional(pool)
     .await
+}
+
+/// What the card of each of `solutions` shows beside its row. The caller has already read the
+/// Solutions, so whoever reads them sees them.
+pub async fn on_cards(
+    pool: &PgPool,
+    solutions: &[SolutionReadModel],
+) -> Result<SolutionCardsReadModel, sqlx::Error> {
+    let ids: Vec<Uuid> = solutions.iter().map(|solution| solution.id).collect();
+    Ok(SolutionCardsReadModel {
+        addressed: problems::addressed_by_each(pool, &ids).await?,
+        filed: filing_of(pool, &ids).await?,
+    })
+}
+
+/// The **Categories** each of the Solutions `solution_ids` is filed under and the **Tags** it
+/// carries, its own and not its **Problems'**, by the Solution's id. One with neither is not a key.
+pub async fn filing_of(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+) -> Result<HashMap<Uuid, SolutionFilingReadModel>, sqlx::Error> {
+    let mut filed: HashMap<Uuid, SolutionFilingReadModel> = HashMap::new();
+    let categories = sqlx::query!(
+        "SELECT solution_id, slug, name
+         FROM solution_categories JOIN categories ON slug = category_slug
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, position",
+        solution_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    for category in categories {
+        let filing = filed.entry(category.solution_id).or_default();
+        filing.categories.push(CategoryReadModel {
+            slug: category.slug,
+            name: category.name,
+        });
+    }
+    let tags = sqlx::query!(
+        "SELECT solution_id, display FROM solution_tags JOIN tags ON id = tag_id
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, folded",
+        solution_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    for tag in tags {
+        let filing = filed.entry(tag.solution_id).or_default();
+        filing.tags.push(tag.display);
+    }
+    Ok(filed)
 }
 
 /// Whether `reader` may see the **Image** `key`: it hangs from a Solution `reader` sees. Its

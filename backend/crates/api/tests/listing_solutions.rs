@@ -162,6 +162,8 @@ async fn each_solution_listed_is_the_card_of_a_public_page_without_whether_it_is
             "postedBy": { "username": "Ana", "usernameFolded": "ana" },
             "problemCount": 0,
             "firstProblem": null,
+            "categories": [{ "slug": "otro", "name": "Otro" }],
+            "tags": [],
             "createdAt": "2026-12-02T13:30:00Z",
             "updatedAt": "2026-12-03T14:00:00Z",
         })

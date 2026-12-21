@@ -30,7 +30,7 @@ const PROBLEM_PAGE: &str = "/problemas/1-falta-alumbrado";
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
 const PROPOSED: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura\
-                        &name=Mapa&description=Muestra.";
+                        &name=Mapa&description=Muestra.&category=otro";
 
 /// Ana, who posted the **Problems** numbered 1 and 2 and the **Solution** numbered 1, "Alertas",
 /// for the first; and José, who posted the **Problem** numbered 3 and the **Solutions** numbered
@@ -143,7 +143,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
         ),
         (
             "solutions/2/edit",
-            "name=Otro&description=Otra.",
+            "name=Otro&description=Otra.&category=otro",
             "/soluciones/2-cortes/editar?error=bloqueado",
         ),
     ] {

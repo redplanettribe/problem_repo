@@ -73,12 +73,13 @@ async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
 }
 
 /// The whole form of the second step for `repository`, every rule kept.
-fn filled(repository: &str) -> [(&str, &str); 4] {
+fn filled(repository: &str) -> [(&str, &str); 5] {
     [
         ("repository", repository),
         ("name", "Mapa de la basura"),
         ("description", "Muestra cuándo pasa el camión."),
         ("where_to_use", "mapa.example.org"),
+        ("category", "otro"),
     ]
 }
 
@@ -151,6 +152,8 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
             "title": "Falta alumbrado en el parque",
             "slug": "falta-alumbrado-en-el-parque",
         },
+        "categories": [{ "slug": "otro", "name": "Otro" }],
+        "tags": [],
         "createdAt": one.body["createdAt"],
         "updatedAt": one.body["createdAt"],
     });
@@ -198,6 +201,7 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
             ("repository", UNLICENSED),
             ("name", "Cortes"),
             ("description", "Avisa."),
+            ("category", "servicios-basicos"),
         ]),
     )
     .await;

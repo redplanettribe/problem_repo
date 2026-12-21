@@ -8,9 +8,10 @@
 
 use api::{PgRepositoryCheckRepository, PgSolutionRepository};
 use axum::http::StatusCode;
+use domain::problems::{CategoryChoice, NewTagCap, OTHER_CATEGORY, Tag, Tags};
 use domain::solutions::application::{
     self, Addressing, CheckBeginning, NewAddressStatement, NewRepositoryCheck, PublicRepository,
-    RepositoryCheckRepository, SolutionPosting, SolutionRepository, Withdrawal,
+    RepositoryCheckRepository, SolutionContent, SolutionPosting, SolutionRepository, Withdrawal,
 };
 use domain::solutions::{RepositoryAddress, RepositoryHost, SolutionText, WhereToUse};
 use serde_json::Value;
@@ -18,7 +19,7 @@ use sqlx::{PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::problems::caps_refusing_nothing;
+use super::problems::{NO_TAG_CREATION_COUNTS, caps_refusing_nothing};
 use super::{LoggedIn, OnTheSite, TestResponse, percent_encoded, press, read};
 
 /// `member` gives a **Repository** on the page of the **Problem** numbered `problem`, the first
@@ -166,10 +167,11 @@ pub async fn withdraw_addresses_as(
 
 // Arranging Solutions.
 
-/// A **Solution** a test arranges: its **Repository**, what its **Member** typed and when it was
-/// posted. In a Repository of its own on GitHub with no licence, with a description of its own,
-/// nowhere to use it and posted just now unless the test says otherwise, so a test states only
-/// what differs.
+/// A **Solution** a test arranges: its **Repository**, what its **Member** typed, the
+/// **Categories** it is filed under, its **Tags** and when it was posted. In a Repository of its
+/// own on GitHub with no licence, with a description of its own, nowhere to use it, filed under the
+/// catch-all **Category**, with no Tag and posted just now unless the test says otherwise, so a
+/// test states only what differs.
 #[derive(Debug, Clone)]
 pub struct NewSolution {
     id: Uuid,
@@ -180,6 +182,8 @@ pub struct NewSolution {
     name: String,
     description: String,
     where_to_use: Option<String>,
+    categories: Vec<String>,
+    tags: Vec<String>,
     posted_at: OffsetDateTime,
 }
 
@@ -195,6 +199,8 @@ impl NewSolution {
             name: name.to_owned(),
             description: "Sirve a los vecinos.".to_owned(),
             where_to_use: None,
+            categories: vec![OTHER_CATEGORY.to_owned()],
+            tags: Vec::new(),
             posted_at: OffsetDateTime::now_utc(),
         }
     }
@@ -214,6 +220,19 @@ impl NewSolution {
     /// Used at the address `where_to_use`.
     pub fn used_at(mut self, where_to_use: &str) -> Self {
         self.where_to_use = Some(where_to_use.to_owned());
+        self
+    }
+
+    /// Filed under the **Categories** of `slugs` in place of the catch-all one. Under none, as the
+    /// release before Categories posted one, only its row can be stored.
+    pub fn under(mut self, slugs: &[&str]) -> Self {
+        self.categories = slugs.iter().map(|&slug| slug.to_owned()).collect();
+        self
+    }
+
+    /// Carrying `tags`, each as a **Member** types it.
+    pub fn tagged(mut self, tags: &[&str]) -> Self {
+        self.tags = tags.iter().map(|&tag| tag.to_owned()).collect();
         self
     }
 
@@ -289,15 +308,29 @@ pub async fn with_solution(
     solution: NewSolution,
     problem: i64,
 ) -> i64 {
+    let solutions = PgSolutionRepository::new(pool);
+    let known = solutions.category_slugs().await.unwrap();
+    let categories = CategoryChoice::new(&solution.categories, &known)
+        .unwrap_or_else(|error| panic!("{:?} is no choice: {error}", solution.categories));
+    let tags = Tags::new(solution.tags.iter().map(|typed| Tag::new(typed).unwrap())).unwrap();
     let new = application::NewSolution {
         id: solution.id,
         repository: solution.repository(),
-        text: solution.text(),
+        content: SolutionContent {
+            text: solution.text(),
+            categories,
+            tags,
+        },
         posted_by: poster.member.id(),
         posted_at: solution.posted_at,
     };
-    let posting = PgSolutionRepository::new(pool)
-        .post(&new, problem, &caps_refusing_nothing(solution.posted_at))
+    let posting = solutions
+        .post(
+            &new,
+            problem,
+            &caps_refusing_nothing(solution.posted_at),
+            &NewTagCap::at(NO_TAG_CREATION_COUNTS),
+        )
         .await
         .unwrap();
     match posting {
@@ -356,8 +389,8 @@ pub async fn with_solutions_by_nobody(pool: &PgPool, count: usize, solution: &Ne
 }
 
 /// A **Solution's** row as a test writes it, its text held to the rules posting holds it to,
-/// addressing no **Problem**: for a test whose
-/// read shows one row posting would not store, such as a chosen number or a last change apart
+/// filed under its **Categories**, carrying no **Tag** and addressing no **Problem**: for a test
+/// whose read shows one row posting would not store, such as a chosen number or a last change apart
 /// from the posting, or that holds a post under way in a transaction of its own.
 pub struct SolutionRow<'a> {
     pub solution: NewSolution,
@@ -384,14 +417,24 @@ impl SolutionRow<'_> {
 /// Inserts `row` on `executor`, a pool or a transaction, and answers its number.
 pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRow<'_>) -> i64 {
     let solution = &row.solution;
+    assert!(
+        solution.tags.is_empty(),
+        "only posting puts Tags on a Solution"
+    );
     let repository = solution.repository();
     let text = solution.text();
     sqlx::query_scalar(
-        "INSERT INTO solutions (id, number, host, host_repository_id, path, licence, name,
-                                description, where_to_use, posted_by, created_at, updated_at)
-         VALUES ($1, coalesce($2, nextval('solutions_number_seq')), $3, $4, $5, $6, $7, $8, $9,
-                 $10, $11, $12)
-         RETURNING number",
+        "WITH stored AS (
+             INSERT INTO solutions (id, number, host, host_repository_id, path, licence, name,
+                                    description, where_to_use, posted_by, created_at, updated_at)
+             VALUES ($1, coalesce($2, nextval('solutions_number_seq')), $3, $4, $5, $6, $7, $8,
+                     $9, $10, $11, $12)
+             RETURNING number
+         ), filed AS (
+             INSERT INTO solution_categories (solution_id, category_slug)
+             SELECT $1, unnest($13::text[])
+         )
+         SELECT number FROM stored",
     )
     .bind(solution.id)
     .bind(row.number)
@@ -405,6 +448,7 @@ pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRo
     .bind(row.posted_by.map(|poster| poster.member.id().as_uuid()))
     .bind(solution.posted_at)
     .bind(row.updated_at.unwrap_or(solution.posted_at))
+    .bind(&solution.categories)
     .fetch_one(executor)
     .await
     .unwrap()

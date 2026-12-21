@@ -72,7 +72,7 @@ fn filled(repository: &str, problem: &str) -> String {
 /// The same with `name` for its name.
 fn form(repository: &str, problem: &str, name: &str) -> String {
     format!(
-        "repository={}&name={}&description=Muestra+el+cami%C3%B3n.&where_to_use=&problem={problem}",
+        "repository={}&name={}&description=Muestra+el+cami%C3%B3n.&where_to_use=&category=otro&problem={problem}",
         percent_encoded(repository),
         percent_encoded(name),
     )

@@ -256,7 +256,7 @@ pub(super) fn caps_refusing_nothing(now: OffsetDateTime) -> CapsInForce {
 
 /// A moment after every arranged **Tag** was created, by days: the cap on new Tags at it counts
 /// none of them, so it refuses nothing.
-const NO_TAG_CREATION_COUNTS: OffsetDateTime = datetime!(9999-12-31 00:00 UTC);
+pub(super) const NO_TAG_CREATION_COUNTS: OffsetDateTime = datetime!(9999-12-31 00:00 UTC);
 
 /// Stores `problem` posted by nobody, as a **Member** leaving the site leaves it, without
 /// anyone leaving: a state no adapter stores. Filed under its **Categories** as posting files

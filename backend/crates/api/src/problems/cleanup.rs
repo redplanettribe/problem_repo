@@ -9,7 +9,7 @@ use crate::cleanup::CleanUpError;
 /// **Problems** forget their posters (spec #249, ADR 0022): the poster is cleared from the
 /// record of each Problem posted more than 24 hours ago, once no posting cap can count it, and
 /// the records themselves stay. The log of **Tags** created forgets what is more than a day
-/// old, and every Tag no Problem carries is deleted (spec #311), as [`clean_up_tags`] does.
+/// old, and every Tag no post carries is deleted (spec #311), as [`clean_up_tags`] does.
 ///
 /// The hourly cleanup runs it (ADR 0011). One step that fails does not stop the other.
 ///

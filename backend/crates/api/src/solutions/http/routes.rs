@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -23,7 +21,7 @@ use uuid::Uuid;
 
 use super::requests::{
     AddressForm, ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm,
-    SolutionListParams,
+    SolutionListParams, TypedSolution,
 };
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
@@ -39,12 +37,9 @@ use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{
-    self, AddressedOnCardReadModel, CategoryResponse, SearchParams, post_number,
-};
+use crate::problems::{self, CategoryResponse, PgTagRepository, SearchParams, post_number};
 use crate::solutions::infrastructure::{
-    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionReadModel,
-    SolutionSearchReadModel,
+    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
 };
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
@@ -363,18 +358,25 @@ pub(super) async fn proposal_of(
 ///
 /// What was typed breaks a rule: `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
-/// typed travels back. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+/// typed travels back but a Tag to change. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
 /// and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
 /// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
-/// `uso-largo`.
+/// `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
+/// list does not hold counting as not ticked), `categorias-demasiadas` (more than three) and
+/// `categoria-otro` ("Otro" with another); and the Tags, split on commas, each one a maintainer
+/// merged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),
+/// `etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).
+/// They are the Solution's own, whatever the Problem's.
 ///
-/// Last, the caps, counted from every Solution stored in a rolling window, a Hidden one and the
+/// Then the caps, counted from every Solution stored in a rolling window, a Hidden one and the
 /// record of a Removed one included, and never from the Problems: the whole site has taken 60
 /// Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
 /// last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
 /// `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
 /// that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
-/// `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator.
+/// `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
+/// the Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and
+/// Solutions together: the second step with `error=limite-etiquetas&horas=<n>`.
 ///
 /// A Solution posted is answered with the Problem's page,
 /// `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -427,14 +429,17 @@ async fn post_solution(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    form: Result<Form<SolutionForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     let number = number_in_path(number).ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(proposing_outcome::log_in_first(number));
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = TypedSolution::from_fields(fields);
+    let categories = form.categories();
     let request = PostSolutionRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -444,6 +449,8 @@ async fn post_solution(
         name: &form.name,
         description: &form.description,
         where_to_use: Some(&form.where_to_use),
+        categories: &categories,
+        tags: &form.tags,
     };
     match posted_and_logged(&state, request).await {
         Ok(SolutionPosted::Stored { problem, .. } | SolutionPosted::Repeat { problem, .. }) => {
@@ -466,7 +473,7 @@ async fn post_solution(
 }
 
 /// Posts what `request` holds and logs what became of it, where it helps, whichever way in it
-/// came by. No line holds the **Repository's** path, the name or the description.
+/// came by. No line holds the **Repository's** path, the name, the description or a **Tag**.
 pub(super) async fn posted_and_logged(
     state: &AppState,
     request: PostSolutionRequest<'_>,
@@ -474,11 +481,14 @@ pub(super) async fn posted_and_logged(
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let checks = PgRepositoryCheckRepository::new(&state.pool);
     let solutions = PgSolutionRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     let operator = &state.email_sender;
     let member_id = request.member.id();
-    let posted =
-        application::post_solution(&members, &checks, &solutions, operator, request, now).await;
+    let posted = application::post_solution(
+        &members, &checks, &solutions, &tag_pool, operator, request, now,
+    )
+    .await;
     match &posted {
         Ok(SolutionPosted::Stored {
             problem,
@@ -502,6 +512,10 @@ pub(super) async fn posted_and_logged(
             refusal: SolutionRefusal::CapReached(reached),
             ..
         }) => log_posting_cap(member_id, *reached),
+        Err(PostSolutionError::Refused {
+            refusal: SolutionRefusal::TagCapReached { .. },
+            ..
+        }) => tracing::info!(%member_id, "a Solution was refused by the cap on new Tags"),
         _ => {}
     }
     posted
@@ -937,7 +951,7 @@ async fn of_problem(
     // Nothing is withdrawn on a Hidden Problem, so nobody is told they may.
     let withdrawer = reader.filter(|_| !problem.hidden);
     let listed = infrastructure::of_problem(&state.pool, problem.id, withdrawer).await?;
-    let addressed = problems_of_each(&state.pool, &listed).await?;
+    let cards = infrastructure::on_cards(&state.pool, &listed).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
@@ -951,7 +965,7 @@ async fn of_problem(
         _ => None,
     };
     Ok(Json(ProblemSolutionsResponse::new(
-        listed, addressed, proposing,
+        listed, cards, proposing,
     )))
 }
 
@@ -1022,8 +1036,8 @@ async fn public_page_solutions(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let problems = problems::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let addressed = problems_of_each(&state.pool, &listed).await?;
-    let items = PublicPageSolutionResponse::each(listed, addressed);
+    let cards = infrastructure::on_cards(&state.pool, &listed).await?;
+    let items = PublicPageSolutionResponse::each(listed, cards);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageSolutionsResponse::new(
         &owner.username,
@@ -1038,14 +1052,15 @@ async fn public_page_solutions(
 
 /// One page of the list of every Solution anyone can see, newest first, each as a **Public
 /// page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-/// see it addresses, and the one of them it was said to address first.
+/// see it addresses, the one of them it was said to address first, and its own **Categories** and
+/// **Tags**.
 ///
 /// The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
 /// least one Problem anyone can see that is filed under it, and the answer names the Category by
 /// its slug and name. A Solution whose Problems are filed under two Categories is in the list of
 /// each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
 /// in the full list only. A Category the list of them does not hold is a `404`; one that holds
-/// no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+/// no Solutions is an empty page. The Solutions' own Categories and Tags narrow nothing yet:
 /// there is no narrowing by a Tag and no other order.
 ///
 /// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
@@ -1098,8 +1113,8 @@ async fn list(
     let slug = category.as_ref().map(|category| category.slug.as_str());
     let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
     let total = infrastructure::count(&state.pool, slug).await?;
-    let addressed = problems_of_each(&state.pool, &solutions).await?;
-    let items = SolutionSummaryResponse::each(solutions, addressed);
+    let cards = infrastructure::on_cards(&state.pool, &solutions).await?;
+    let items = SolutionSummaryResponse::each(solutions, cards);
     Ok(Json(SolutionListResponse {
         page: Page::new(page, items, total),
         category: category.map(CategoryResponse::from),
@@ -1174,23 +1189,15 @@ async fn search(
         fell_back = found.fell_back(),
         "a search for Solutions ran"
     );
-    let addressed = problems_of_each(&state.pool, found.solutions()).await?;
+    let cards = infrastructure::on_cards(&state.pool, found.solutions()).await?;
     Ok(Json(SolutionSearchResultsResponse::new(
-        found, page, query, addressed,
+        found, page, query, cards,
     )))
 }
 
-/// What the card of each of `solutions` says of the Problems it addresses, by the Solution's id.
-async fn problems_of_each(
-    pool: &PgPool,
-    solutions: &[SolutionReadModel],
-) -> Result<HashMap<Uuid, AddressedOnCardReadModel>, sqlx::Error> {
-    let ids: Vec<Uuid> = solutions.iter().map(|solution| solution.id).collect();
-    problems::addressed_by_each(pool, &ids).await
-}
-
-/// One Solution in full, with the Problems it addresses that anyone can see, each with its count
-/// of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
+/// One Solution in full, with its own **Categories**, in the list's order, and **Tags**, and with
+/// the Problems it addresses that anyone can see, each with its count of Votes, in the order it was
+/// said of each, and how many they are. Who said it is never sent.
 /// Its Images come in upload order, and, for the Member it was posted by, whether they may add
 /// one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
 /// three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
@@ -1237,6 +1244,10 @@ async fn read(
         .await?
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
+    let filing = infrastructure::filing_of(&state.pool, &[solution.id])
+        .await?
+        .remove(&solution.id)
+        .unwrap_or_default();
     let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
     let addressing = match &member {
         Some(member) if !solution.hidden => {
@@ -1255,7 +1266,7 @@ async fn read(
         None => None,
     };
     Ok(Json(SolutionResponse::new(
-        solution, problems, images, cap, addressing,
+        solution, filing, problems, images, cap, addressing,
     )))
 }
 
@@ -1293,7 +1304,8 @@ async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapRe
     }))
 }
 
-/// The logged-in Member who posted a Solution edits its name, its description and where to use it.
+/// The logged-in Member who posted a Solution edits its name, its description, where to use it,
+/// its Categories and its Tags.
 ///
 /// The edit form is a plain HTML form that posts here, so every answer but a malformed or
 /// cross-site request, or a number that is not one, is a `303`. What is sent overwrites what was
@@ -1308,11 +1320,16 @@ async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapRe
 /// renders the `404` page otherwise. The Solution is Hidden: it is its page, with
 /// `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
 /// code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
-/// `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`.
+/// `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one
+/// of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
+/// Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
+/// Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
+/// together: the edit page with `error=limite-etiquetas&horas=<n>`.
 ///
-/// A saved edit sets `editedAt`, and one that changes nothing sets no date; both are answered the
+/// A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
+/// nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
 /// Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
-/// no cap.
+/// no posting cap.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -1361,14 +1378,17 @@ async fn edit_solution(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    form: Result<Form<SolutionEditForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     let number = number_in_path(number).ok_or(AppError::NoSolution)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(edit_outcome::log_in_first(number));
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = TypedSolution::from_fields(fields);
+    let categories = form.categories();
     let request = EditSolutionRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -1376,12 +1396,15 @@ async fn edit_solution(
         name: &form.name,
         description: &form.description,
         where_to_use: Some(&form.where_to_use),
+        categories: &categories,
+        tags: &form.tags,
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let solutions = PgSolutionRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     let member_id = member.id();
-    match application::edit_solution(&members, &solutions, request, now).await {
+    match application::edit_solution(&members, &solutions, &tag_pool, request, now).await {
         Ok(SolutionEdited::Saved(solution)) => {
             // The number alone, never a text, before or after: no earlier version is kept
             // anywhere, the logs included (ADR 0022).
@@ -1413,7 +1436,14 @@ async fn answer_edit_refused(
         }
         EditSolutionError::Refused(error) => {
             at_stored_name(state, number, member_id, |number, name| {
-                edit_outcome::refused(number, name, error)
+                edit_outcome::refused(number, name, &error)
+            })
+            .await
+        }
+        EditSolutionError::TagCapReached(reached) => {
+            tracing::info!(%member_id, number, "an edit of a Solution was refused by the cap on new Tags");
+            at_stored_name(state, number, member_id, |number, name| {
+                edit_outcome::tag_cap_reached(number, name, reached)
             })
             .await
         }

@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::problems::{AddressedOnCardReadModel, CategoryReadModel};
 
 /// What its host said of a **Repository** a **Member** checked, as the second step finds
 /// it: the columns of the check's row, with no rule checked.
@@ -50,6 +54,25 @@ pub struct SolutionReadModel {
     pub updated_at: OffsetDateTime,
     /// When its poster last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,
+}
+
+/// How a **Solution** is filed; under nothing for one posted by the release before **Categories**.
+#[derive(Debug, Default)]
+pub struct SolutionFilingReadModel {
+    /// Its **Categories**, in the list's order.
+    pub categories: Vec<CategoryReadModel>,
+    /// The display forms of its **Tags**, alphabetical by their folded form.
+    pub tags: Vec<String>,
+}
+
+/// What the cards of several **Solutions** show that their rows do not hold, each by the
+/// Solution's id.
+#[derive(Debug)]
+pub struct SolutionCardsReadModel {
+    /// The **Problems** each addresses. One that addresses none anyone sees is not a key.
+    pub addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+    /// How each is filed. One under nothing is not a key.
+    pub filed: HashMap<Uuid, SolutionFilingReadModel>,
 }
 
 /// A **Solution** as the sitemap needs it: what its address is built from and when it last

@@ -21,6 +21,7 @@ mod proposing_state;
 mod reapply_removals;
 mod remove_solution;
 mod say_it_addresses;
+mod solution_form;
 mod solution_posting_state;
 mod stop_addressing;
 mod unhide_solution;
@@ -43,8 +44,8 @@ pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
-    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
-    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
@@ -55,6 +56,7 @@ pub use remove_solution::{RemoveSolutionError, SolutionRemoved, remove_solution}
 pub use say_it_addresses::{
     SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
 };
+pub use solution_form::SolutionFormError;
 pub use solution_posting_state::{SolutionPostingState, solution_posting_state};
 pub use stop_addressing::{StopAddressingError, stop_addressing};
 pub use unhide_solution::{UnhideSolutionError, unhide_solution};

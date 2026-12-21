@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT solution_id, slug, name\n         FROM solution_categories JOIN categories ON slug = category_slug\n         WHERE solution_id = ANY($1)\n         ORDER BY solution_id, position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "solution_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solution_categories",
+            "name": "solution_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2c81cb0cdf462ac2158de6aef6bb6f296fde75931ad4efe9515d2b44c6ca36fc"
+}

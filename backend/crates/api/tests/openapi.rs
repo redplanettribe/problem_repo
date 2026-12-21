@@ -334,7 +334,14 @@ fn posting_a_solution_takes_its_form_and_the_session_cookie_and_answers_with_a_r
     fields.sort_unstable();
     assert_eq!(
         fields,
-        ["description", "name", "repository", "where_to_use"]
+        [
+            "category",
+            "description",
+            "name",
+            "repository",
+            "tags",
+            "where_to_use"
+        ]
     );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(post["security"], json!([{}, { "sessionCookie": [] }]));
@@ -371,10 +378,12 @@ fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_red
     assert_eq!(
         fields,
         [
+            "category",
             "description",
             "name",
             "problem",
             "repository",
+            "tags",
             "where_to_use"
         ]
     );
@@ -563,7 +572,10 @@ fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_r
             .keys()
             .collect();
     fields.sort_unstable();
-    assert_eq!(fields, ["description", "name", "where_to_use"]);
+    assert_eq!(
+        fields,
+        ["category", "description", "name", "tags", "where_to_use"]
+    );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
@@ -1523,6 +1535,8 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "postedBy",
             "problemCount",
             "firstProblem",
+            "categories",
+            "tags",
             "createdAt",
             "updatedAt"
         ])

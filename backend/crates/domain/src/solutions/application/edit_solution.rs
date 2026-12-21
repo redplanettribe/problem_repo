@@ -1,9 +1,11 @@
 use time::OffsetDateTime;
 
-use super::ports::{SolutionEditing, SolutionRepository};
+use super::ports::{SolutionContent, SolutionEditing, SolutionRepository};
+use super::solution_form::{SolutionFormError, TypedForm, judged_form};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::solutions::{SolutionError, SolutionText};
+use crate::problems::application::TagRepository;
+use crate::problems::{NewTagCap, TagCapReached};
 
 /// A **Member** saving the edit form of a **Solution**. It has no **Repository**, which is never
 /// edited.
@@ -21,6 +23,10 @@ pub struct EditSolutionRequest<'a> {
     pub description: &'a str,
     /// **Where to use it**, as typed, if the form had it.
     pub where_to_use: Option<&'a str>,
+    /// The slugs of the **Categories** ticked, in any order.
+    pub categories: &'a [&'a str],
+    /// The **Tags**, as typed in their one field, separated by commas.
+    pub tags: &'a str,
 }
 
 /// A **Solution** an edit leads back to.
@@ -42,7 +48,7 @@ pub enum SolutionEdited {
 }
 
 /// Why a **Solution** was not edited. Nothing was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EditSolutionError {
     /// The **Member's** consent is to an older **Privacy notice**, which they must accept again
     /// first (ADR 0014).
@@ -57,9 +63,12 @@ pub enum EditSolutionError {
     /// The **Solution** is **Hidden**, so what a maintainer reviews does not change under them.
     #[error("the Solution is Hidden")]
     Hidden,
-    /// What was typed breaks a rule of the **Solution's** text.
+    /// What was typed or ticked breaks a rule of the form.
     #[error(transparent)]
-    Refused(#[from] SolutionError),
+    Refused(#[from] SolutionFormError),
+    /// The **Tags** the edit would create pass the **Member's** cap on new Tags (ADR 0019).
+    #[error("the cap on new Tags is reached")]
+    TagCapReached(TagCapReached),
     /// The **Member** left the site while editing.
     #[error("the Member left the site")]
     NoMember,
@@ -68,16 +77,19 @@ pub enum EditSolutionError {
     Repository(#[from] RepositoryError),
 }
 
-/// A **Member** edits the name, the description and **Where to use it** of a **Solution** they
-/// posted, at `now` (spec #333). What they send overwrites what was stored, which is kept nowhere
+/// A **Member** edits the name, the description, **Where to use it**, the **Categories** and the
+/// **Tags** of a **Solution** they posted, at `now` (spec #333, spec #402). What they send overwrites what was stored, which is kept nowhere
 /// (ADR 0022).
 ///
 /// The checks run in this order, and the first that fails answers: the Member's consent is to the
 /// **Privacy notice** in force; they may write, as [`may_write`] answers; the number names a
 /// **Solution** they posted; it is not **Hidden**; what they typed keeps the rules of posting one,
-/// once cleaned as posting cleans it; and it changes something. The repository runs the last four
-/// in one step.
+/// once cleaned as posting cleans it, the Categories ticked and the Tags typed included; it changes
+/// something; and the Tags that do not exist yet fit the [`NewTagCap`], as for a post. The
+/// repository runs the last five in one step. A **Solution** the release before Categories posted
+/// is filed under none, so its edit is refused until one is ticked.
 ///
+/// A change to the Categories or the Tags alone is an edit and sets the edit mark.
 /// An edit that changes nothing writes nothing and sets no mark, and is a success. As for a
 /// **Problem**, there is no time window and no posting cap, and the last save wins. Two Solutions
 /// may share a name, so no edit makes a duplicate.
@@ -86,9 +98,10 @@ pub enum EditSolutionError {
 ///
 /// [`EditSolutionError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn edit_solution<M: MemberRepository, S: SolutionRepository>(
+pub async fn edit_solution<M: MemberRepository, S: SolutionRepository, T: TagRepository>(
     members: &M,
     solutions: &S,
+    tag_pool: &T,
     request: EditSolutionRequest<'_>,
     now: OffsetDateTime,
 ) -> Result<SolutionEdited, EditSolutionError> {
@@ -99,23 +112,37 @@ pub async fn edit_solution<M: MemberRepository, S: SolutionRepository>(
     if !may_write(members, member.id(), now).await? {
         return Err(EditSolutionError::Blocked);
     }
-    let text = SolutionText::new(request.name, request.description, request.where_to_use);
+    let typed = TypedForm {
+        name: request.name,
+        description: request.description,
+        where_to_use: request.where_to_use,
+        categories: request.categories,
+        tags: request.tags,
+    };
+    let content = judged_form(solutions, tag_pool, typed).await?;
     let editing = solutions
-        .edit(request.number, member.id(), text.as_ref().ok(), now)
+        .edit(
+            request.number,
+            member.id(),
+            content.as_ref().ok(),
+            now,
+            &NewTagCap::at(now),
+        )
         .await?;
-    // A repository answers a saved edit only for a text that keeps the rules, and a refusal only
-    // for one that does not, so `text` agrees with it; if one did not, nothing that breaks a rule
-    // would be reported as saved, and a sound text refused is a storage failure.
-    let edited = |text: SolutionText| EditedSolution {
+    // A repository answers a saved edit only for a form that keeps the rules, and a refusal only
+    // for one that does not, so `content` agrees with it; if one did not, nothing that breaks a
+    // rule would be reported as saved, and a sound form refused is a storage failure.
+    let edited = |content: SolutionContent| EditedSolution {
         number: request.number,
-        name: text.name().to_owned(),
+        name: content.text.name().to_owned(),
     };
     match editing {
-        SolutionEditing::Edited => Ok(SolutionEdited::Saved(edited(text?))),
-        SolutionEditing::Unchanged => Ok(SolutionEdited::Unchanged(edited(text?))),
-        SolutionEditing::Refused => Err(text
+        SolutionEditing::Edited => Ok(SolutionEdited::Saved(edited(content?))),
+        SolutionEditing::Unchanged => Ok(SolutionEdited::Unchanged(edited(content?))),
+        SolutionEditing::Refused => Err(content
             .err()
             .map_or_else(|| RepositoryError.into(), EditSolutionError::Refused)),
+        SolutionEditing::TagCapReached(reached) => Err(EditSolutionError::TagCapReached(reached)),
         SolutionEditing::Hidden => Err(EditSolutionError::Hidden),
         SolutionEditing::NoSolution => Err(EditSolutionError::NoSolution),
         SolutionEditing::NoMember => Err(EditSolutionError::NoMember),
@@ -134,8 +161,10 @@ mod tests {
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
+    use crate::problems::application::fakes::InMemoryProblems;
+    use crate::problems::{CategoryError, Tag, TagError};
     use crate::reports::ReportReason;
-    use crate::solutions::{WhereToUse, WhereToUseError};
+    use crate::solutions::{SolutionError, WhereToUse, WhereToUseError};
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;
@@ -184,6 +213,8 @@ mod tests {
             name: NEW_NAME,
             description: DESCRIPTION,
             where_to_use: None,
+            categories: &["otro"],
+            tags: "",
         }
     }
 
@@ -192,7 +223,14 @@ mod tests {
         solutions: &InMemorySolutions,
         request: EditSolutionRequest<'_>,
     ) -> Result<SolutionEdited, EditSolutionError> {
-        block_on(edit_solution(members, solutions, request, later()))
+        let tag_pool = InMemoryProblems::default().with_refused_tag("groseria");
+        block_on(edit_solution(
+            members,
+            solutions,
+            &tag_pool,
+            request,
+            later(),
+        ))
     }
 
     fn edited(name: &str) -> EditedSolution {
@@ -223,10 +261,10 @@ mod tests {
 
         assert_eq!(saved, Ok(SolutionEdited::Saved(edited(NEW_NAME))));
         let stored = the_first(&solutions);
-        assert_eq!(stored.text.name(), NEW_NAME);
-        assert_eq!(stored.text.description(), "One.\n\nTwo.");
+        assert_eq!(stored.content.text.name(), NEW_NAME);
+        assert_eq!(stored.content.text.description(), "One.\n\nTwo.");
         assert_eq!(
-            stored.text.where_to_use().map(WhereToUse::as_str),
+            stored.content.text.where_to_use().map(WhereToUse::as_str),
             Some("https://farmacias.example.org/mapa")
         );
         assert_eq!(stored.repository, before.repository);
@@ -251,7 +289,7 @@ mod tests {
             let saved = edit(&site(), &solutions, typed);
 
             assert_eq!(saved, Ok(SolutionEdited::Saved(edited(NAME))));
-            let text = the_first(&solutions).text;
+            let text = the_first(&solutions).content.text;
             assert_eq!(text.where_to_use().map(WhereToUse::as_str), stored);
         }
     }
@@ -314,12 +352,12 @@ mod tests {
                 site(),
                 betos_solution(),
                 by_the_poster,
-                EditSolutionError::Refused(SolutionError::BlankName),
+                EditSolutionError::Refused(SolutionError::BlankName.into()),
             ),
         ] {
             let before = the_first(&solutions);
 
-            assert_eq!(edit(&members, &solutions, request), Err(expected));
+            assert_eq!(edit(&members, &solutions, request), Err(expected.clone()));
             assert_eq!(the_first(&solutions), before, "{expected:?}");
             assert_eq!(solutions.edited_at(1), None, "{expected:?}");
         }
@@ -375,10 +413,95 @@ mod tests {
 
             let refused = edit(&site(), &solutions, typed);
 
-            assert_eq!(refused, Err(EditSolutionError::Refused(error)));
-            assert_eq!(the_first(&solutions).text.name(), NAME);
+            assert_eq!(refused, Err(EditSolutionError::Refused(error.into())));
+            assert_eq!(the_first(&solutions).content.text.name(), NAME);
             assert_eq!(solutions.edited_at(1), None);
         }
+    }
+
+    /// The slugs of the **Categories** and the folded **Tags** of Beto's **Solution**, as stored.
+    fn filing(solutions: &InMemorySolutions) -> (Vec<String>, Vec<String>) {
+        let content = the_first(solutions).content;
+        let folded = content.tags.as_slice().iter().map(Tag::folded);
+        (
+            content.categories.slugs().to_vec(),
+            folded.map(str::to_owned).collect(),
+        )
+    }
+
+    #[test]
+    fn the_categories_and_the_tags_alone_are_an_edit_and_the_same_ones_again_are_none() {
+        let beto = beto();
+        let solutions = betos_solution();
+        let filed = EditSolutionRequest {
+            name: NAME,
+            categories: &["salud", "basura"],
+            tags: "Parque, agua",
+            ..request(&beto)
+        };
+        let respelled = EditSolutionRequest {
+            categories: &["basura", "salud"],
+            tags: "ÁGUA, parque",
+            ..filed
+        };
+
+        let saved = edit(&site(), &solutions, filed);
+        let same = edit(&site(), &solutions, respelled);
+
+        assert_eq!(saved, Ok(SolutionEdited::Saved(edited(NAME))));
+        assert_eq!(same, Ok(SolutionEdited::Unchanged(edited(NAME))));
+        assert_eq!(
+            filing(&solutions),
+            (
+                vec!["basura".to_owned(), "salud".to_owned()],
+                vec!["parque".to_owned(), "agua".to_owned()]
+            )
+        );
+        assert_eq!(solutions.edited_at(1), Some(later()));
+    }
+
+    #[test]
+    fn a_broken_rule_of_the_categories_or_the_tags_refuses_the_edit_and_so_does_the_cap() {
+        let beto = beto();
+        let sound = request(&beto);
+        let none_ticked = EditSolutionRequest {
+            categories: &[],
+            ..sound
+        };
+        let refused_tag = EditSolutionRequest {
+            tags: "grosería",
+            ..sound
+        };
+        let new_tag = EditSolutionRequest {
+            tags: "agua",
+            ..sound
+        };
+        let solutions =
+            betos_solution().with_tags_created(beto.id(), [later() - Duration::HOUR; 20]);
+        let before = the_first(&solutions);
+
+        let without_category = edit(&site(), &solutions, none_ticked);
+        let with_a_refused_tag = edit(&site(), &solutions, refused_tag);
+        let past_the_cap = edit(&site(), &solutions, new_tag);
+
+        assert_eq!(
+            without_category,
+            Err(EditSolutionError::Refused(CategoryError::NoneChosen.into()))
+        );
+        assert_eq!(
+            with_a_refused_tag,
+            Err(EditSolutionError::Refused(SolutionFormError::Tags(
+                TagError::Unavailable {
+                    tag: "grosería".to_owned()
+                }
+            )))
+        );
+        assert!(
+            matches!(past_the_cap, Err(EditSolutionError::TagCapReached(reached)) if reached.hours() == 23),
+            "{past_the_cap:?}"
+        );
+        assert_eq!(the_first(&solutions), before);
+        assert_eq!(solutions.edited_at(1), None);
     }
 
     #[test]
@@ -402,7 +525,7 @@ mod tests {
         let refused = edit(&site(), &solutions, request(&beto));
 
         assert_eq!(refused, Err(EditSolutionError::NoMember));
-        assert_eq!(the_first(&solutions).text.name(), NAME);
+        assert_eq!(the_first(&solutions).content.text.name(), NAME);
     }
 
     #[test]

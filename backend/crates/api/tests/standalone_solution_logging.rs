@@ -28,7 +28,7 @@ async fn no_line_holds_the_repository_or_the_text_and_a_post_or_a_refusal_names_
     let jose_id = jose.member.id().as_uuid().to_string();
     let address = |path: &str| format!("repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2F{path}");
     let form = format!(
-        "{}&name=Mapita&description=Camiones&where_to_use=uso.example.org",
+        "{}&name=Mapita&description=Camiones&where_to_use=uso.example.org&category=otro",
         address("mapa-basura")
     );
     // At `debug`, below production's `info`, with sqlx's lines, which name statements and never
@@ -51,7 +51,7 @@ async fn no_line_holds_the_repository_or_the_text_and_a_post_or_a_refusal_names_
         form.clone(),
         format!("{form}&problem=9"),
         format!("{form}&problem=1"),
-        format!("{another}&name=Mapita&description=Camiones&problem=1"),
+        format!("{another}&name=Mapita&description=Camiones&category=otro&problem=1"),
     ] {
         let posted = post_standalone_solution_as(&pool, &jose, &body).await;
         assert_eq!(posted.status, StatusCode::SEE_OTHER);

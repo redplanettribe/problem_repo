@@ -5,12 +5,17 @@ use super::ports::{
     ExistingSolution, NamedSolution, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
     RepositoryCheckRepository, SolutionPosting, SolutionRepository,
 };
+use super::solution_form::{SolutionFormError, TypedForm, judged_form};
 use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
 use crate::members::{Member, MemberId};
-use crate::problems::{CapReached, PostKind, PostingCap, PostingCaps, REPEAT_WINDOW};
-use crate::solutions::{CHECK_USABLE_FOR, RepositoryAddress, SolutionError, SolutionText};
+use crate::problems::application::TagRepository;
+use crate::problems::{
+    CapReached, CapsInForce, NewTagCap, PostKind, PostingCap, PostingCaps, REPEAT_WINDOW,
+    TagCapReached,
+};
+use crate::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 
 /// A **Member** posting a **Solution** for a **Problem**, the second step of proposing it, whether
 /// it started from the **Problem** or from the **Repository**.
@@ -34,6 +39,10 @@ pub struct PostSolutionRequest<'a> {
     pub description: &'a str,
     /// **Where to use it**, as typed, if the form had one.
     pub where_to_use: Option<&'a str>,
+    /// The slugs of the **Categories** ticked, in any order.
+    pub categories: &'a [&'a str],
+    /// The **Tags**, as typed in their one field, separated by commas.
+    pub tags: &'a str,
 }
 
 /// What became of a post that was not refused.
@@ -66,14 +75,14 @@ pub enum SolutionRefusal {
     /// public, so they must take the first step again.
     #[error("the Member has no usable check of the Repository")]
     NoUsableCheck,
-    /// What was typed breaks a rule of the text. The **Repository** is the one checked.
-    #[error("the text of the Solution breaks a rule")]
-    Text {
+    /// What was typed or ticked breaks a rule. The **Repository** is the one checked.
+    #[error("the form of the Solution breaks a rule")]
+    Form {
         /// The **Repository** the second step is shown again for.
         repository: PublicRepository,
-        /// The rule broken.
+        /// The rule broken, boxed to keep the error small.
         #[source]
-        error: SolutionError,
+        error: Box<SolutionFormError>,
     },
     /// The **Repository** is this **Solution**, which already addresses the **Problem**.
     #[error("the Solution already addresses the Problem")]
@@ -94,6 +103,15 @@ pub enum SolutionRefusal {
     /// (ADR 0019).
     #[error("a posting cap is reached")]
     CapReached(CapReached),
+    /// The **Tags** the post would create pass the **Member's** cap on new Tags, which counts those
+    /// they created on **Problems** too (ADR 0019).
+    #[error("the cap on new Tags is reached")]
+    TagCapReached {
+        /// The **Repository** the second step is shown again for.
+        repository: PublicRepository,
+        /// How long until they fit.
+        reached: TagCapReached,
+    },
 }
 
 /// Why a **Solution** was not posted. Nothing was stored.
@@ -145,8 +163,10 @@ pub enum PostSolutionError {
 /// the Privacy notice in force; they may write, as [`may_write`] answers; they chose a
 /// **Problem**, and one anyone can see has the number; the Member checked the Repository within [`CHECK_USABLE_FOR`] and it
 /// was public; it is no **Solution** already; what they typed keeps the rules of
-/// [`SolutionText`]; and no cap of [`PostingCaps::POSTS`] is reached, counted from the
-/// **Solutions** and the records of **Removed** ones, apart from **Problems** (ADR 0019).
+/// [`SolutionText`](crate::solutions::SolutionText), then the **Categories** ticked and the **Tags**
+/// typed those of a **Problem's** (ADR 0027); no cap of [`PostingCaps::POSTS`] is reached, counted
+/// from the **Solutions** and the records of **Removed** ones, apart from **Problems** (ADR 0019);
+/// and the Tags that do not exist yet fit the [`NewTagCap`], counted with those on **Problems**.
 ///
 /// A Repository the same Member posted for the same Problem within the [`REPEAT_WINDOW`] is
 /// answered as [`SolutionPosted::Repeat`], whatever the text, and even when the check it was
@@ -159,10 +179,11 @@ pub enum PostSolutionError {
 ///
 /// [`PostSolutionError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn post_solution<M, C, S, O>(
+pub async fn post_solution<M, C, S, T, O>(
     members: &M,
     checks: &C,
     solutions: &S,
+    tag_pool: &T,
     operator: &O,
     request: PostSolutionRequest<'_>,
     now: OffsetDateTime,
@@ -171,6 +192,7 @@ where
     M: MemberRepository,
     C: RepositoryCheckRepository,
     S: SolutionRepository,
+    T: TagRepository,
     O: OperatorEmailSender,
 {
     let member = request.member;
@@ -212,19 +234,47 @@ where
         Some(existing) => return refused(problem, already(existing, repository)),
         None => {}
     }
-    let text = match SolutionText::new(request.name, request.description, request.where_to_use) {
-        Ok(text) => text,
-        Err(error) => return refused(problem, SolutionRefusal::Text { repository, error }),
+    let typed = TypedForm {
+        name: request.name,
+        description: request.description,
+        where_to_use: request.where_to_use,
+        categories: request.categories,
+        tags: request.tags,
+    };
+    let content = match judged_form(solutions, tag_pool, typed).await? {
+        Ok(content) => content,
+        Err(error) => {
+            let error = Box::new(error);
+            return refused(problem, SolutionRefusal::Form { repository, error });
+        }
     };
     let solution = NewSolution {
         id: request.id,
         repository,
-        text,
+        content,
         posted_by: member.id(),
         posted_at: now,
     };
     let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
-    match solutions.post(&solution, problem.number, &caps).await? {
+    store(solutions, operator, problem, solution, &caps).await
+}
+
+/// Stores `solution` for `problem` unless `caps` or the cap on new **Tags** refuses it, or its
+/// **Repository** became a **Solution** meanwhile, and emails the **Operator** when it fills a
+/// site-wide cap.
+async fn store<S: SolutionRepository, O: OperatorEmailSender>(
+    solutions: &S,
+    operator: &O,
+    problem: ProposalProblem,
+    solution: NewSolution,
+    caps: &CapsInForce,
+) -> Result<SolutionPosted, PostSolutionError> {
+    let (member_id, now) = (solution.posted_by, solution.posted_at);
+    let new_tags = NewTagCap::at(now);
+    match solutions
+        .post(&solution, problem.number, caps, &new_tags)
+        .await?
+    {
         SolutionPosting::Posted {
             number,
             fills_site_cap,
@@ -242,13 +292,13 @@ where
                 problem,
                 solution: NamedSolution {
                     number,
-                    name: solution.text.name().to_owned(),
+                    name: solution.content.text.name().to_owned(),
                 },
                 fills_site_cap,
             })
         }
         // Another post of the Repository was stored since it was looked for.
-        SolutionPosting::AlreadyASolution(existing) if is_repeat(&existing, member.id(), now) => {
+        SolutionPosting::AlreadyASolution(existing) if is_repeat(&existing, member_id, now) => {
             Ok(SolutionPosted::Repeat {
                 problem,
                 solution: existing.solution,
@@ -259,6 +309,16 @@ where
         }
         SolutionPosting::CapReached(reached) => {
             refused(problem, SolutionRefusal::CapReached(reached))
+        }
+        SolutionPosting::TagCapReached(reached) => {
+            let repository = solution.repository;
+            refused(
+                problem,
+                SolutionRefusal::TagCapReached {
+                    repository,
+                    reached,
+                },
+            )
         }
         SolutionPosting::NoProblem => Err(PostSolutionError::NoProblem {
             checked: Some(solution.repository),
@@ -322,14 +382,16 @@ mod tests {
     use time::Duration;
 
     use super::super::fakes::{InMemoryChecks, InMemorySolutions};
+    use super::super::ports::SolutionContent;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{
         InMemoryMembers, InMemoryOperator, NOW, address, member,
     };
-    use crate::problems::Wait;
+    use crate::problems::application::fakes::InMemoryProblems;
+    use crate::problems::{CategoryChoice, CategoryError, Tag, TagError, Tags, Wait};
     use crate::reports::ReportReason;
-    use crate::solutions::{AddressStatement, RepositoryHost};
+    use crate::solutions::{AddressStatement, RepositoryHost, SolutionError, SolutionText};
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;
@@ -395,6 +457,8 @@ mod tests {
             name: " Mapa  de farmacias ",
             description: "Shows which pharmacy is open tonight.",
             where_to_use: Some("mapa.example.org"),
+            categories: &["salud"],
+            tags: " Farmacias ,turnos",
         }
     }
 
@@ -403,12 +467,16 @@ mod tests {
         NewSolution {
             id: SOLUTION_ID,
             repository: repository(),
-            text: SolutionText::new(
-                "Mapa de farmacias",
-                "Shows which pharmacy is open tonight.",
-                Some("https://mapa.example.org"),
-            )
-            .unwrap(),
+            content: SolutionContent {
+                text: SolutionText::new(
+                    "Mapa de farmacias",
+                    "Shows which pharmacy is open tonight.",
+                    Some("https://mapa.example.org"),
+                )
+                .unwrap(),
+                categories: CategoryChoice::new(&["salud"], &["salud"]).unwrap(),
+                tags: Tags::from_field("farmacias, turnos").unwrap(),
+            },
             posted_by: posted_by.id(),
             posted_at,
         }
@@ -433,8 +501,11 @@ mod tests {
         request: PostSolutionRequest<'_>,
         now: OffsetDateTime,
     ) -> Result<SolutionPosted, PostSolutionError> {
+        let tag_pool = InMemoryProblems::default()
+            .with_refused_tag("groseria")
+            .with_merged_tag("botica", "farmacias");
         block_on(post_solution(
-            members, checks, solutions, operator, request, now,
+            members, checks, solutions, &tag_pool, operator, request, now,
         ))
     }
 
@@ -527,9 +598,9 @@ mod tests {
                 site(),
                 just_checked(),
                 on_a_problem,
-                refused_with(SolutionRefusal::Text {
+                refused_with(SolutionRefusal::Form {
                     repository: repository(),
-                    error: SolutionError::BlankName,
+                    error: Box::new(SolutionError::BlankName.into()),
                 }),
             ),
         ] {
@@ -800,6 +871,117 @@ mod tests {
         }
     }
 
+    /// How many **Solutions**, **Tags** and creations of Tags `solutions` holds.
+    fn stored(solutions: &InMemorySolutions) -> (usize, usize, usize) {
+        (
+            solutions.solutions().len(),
+            solutions.tags().len(),
+            solutions.tag_creations().len(),
+        )
+    }
+
+    #[test]
+    fn a_broken_rule_of_the_categories_or_the_tags_refuses_the_post_and_stores_nothing() {
+        let ana = ana();
+        let sound = request(&ana);
+        let filed = |categories| PostSolutionRequest {
+            categories,
+            ..sound
+        };
+        let tagged = |tags| PostSolutionRequest { tags, ..sound };
+        for (typed, error) in [
+            (filed(&[]), CategoryError::NoneChosen.into()),
+            (filed(&["no-existe"]), CategoryError::NoneChosen.into()),
+            (
+                filed(&["salud", "basura", "movilidad", "economia"]),
+                CategoryError::TooMany.into(),
+            ),
+            (
+                filed(&["salud", "otro"]),
+                CategoryError::OtherWithAnother.into(),
+            ),
+            (tagged("a1,a2,a3,a4,a5,a6,a7"), TagError::TooMany.into()),
+            (
+                tagged("a1, #mal"),
+                SolutionFormError::Tags(TagError::OutOfShape {
+                    tag: "#mal".to_owned(),
+                }),
+            ),
+            (
+                tagged("a1, Grosería"),
+                SolutionFormError::Tags(TagError::Unavailable {
+                    tag: "grosería".to_owned(),
+                }),
+            ),
+        ] {
+            let solutions = InMemorySolutions::default();
+
+            let posted = post(&site(), &just_checked(), &solutions, typed);
+
+            let repository = repository();
+            assert_eq!(
+                posted,
+                refused_with(SolutionRefusal::Form {
+                    repository,
+                    error: Box::new(error),
+                })
+            );
+            assert_eq!(stored(&solutions), (0, 0, 0));
+        }
+    }
+
+    #[test]
+    fn three_categories_otro_alone_and_six_tags_are_accepted_and_a_merged_tag_is_followed() {
+        let ana = ana();
+        for (categories, tags, filed, carried) in [
+            (
+                &["salud", "movilidad", "basura"][..],
+                "a1,a2,a3,a4,a5,a6",
+                &["movilidad", "basura", "salud"][..],
+                &["a1", "a2", "a3", "a4", "a5", "a6"][..],
+            ),
+            (&["otro"], "Botica, FARMACIAS", &["otro"], &["farmacias"]),
+            (&["otro"], " , ", &["otro"], &[]),
+        ] {
+            let solutions = InMemorySolutions::default();
+            let typed = PostSolutionRequest {
+                categories,
+                tags,
+                ..request(&ana)
+            };
+
+            let posted = post(&site(), &just_checked(), &solutions, typed);
+
+            assert!(posted.is_ok(), "{posted:?}");
+            let content = solutions.solutions()[0].0.content.clone();
+            assert_eq!(content.categories.slugs(), filed);
+            let folded: Vec<_> = content.tags.as_slice().iter().map(Tag::folded).collect();
+            assert_eq!(folded, carried);
+        }
+    }
+
+    #[test]
+    fn new_tags_past_the_cap_refuse_the_post_and_ones_that_exist_are_free() {
+        let ana = ana();
+        let at_the_cap =
+            || InMemorySolutions::default().with_tags_created(ana.id(), [NOW - Duration::HOUR; 19]);
+        let one_new = at_the_cap().with_tag("turnos");
+
+        let refused = post(&site(), &just_checked(), &at_the_cap(), request(&ana));
+        let allowed = post(&site(), &just_checked(), &one_new, request(&ana));
+
+        let Err(PostSolutionError::Refused {
+            refusal: SolutionRefusal::TagCapReached { reached, .. },
+            ..
+        }) = refused
+        else {
+            panic!("the cap on new Tags did not refuse it: {refused:?}");
+        };
+        assert_eq!(reached.hours(), 23);
+        assert!(allowed.is_ok(), "{allowed:?}");
+        assert_eq!(one_new.tag_creations().len(), 20);
+    }
+
     #[test]
     fn a_failed_email_to_the_operator_leaves_the_solution_posted() {
         let operator = InMemoryOperator::default();
@@ -838,9 +1020,9 @@ mod tests {
         assert_eq!(repeated, repeat());
         assert_eq!(
             refused,
-            refused_with(SolutionRefusal::Text {
+            refused_with(SolutionRefusal::Form {
                 repository: repository(),
-                error: SolutionError::BlankName,
+                error: Box::new(SolutionError::BlankName.into()),
             })
         );
     }
