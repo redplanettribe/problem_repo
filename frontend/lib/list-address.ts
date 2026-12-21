@@ -35,13 +35,24 @@ const NARROWED_LIST_PATH = "/problemas";
  * page 1 are the address without `orden` and without `pagina`, so each page has one address.
  */
 export function listPath(view: ListView, page = 1): string {
+  return viewAddress(isNarrowed(view) ? NARROWED_LIST_PATH : "/", view, page);
+}
+
+/**
+ * The address of page `page` of `view` at `path`, for the lists of Problems and of Solutions, so
+ * both write the same parameters in the same order.
+ */
+export function viewAddress(
+  path: string,
+  view: Partial<ListView>,
+  page: number,
+): string {
   const query = new URLSearchParams();
   if (view.category !== undefined) query.set("categoria", view.category);
   if (view.tag !== undefined) query.set("etiqueta", view.tag);
   if (view.order === "votes") query.set("orden", "votos");
   if (page > 1) query.set("pagina", String(page));
   const search = query.toString();
-  const path = isNarrowed(view) ? NARROWED_LIST_PATH : "/";
   return search === "" ? path : `${path}?${search}`;
 }
 
@@ -114,12 +125,15 @@ export async function narrowedListOf(query: Query): Promise<ListAddressed> {
     },
     page,
   );
-  const view = {
-    order,
-    category: list.category?.slug,
-    tag: list.tag ?? undefined,
-  };
-  return { view, page, list };
+  return { view: { order, ...narrowingOf(list) }, page, list };
+}
+
+/** What narrows a list the API answered, of Problems or of Solutions, as its links carry it. */
+export function narrowingOf(list: {
+  category: { slug: string } | null;
+  tag: string | null;
+}): ListNarrowing {
+  return { category: list.category?.slug, tag: list.tag ?? undefined };
 }
 
 /**

@@ -4215,7 +4215,7 @@
       },
       "Category": {
         "type": "object",
-        "description": "A **Category**: one of the subjects maintainers define, which a Problem is filed under.",
+        "description": "A **Category**: one of the subjects maintainers define, which a Problem or a Solution is\nfiled under.",
         "required": [
           "slug",
           "name"

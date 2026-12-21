@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { ListNarrowing } from "@/lib/api/problems";
 import { type SolutionListPage, listSolutions } from "@/lib/api/solutions";
-import { oneValue } from "@/lib/list-address";
+import { narrowingOf, oneValue, viewAddress } from "@/lib/list-address";
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
 // The list of every Solution (ADR 0027), narrowed or not. It has no order but the newest first yet.
@@ -18,14 +18,7 @@ export function solutionListPath(
   narrowing: ListNarrowing = {},
   page = 1,
 ): string {
-  const query = new URLSearchParams();
-  if (narrowing.category !== undefined) {
-    query.set("categoria", narrowing.category);
-  }
-  if (narrowing.tag !== undefined) query.set("etiqueta", narrowing.tag);
-  if (page > 1) query.set("pagina", String(page));
-  const search = query.toString();
-  return search === "" ? SOLUTION_LIST_PATH : `${SOLUTION_LIST_PATH}?${search}`;
+  return viewAddress(SOLUTION_LIST_PATH, narrowing, page);
 }
 
 /**
@@ -68,6 +61,5 @@ export async function solutionListOf(query: Query): Promise<{
     oneValue(query.categoria),
     oneValue(query.etiqueta),
   );
-  const view = { category: list.category?.slug, tag: list.tag ?? undefined };
-  return { view, page, list };
+  return { view: narrowingOf(list), page, list };
 }

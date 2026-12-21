@@ -132,7 +132,8 @@ impl ProblemResponse {
     }
 }
 
-/// A **Category**: one of the subjects maintainers define, which a Problem is filed under.
+/// A **Category**: one of the subjects maintainers define, which a Problem or a Solution is
+/// filed under.
 // Named `Category` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

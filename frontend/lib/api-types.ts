@@ -1735,7 +1735,10 @@ export interface components {
          * @enum {string}
          */
         AvatarSettingRefusal: "blocked" | "siteWide" | "perDay";
-        /** @description A **Category**: one of the subjects maintainers define, which a Problem is filed under. */
+        /**
+         * @description A **Category**: one of the subjects maintainers define, which a Problem or a Solution is
+         *     filed under.
+         */
         Category: {
             /** @description Its name, in Spanish, as the site shows it; it may change. */
             name: string;

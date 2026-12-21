@@ -1211,18 +1211,29 @@ current_if() {
     if [[ "$1" == "$2" ]]; then printf '*'; fi
 }
 
-# The row of the page fetched last links "Todas" to $3, then the twelve Categories in the
-# list's order, each to the list it narrows to with $1 after its `categoria` (`&orden=votos`,
-# say), and marks the one whose slug is $2 ("" for "Todas") as current.
-expect_category_row() {
+# The row of the page fetched last links "Todas" to $3, then the Categories $5 lists, each to the
+# list at $4 it narrows to with $1 after its `categoria` (`&orden=votos`, say), and marks the one
+# whose slug is $2 ("" for "Todas") as current.
+expect_row_of() {
     local slug expected
     expected="$(current_if "" "$2")$3"
-    for slug in ${CATEGORIES}; do
-        expected+=$'\n'"$(current_if "${slug}" "$2")/problemas?categoria=${slug}$1"
+    for slug in $5; do
+        expected+=$'\n'"$(current_if "${slug}" "$2")$4?categoria=${slug}$1"
     done
     [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
         fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
     [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
+}
+
+# The row on a list of Problems: the twelve Categories, in the list's order.
+expect_category_row() {
+    expect_row_of "$1" "$2" "$3" /problemas "${CATEGORIES}"
+}
+
+# The row on a list of Solutions, with the same arguments: the Categories that hold a Solution
+# anyone sees. In the seed "Otro", the last, is the one that holds none.
+expect_solution_category_row() {
+    expect_row_of "$1" "$2" "$3" /soluciones "${CATEGORIES% otro}"
 }
 
 # The canonical address of a narrowed list, as the site's origin writes it.
@@ -1338,21 +1349,6 @@ for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares"
 done
 pass
 
-# The row of Categories on a list of Solutions fetched last links "Todas" to $3 (/soluciones without
-# it), then the Categories that hold a Solution anyone sees in the list's order, each to its list
-# within /soluciones with $2 after its `categoria` (`&etiqueta=mapas`, say), and marks the one whose
-# slug is $1 ("" for "Todas") as current. In the seed "Otro", the last, is the one that holds none.
-expect_solution_category_row() {
-    local slug expected
-    expected="$(current_if "" "$1")${3:-/soluciones}"
-    for slug in ${CATEGORIES% otro}; do
-        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}${2:-}"
-    done
-    [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
-        fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
-    [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
-}
-
 # When each Solution on the list fetched last was posted, one per line, in the order of its cards.
 posting_times() {
     grep -oE 'Publicada por [^<]*(<a [^>]*>[^<]*</a>)?[^<]* el <time dateTime="[^"]*"' <<<"${E2E_BODY}" |
@@ -1395,7 +1391,7 @@ open_page /soluciones
 take_session_back
 expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
 expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p>' 'heading "Soluciones" with its intro'
-expect_solution_category_row ""
+expect_solution_category_row "" "" /soluciones
 first_page="$(solution_cards)"
 [[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20; seed the stack with 'just prod-local --seed'"
 [[ "$(posting_times | wc -l)" == 20 ]] || fail "${E2E_PAGE} shows $(posting_times | wc -l) posting dates for 20 cards"
@@ -1445,7 +1441,7 @@ open_page "${movilidad}"
 expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
 expect_page '<title>Movilidad y transporte · Soluciones | Problem Repository</title>' 'title "Movilidad y transporte · Soluciones"'
 [[ "${E2E_BODY}" != *'<p>Lo que la comunidad propone para sus Problemas.</p>'* ]] || fail "${E2E_PAGE} shows the full list's intro"
-expect_solution_category_row movilidad
+expect_solution_category_row "" movilidad /soluciones
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 # look_within_solution_card narrowed the page to one card, so the list is read again whole.
 open_page "${movilidad}"
@@ -1497,7 +1493,7 @@ open_page "/soluciones?etiqueta=mapas"
 expect_page '<title>Etiqueta «mapas» · Soluciones | Problem Repository</title>' 'title "Etiqueta «mapas» · Soluciones"'
 expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones">Quitar</a></p>' 'line "Con la etiqueta «mapas»." with "Quitar" leading to /soluciones'
 expect_page "${NOINDEX}" 'noindex, follow'
-expect_solution_category_row "" "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
+expect_solution_category_row "&etiqueta=mapas" "" "/soluciones?etiqueta=mapas"
 open_page "/soluciones?etiqueta=SIN+conexion&pagina=1"
 expect_page '<p class="list-narrowed-by">Con la etiqueta «sin conexión». <a href="/soluciones">Quitar</a></p>' 'the Tag in its display form'
 expect_page "${NOINDEX}" 'noindex, follow'
@@ -1517,7 +1513,7 @@ expect_page '<h1>Salud</h1><p class="list-narrowed-by">Con la etiqueta «mapas»
 expect_page "${NOINDEX}" 'noindex, follow'
 [[ "$(canonical)" == "${site_origin}/soluciones?categoria=salud&amp;etiqueta=mapas" ]] ||
     fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
-expect_solution_category_row salud "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
+expect_solution_category_row "&etiqueta=mapas" salud "/soluciones?etiqueta=mapas"
 expect_solutions_listed "4 14"
 pass
 
@@ -1526,14 +1522,14 @@ check "a Category with no Solution, or none with the Tag, shows the empty senten
 open_page "/soluciones?categoria=basura&etiqueta=mapas"
 expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
 expect_page "${NOINDEX}" 'noindex, follow'
-expect_solution_category_row basura "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
+expect_solution_category_row "&etiqueta=mapas" basura "/soluciones?etiqueta=mapas"
 open_page "/soluciones?categoria=otro"
 expect_page '<h1>Otro</h1>' 'heading "Otro"'
 expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
 expect_page "${NOINDEX}" 'noindex, follow'
 [[ "$(canonical)" == "${site_origin}/soluciones?categoria=otro" ]] ||
     fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
-expect_solution_category_row "otro"
+expect_solution_category_row "" otro /soluciones
 request GET /sitemap.xml
 [[ "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
     fail "/sitemap.xml lists an empty list of Solutions"

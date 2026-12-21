@@ -56,7 +56,7 @@ pub struct AddressedOnCardReadModel {
     pub first_title: String,
 }
 
-/// A **Category**, as the list of them and a Problem's read show it.
+/// A **Category**, as the lists of them and the reads of a Problem and a Solution show it.
 #[derive(Debug, Clone)]
 pub struct CategoryReadModel {
     /// What names it in an address; never changed.
