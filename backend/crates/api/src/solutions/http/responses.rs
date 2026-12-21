@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
+use domain::problems::application::PostingState;
 use domain::solutions::application::{ProposingCap, ProposingState, SolutionPostingState};
 use domain::text;
 use serde::Serialize;
@@ -207,17 +208,24 @@ pub struct SolutionResponse {
     /// for anyone but the Member it was posted by.
     #[schema(required = true)]
     pub image_adding: Option<ImageAddingResponse>,
+    /// Whether the logged-in **Member** asking may say that it addresses one more **Problem**,
+    /// whoever posted it: `blocked`, or the cap on such statements, `perMinute`, `firstDay` or
+    /// `perDay`, with its wait. Null when nobody is logged in, and on a **Hidden** Solution, which
+    /// nobody may say it of.
+    #[schema(required = true)]
+    pub addressing: Option<PostingStateResponse>,
 }
 
 impl SolutionResponse {
     /// The Solution `solution`, which addresses `problems`, in their order, and holds `images`
     /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
-    /// one does.
+    /// one does, and who may say that it addresses another as `addressing` tells.
     pub fn new(
         solution: SolutionReadModel,
         problems: Vec<AddressedProblemReadModel>,
         images: Vec<ImageReadModel>,
         cap: Option<CapReached>,
+        addressing: Option<PostingState>,
     ) -> Self {
         let image_adding = solution
             .posted_by_me
@@ -229,6 +237,7 @@ impl SolutionResponse {
         Self {
             images: images.into_iter().map(ImageResponse::from).collect(),
             image_adding,
+            addressing: addressing.map(PostingStateResponse::from),
             description: solution.description.clone(),
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,

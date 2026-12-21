@@ -8,10 +8,10 @@ use domain::members::{Member, MemberId};
 use domain::problems::{CapReached, PostId, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
-    EditSolutionRequest, PostSolutionError, PostSolutionRequest, RemoveSolutionError,
-    SayItAddressesError, SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal,
-    SolutionRemoved, StatementMade, StatementRefusal, WithdrawStatementError,
-    WithdrawStatementRequest,
+    EditSolutionRequest, PostSolutionError, PostSolutionRequest, ProposalProblem,
+    RemoveSolutionError, SayItAddressesError, SayItAddressesRequest, SolutionEdited,
+    SolutionPosted, SolutionRefusal, SolutionRemoved, StatementMade, StatementRefusal,
+    WithdrawStatementError, WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use domain::text;
@@ -22,7 +22,8 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::requests::{
-    ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm, SolutionListParams,
+    AddressForm, ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm,
+    SolutionListParams,
 };
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
@@ -30,7 +31,9 @@ use super::responses::{
     SolutionSearchResultsResponse, SolutionSitemapEntryResponse, SolutionSitemapResponse,
     SolutionSummaryResponse,
 };
-use super::{edit_outcome, proposing_outcome, removal_outcome, standalone_routes};
+use super::{
+    addressing_outcome, edit_outcome, proposing_outcome, removal_outcome, standalone_routes,
+};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -64,6 +67,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(sitemap))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
+        .routes(routes!(say_it_addresses_another))
         .merge(standalone_routes::routes())
 }
 
@@ -590,39 +594,181 @@ async fn say_it_addresses(
         number,
         solution,
     };
-    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
-    let checks = PgRepositoryCheckRepository::new(&state.pool);
-    let solutions = PgSolutionRepository::new(&state.pool);
-    let now = OffsetDateTime::now_utc();
-    let member_id = member.id();
-    match application::say_it_addresses(&members, &checks, &solutions, request, now).await {
-        Ok(StatementMade::Stored(problem)) => {
-            // Without the Member, as for a Vote: who said it is shown to nobody.
-            tracing::info!(
-                number = solution,
-                problem_number = number,
-                "a Member said that a Solution addresses a Problem"
-            );
-            Ok(proposing_outcome::said(&problem))
-        }
-        Ok(StatementMade::Repeat(problem)) => Ok(proposing_outcome::said(&problem)),
+    match said_and_logged(&state, request).await {
+        Ok(problem) => Ok(proposing_outcome::said(&problem)),
         Err(SayItAddressesError::ConsentNotCurrent) => {
             Ok(proposing_outcome::accept_privacy_notice_first())
         }
-        Err(SayItAddressesError::Blocked) => {
-            tracing::info!(%member_id, "a Blocked Member's statement was refused");
-            blocked(&state, number).await
-        }
+        Err(SayItAddressesError::Blocked) => blocked(&state, number).await,
         Err(SayItAddressesError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
         Err(SayItAddressesError::Refused { problem, refusal }) => {
-            if let StatementRefusal::CapReached(reached) = refusal {
-                log_statement_cap(member_id, reached);
-            }
             Ok(proposing_outcome::not_said(&problem, refusal))
         }
         Err(SayItAddressesError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
         Err(SayItAddressesError::Repository(error)) => Err(error.into()),
     }
+}
+
+/// Runs the use case that says a **Solution** addresses a **Problem**, from either one's page,
+/// answers the Problem it was said of, now or moments before, and logs what became of it where it
+/// helps.
+async fn said_and_logged(
+    state: &AppState,
+    request: SayItAddressesRequest<'_>,
+) -> Result<ProposalProblem, SayItAddressesError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let member_id = request.member.id();
+    let said = application::say_it_addresses(&members, &checks, &solutions, request, now).await;
+    match &said {
+        Ok(StatementMade::Stored(_)) => {
+            // Without the Member, as for a Vote: who said it is shown to nobody.
+            tracing::info!(
+                number = request.solution,
+                problem_number = request.number,
+                "a Member said that a Solution addresses a Problem"
+            );
+        }
+        Err(SayItAddressesError::Blocked) => {
+            tracing::info!(%member_id, "a Blocked Member's statement was refused");
+        }
+        Err(SayItAddressesError::Refused {
+            refusal: StatementRefusal::CapReached(reached),
+            ..
+        }) => log_statement_cap(member_id, *reached),
+        _ => {}
+    }
+    said.map(|(StatementMade::Stored(problem) | StatementMade::Repeat(problem))| problem)
+}
+
+/// A logged-in Member says on a Solution's page that it addresses another Problem, the one the
+/// form names. Any Member may, whoever posted either.
+///
+/// The block with the id `otro-problema` is a plain HTML form that posts here, so every answer but
+/// a malformed or cross-site request, or a number that is not one, is a `303`. It is the statement
+/// made from the Problem's page, under the same rules, in the same order, with the same caps, which
+/// count both together; nothing is stored on a refusal. Nobody is logged in: `Location` is
+/// `/entrar?destino=otro-problema-<number>`, and logging in lands on the block. The Member's
+/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. No Solution anyone can see
+/// has the number, as when it is Hidden: `/soluciones/<number>`, which renders the `404` page, or
+/// the Hidden Solution to its poster.
+///
+/// Every other refusal returns to the block,
+/// `/soluciones/<number>-<slug>?error=<code>#otro-problema`. `problem` names no Problem, which is
+/// answered before the rules are asked: `problema`. The Member is Blocked: `bloqueado`. No Problem
+/// anyone can see has the number, as when it is Hidden or Removed: `problema-no-disponible`. The
+/// Solution already addresses it: `ya-atiende&problema=<n>`, its number. The Member's cap is
+/// reached: `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, each
+/// with the wait until one more fits, as `minutos=<n>` or `horas=<n>`.
+///
+/// Once said, `Location` is the Solution's page,
+/// `/soluciones/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same Member says
+/// the same again within 10 minutes, which stores nothing more. It is undone on the Problem's page.
+#[utoipa::path(
+    post,
+    path = "/{number}/address",
+    tag = "solutions",
+    operation_id = "sayItAddressesAnother",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    request_body(
+        content = AddressForm,
+        content_type = "application/x-www-form-urlencoded",
+    ),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Solution addresses the Problem, or the Member said so moments before, and \
+                           `Location` is the Solution's page with `aviso=solucion-enlazada`; or it \
+                           was refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, the block on the Solution's page with an \
+                           `error`, or `/soluciones/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn say_it_addresses_another(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<AddressForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number_in_path(number).ok_or(AppError::NoSolution)?;
+    // Nobody logged in answers before the body is judged.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(addressing_outcome::log_in_first(number));
+    };
+    let Form(form) = form?;
+    let refused = match post_number(form.problem.trim()) {
+        None => Some(addressing_outcome::NO_PROBLEM_CHOSEN.to_owned()),
+        Some(problem) => {
+            let request = SayItAddressesRequest {
+                member: &member,
+                consent_version: CONSENT_VERSION,
+                number: problem,
+                solution: number,
+            };
+            match said_and_logged(&state, request).await {
+                Ok(_) => None,
+                Err(SayItAddressesError::ConsentNotCurrent) => {
+                    return Ok(addressing_outcome::accept_privacy_notice_first());
+                }
+                Err(SayItAddressesError::NoMember) => {
+                    return Ok(addressing_outcome::log_in_first(number));
+                }
+                Err(SayItAddressesError::Repository(error)) => return Err(error.into()),
+                Err(SayItAddressesError::Blocked) => Some("bloqueado".to_owned()),
+                Err(SayItAddressesError::NoProblem) => {
+                    Some(addressing_outcome::PROBLEM_UNAVAILABLE.to_owned())
+                }
+                Err(SayItAddressesError::Refused { refusal, .. }) => match refusal {
+                    StatementRefusal::NoSolution => {
+                        return Ok(addressing_outcome::no_solution(number));
+                    }
+                    StatementRefusal::AlreadyAddresses(_) => {
+                        Some(addressing_outcome::already_addresses(problem))
+                    }
+                    StatementRefusal::CapReached(reached) => {
+                        Some(proposing_outcome::statement_cap_code(reached))
+                    }
+                },
+            }
+        }
+    };
+    // The use case names the Problem and not the Solution, so its page's address is read here.
+    let Some(solution) = infrastructure::by_number(&state.pool, number, None).await? else {
+        return Ok(addressing_outcome::no_solution(number));
+    };
+    Ok(match refused {
+        None => addressing_outcome::said(number, &solution.name),
+        Some(error) => addressing_outcome::not_said(number, &solution.name, &error),
+    })
 }
 
 /// Logs that the cap on statements refused one, at either step.
@@ -1048,7 +1194,9 @@ async fn problems_of_each(
 /// Its Images come in upload order, and, for the Member it was posted by, whether they may add
 /// one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
 /// three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
-/// added to Problems and to Solutions together.
+/// added to Problems and to Solutions together. `addressing` is what the block that says it
+/// addresses another Problem shows any Member logged in, from the checks saying it makes: whether
+/// they are Blocked, then the cap on such statements.
 ///
 /// A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
 /// anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
@@ -1090,6 +1238,15 @@ async fn read(
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
     let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
+    let addressing = match &member {
+        Some(member) if !solution.hidden => {
+            let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+            let solutions = PgSolutionRepository::new(&state.pool);
+            let now = OffsetDateTime::now_utc();
+            Some(application::addressing_state(&members, &solutions, member, now).await?)
+        }
+        _ => None,
+    };
     // Only the poster is told whether they may add one more, so only theirs reads the caps.
     let cap = match member.filter(|_| solution.posted_by_me) {
         Some(poster) => {
@@ -1097,7 +1254,9 @@ async fn read(
         }
         None => None,
     };
-    Ok(Json(SolutionResponse::new(solution, problems, images, cap)))
+    Ok(Json(SolutionResponse::new(
+        solution, problems, images, cap, addressing,
+    )))
 }
 
 /// What the site's sitemap lists from the Solutions: the address and last change of every one

@@ -1365,7 +1365,9 @@ export interface paths {
          *     Its Images come in upload order, and, for the Member it was posted by, whether they may add
          *     one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
          *     three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
-         *     added to Problems and to Solutions together.
+         *     added to Problems and to Solutions together. `addressing` is what the block that says it
+         *     addresses another Problem shows any Member logged in, from the checks saying it makes: whether
+         *     they are Blocked, then the cap on such statements.
          * @description A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
          *     anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
          *     out, for the Member who posted it too.
@@ -1373,6 +1375,46 @@ export interface paths {
         get: operations["readSolution"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member says on a Solution's page that it addresses another Problem, the one the
+         *     form names. Any Member may, whoever posted either.
+         * @description The block with the id `otro-problema` is a plain HTML form that posts here, so every answer but
+         *     a malformed or cross-site request, or a number that is not one, is a `303`. It is the statement
+         *     made from the Problem's page, under the same rules, in the same order, with the same caps, which
+         *     count both together; nothing is stored on a refusal. Nobody is logged in: `Location` is
+         *     `/entrar?destino=otro-problema-<number>`, and logging in lands on the block. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. No Solution anyone can see
+         *     has the number, as when it is Hidden: `/soluciones/<number>`, which renders the `404` page, or
+         *     the Hidden Solution to its poster.
+         *
+         *     Every other refusal returns to the block,
+         *     `/soluciones/<number>-<slug>?error=<code>#otro-problema`. `problem` names no Problem, which is
+         *     answered before the rules are asked: `problema`. The Member is Blocked: `bloqueado`. No Problem
+         *     anyone can see has the number, as when it is Hidden or Removed: `problema-no-disponible`. The
+         *     Solution already addresses it: `ya-atiende&problema=<n>`, its number. The Member's cap is
+         *     reached: `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, each
+         *     with the wait until one more fits, as `minutos=<n>` or `horas=<n>`.
+         *
+         *     Once said, `Location` is the Solution's page,
+         *     `/soluciones/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same Member says
+         *     the same again within 10 minutes, which stores nothing more. It is undone on the Problem's page.
+         */
+        post: operations["sayItAddressesAnother"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1548,6 +1590,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What the block on a Solution's page posts, which says that it addresses another Problem. */
+        AddressForm: {
+            /**
+             * @description The public number of the Problem, from 1. Blank, missing, or no number the site gives, it
+             *     is no Problem chosen.
+             */
+            problem?: string;
+        };
         /** @description A **Problem** a **Solution** addresses. */
         AddressedProblem: {
             /**
@@ -2370,6 +2420,7 @@ export interface components {
          *     shows it.
          */
         Solution: components["schemas"]["SolutionSummary"] & {
+            addressing: components["schemas"]["PostingState"] | null;
             /** @description The whole text, line breaks included. */
             description: string;
             /**
@@ -4920,6 +4971,69 @@ export interface operations {
                 };
             };
             /** @description No Solution the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sayItAddressesAnother: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["AddressForm"];
+            };
+        };
+        responses: {
+            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Solution's page with `aviso=solucion-enlazada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Solution's page with an `error`, or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
             404: {
                 headers: {
                     [name: string]: unknown;

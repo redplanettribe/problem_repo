@@ -53,6 +53,15 @@ pub struct StandaloneSolutionForm {
     pub where_to_use: String,
 }
 
+/// What the block on a Solution's page posts, which says that it addresses another Problem.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AddressForm {
+    /// The public number of the Problem, from 1. Blank, missing, or no number the site gives, it
+    /// is no Problem chosen.
+    #[serde(default)]
+    pub problem: String,
+}
+
 /// What the edit form of a Solution posts. The Repository is never edited, so the form has no
 /// field for it, and one sent all the same is ignored.
 #[derive(Debug, Deserialize, ToSchema)]

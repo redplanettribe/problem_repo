@@ -12,12 +12,15 @@ use domain::solutions::application::{
 };
 
 use super::address::solution_path;
+use super::addressing_outcome;
 use super::proposing_outcome::{
     NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, repository_in_query, text_refusal_code,
 };
 use crate::http::redirect::see_other;
 use crate::problems::posting_cap_code;
 
+// The codes about the Problem are those of saying it on a Solution's page.
+pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
 // A consent to an older Privacy notice is answered as on a Problem's page.
 pub use super::proposing_outcome::accept_privacy_notice_first;
 
@@ -26,17 +29,6 @@ const FIRST_STEP: &str = "/publicar/solucion";
 
 /// The page of the second step, the form.
 const SECOND_STEP: &str = "/publicar/solucion/formulario";
-
-/// The id of the block on a **Solution's** page where a **Member** says that it addresses another
-/// **Problem**, as a fragment.
-const ANOTHER_PROBLEM_BLOCK: &str = "#otro-problema";
-
-/// The code of a form with no **Problem** chosen.
-pub const NO_PROBLEM_CHOSEN: &str = "problema";
-
-/// The code of a **Problem** nobody can see: **Hidden**, **Removed** or one that never was, which
-/// it does not tell apart.
-pub const PROBLEM_UNAVAILABLE: &str = "problema-no-disponible";
 
 /// To the login page, which then leads back to the first step: nobody is logged in.
 pub fn log_in_first() -> Response {
@@ -57,8 +49,7 @@ pub fn checked(repository: &PublicRepository) -> Response {
 /// To the page of the **Solution** the **Repository** already is, at the block where a **Member**
 /// says that it addresses another **Problem**.
 pub fn already_a_solution(solution: &NamedSolution) -> Response {
-    let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}{ANOTHER_PROBLEM_BLOCK}"))
+    addressing_outcome::to_the_block(solution.number, &solution.name)
 }
 
 /// Back to the first step, naming why the **Repository** may not be posted.

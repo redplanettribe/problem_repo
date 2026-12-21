@@ -95,6 +95,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
+            "/api/v1/solutions/{number}/address",
             "/api/v1/solutions/{number}/edit",
             "/api/v1/solutions/{number}/images",
             "/api/v1/solutions/{number}/images/{key}/delete",
@@ -496,6 +497,38 @@ fn saying_it_addresses_a_problem_and_undoing_it_take_two_numbers_and_answer_with
             assert!(press["responses"][status].is_object(), "{action} {status}");
         }
     }
+}
+
+#[test]
+fn saying_a_solution_addresses_another_takes_the_problem_in_a_form_and_answers_with_a_redirect() {
+    let document = document();
+    let say = &document["paths"]["/api/v1/solutions/{number}/address"]["post"];
+
+    assert_eq!(
+        say["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/AddressForm" })
+    );
+    let form = &document["components"]["schemas"]["AddressForm"]["properties"];
+    assert_eq!(form.as_object().unwrap().len(), 1);
+    assert_eq!(form["problem"]["type"], "string");
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(say["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(say["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn the_read_of_a_solution_says_whether_the_member_may_say_it_addresses_another_problem() {
+    let document = document();
+    let solution = &document["components"]["schemas"]["Solution"]["allOf"][1];
+
+    assert_eq!(
+        solution["properties"]["addressing"]["oneOf"][0]["$ref"],
+        "#/components/schemas/PostingState"
+    );
+    let required = solution["required"].as_array().unwrap();
+    assert!(required.contains(&json!("addressing")));
 }
 
 #[test]

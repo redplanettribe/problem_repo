@@ -60,4 +60,5 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   They are counted from a log, `address_statements`, as uploads and new **Tags** are, and not from the statements: the Member who made one can undo it, which deletes its row, so a loop of saying and undoing would never meet the cap.
   A row of the log holds the Member and the time, and neither the **Solution** nor the **Problem**; it is written in the transaction that stores the statement, where the cap is judged, so a refused one is never counted and an undone one still is.
   The hourly cleanup deletes the rows a day old, and a Member who leaves takes theirs with them.
+  Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a statement made on the **Solution's** page is the same statement, so one log counts both; the block there closes while the cap is reached, since saying it is all the block is for.
   The checks of **Repositories** have a cap of their own, 20 a day, decided in [ADR 0025](0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md).

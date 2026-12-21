@@ -3,6 +3,7 @@
 //! A use case is a function generic over its ports that is handed the current time, so it
 //! knows nothing of cookies, HTTP or the clock.
 
+mod addressing_state;
 mod ask_its_host;
 mod caps;
 mod check_repository;
@@ -25,6 +26,7 @@ mod stop_addressing;
 mod unhide_solution;
 mod withdraw_statement;
 
+pub use addressing_state::addressing_state;
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };

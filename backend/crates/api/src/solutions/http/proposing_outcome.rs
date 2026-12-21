@@ -115,7 +115,7 @@ fn already_addresses(number: i64) -> String {
 
 /// The code of a refusal by the cap on statements, with its wait. Not a posting cap's, since the
 /// page says another sentence.
-fn statement_cap_code(reached: CapReached) -> String {
+pub fn statement_cap_code(reached: CapReached) -> String {
     let code = match reached {
         CapReached::PerMinute(_) => "limite-enlazar-minuto",
         CapReached::FirstDay(_) => "limite-enlazar-primer-dia",

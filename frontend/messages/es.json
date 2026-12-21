@@ -180,6 +180,7 @@
     "edited": "Tus cambios fueron guardados.",
     "imageAdded": "La imagen fue agregada.",
     "imageDeleted": "La imagen fue eliminada.",
+    "addressesAnother": "La Solución fue enlazada.",
     "editHidden": "Una Solución oculta no se puede editar.",
     "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "facts": {
@@ -193,7 +194,6 @@
     "editedOn": "Editado el <time>{date}</time>",
     "votes": "{count, plural, one {# voto} other {# votos}}",
     "noProblems": "Los Problemas que atendía ya no están en el sitio.",
-    "anotherProblem": "¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.",
     "imageAlt": "Imagen de la Solución: {name}",
     "imagePosition": "Imagen {position} de {count}",
     "deleteImage": "Eliminar esta imagen",
@@ -201,6 +201,25 @@
     "edit": "Editar",
     "addImage": "{count, plural, =0 {Agregar una imagen} other {Agregar una imagen (# de {max})}}",
     "remove": "Eliminar"
+  },
+  "AddressingBlock": {
+    "title": "¿Atiende otro Problema?",
+    "loggedOutHint": "Si esta Solución sirve para otro Problema del sitio, puedes enlazarla con él.",
+    "logIn": "Entra para enlazarla con otro Problema",
+    "hint": "Busca el Problema, elígelo y enlázalo con esta Solución.",
+    "label": "Buscar un Problema",
+    "placeholder": "Un tema, un barrio…",
+    "search": "Buscar",
+    "found": "Problemas con «{query}»",
+    "similar": "No encontramos «{query}». Problemas parecidos:",
+    "already": "Ya lo atiende",
+    "more": "Estos son los primeros {shown} de {count}. Si no está el que buscas, escribe más palabras.",
+    "submit": "Enlazar con este Problema",
+    "errors": {
+      "noneChosen": "Elige un Problema para enlazarlo con esta Solución.",
+      "unavailable": "Ese Problema no está disponible en el sitio.",
+      "alreadyAddresses": "Esta Solución ya atiende ese Problema: <problem>{title}</problem>."
+    }
   },
   "ReportPage": {
     "title": "Reportar «{title}»",

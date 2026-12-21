@@ -77,14 +77,13 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     presses(&pool, &jose, &format!("{POST}/check"), another.clone()).await;
     presses(&pool, &jose, POST, another).await;
     // Said of the second Problem and undone, then refused by the cap within the minute.
-    for action in [
-        "2/solutions/1/address",
-        "2/solutions/1/withdraw",
-        "3/solutions/1/address",
-    ] {
-        let uri = format!("/api/v1/problems/{action}");
+    for action in ["address", "withdraw"] {
+        let uri = format!("/api/v1/problems/2/solutions/1/{action}");
         presses(&pool, &jose, &uri, String::new()).await;
     }
+    // From the Solution's page, which logs as the Problem's does.
+    let from_the_solution = "/api/v1/solutions/1/address";
+    presses(&pool, &jose, from_the_solution, "problem=3".to_owned()).await;
     block(&pool, &jose, "spam").await;
     presses(&pool, &jose, POST, filled).await;
     let say = "/api/v1/problems/3/solutions/1/address";

@@ -390,7 +390,10 @@ press() {
         for i in $(sent_fields); do
             query+="${query:+&}$(url_encode "${E2E_FORM_NAMES[${i}]}")=$(url_encode "${E2E_FORM_VALUES[${i}]}")"
         done
-        open_page "${E2E_FORM_ACTION}?${query}"
+        # The query goes before a fragment the action names, which a browser keeps.
+        local fragment=""
+        [[ "${E2E_FORM_ACTION}" == *"#"* ]] && fragment="#${E2E_FORM_ACTION#*#}"
+        open_page "${E2E_FORM_ACTION%%#*}?${query}${fragment}"
         return
     fi
     local args=(-H "Origin: ${E2E_URL}") i sent=0 name value

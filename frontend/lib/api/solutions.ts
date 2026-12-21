@@ -147,6 +147,27 @@ export function confirmSolutionRemovalPath(number: number): string {
   return REMOVE_SOLUTION_PATH.replace("{number}", String(number));
 }
 
+// Where the block on a Solution's page posts the Problem picked, which the browser itself requests
+// as it does the forms above.
+const SAY_IT_ADDRESSES_ANOTHER_PATH =
+  "/api/v1/solutions/{number}/address" satisfies keyof paths;
+
+/** Where the block on the page of the Solution with the public `number` posts the Problem picked. */
+export function sayItAddressesAnotherPath(number: number): string {
+  return SAY_IT_ADDRESSES_ANOTHER_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The block on a Solution's page that says it addresses another Problem. Its search sends its
+ * words here, a browser keeping the fragment when it writes a form's query.
+ */
+export function addressingBlockPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}#otro-problema`;
+}
+
 /** The address of a Solution's edit page, which hangs from the address of its page. */
 export function solutionEditFormPath(solution: {
   number: number;
@@ -177,6 +198,15 @@ export function logInToSolutionPath(number: number): string {
  */
 export function logInToProposePath(number: number): string {
   return `/entrar?destino=solucion-para-${number}`;
+}
+
+/**
+ * The login page, told to come back to the block on the page of the Solution with the public
+ * `number` that says it addresses another Problem: a destination the API keeps, and the one it
+ * sends a logged-out statement to.
+ */
+export function logInToAddressPath(number: number): string {
+  return `/entrar?destino=otro-problema-${number}`;
 }
 
 /**

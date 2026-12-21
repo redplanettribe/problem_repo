@@ -1,5 +1,5 @@
 //! The HTTP adapter: the routes of proposing a **Solution** for a **Problem**, of posting one that
-//! starts from its **Repository**, and of reading,
+//! starts from its **Repository**, of saying that one addresses another **Problem**, and of reading,
 //! editing and removing **Solutions**, their request and response DTOs, a **Solution's** address on
 //! the site, and where the browser is sent after each form.
 //!
@@ -7,6 +7,7 @@
 //! `infrastructure`'s adapters and calls its read queries; nothing flows the other way.
 
 mod address;
+mod addressing_outcome;
 mod edit_outcome;
 mod proposing_outcome;
 mod removal_outcome;
@@ -17,5 +18,6 @@ mod standalone_outcome;
 mod standalone_routes;
 
 pub use address::{solution_number_path, solution_path};
+pub use addressing_outcome::addressing_block_path;
 pub use proposing_outcome::proposing_block_path;
 pub use routes::{public_page_routes, routes, solution_routes};

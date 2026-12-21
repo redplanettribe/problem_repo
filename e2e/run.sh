@@ -44,6 +44,10 @@
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
 #
+# The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
+# searches the seed's Problems, says that it addresses 2 too and undoes it on that one's page; vecina
+# logs in through the block of the sample Solution 2.
+#
 # The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
 # check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.
 #
@@ -716,7 +720,15 @@ expect_addressed() {
     E2E_BODY="${page}"
 }
 
-ANOTHER_PROBLEM='¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.'
+# The block on a Solution's page that says it addresses another Problem, as `look_within` takes it.
+ADDRESSING=('<section id="otro-problema"' '</section>' 'block "¿Atiende otro Problema?"')
+
+# The block narrowed to, or the page fetched last, shows no field to search a Problem and none to
+# pick, which $1 describes the reader of.
+expect_no_problem_search() {
+    look_within "${ADDRESSING[@]}"
+    [[ "${E2E_BODY}" != *'<form'* ]] || fail "${E2E_PAGE} shows $1 the search of another Problem"
+}
 
 check "logged out, a Solution's page opens from its Problem and shows its name, its facts, each Problem it addresses with its count of Votes, and its description"
 open_page /problemas/18
@@ -742,7 +754,6 @@ expect_fact Publicada 'Publicada por <a href="/miembros/vecina">vecina</a> el <t
 expect_addressed "${SOLUTIONS_PROBLEM}" "${first_votes}"
 expect_addressed "${addressed_page}" "${addressed_votes}"
 expect_page 'desde su teléfono.</p><p>También avisa cuando el bus está a dos paradas' 'description in two paragraphs'
-expect_page ">${ANOTHER_PROBLEM}</p>" 'hint on another Problem'
 pass
 
 check "a Solution's page is indexed, canonical to itself, with its own Open Graph tags and the site's picture"
@@ -760,6 +771,13 @@ check "logged out, a Solution's page shows \"Reportar esta Solución\" alone at 
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page '<a href="/soluciones/2-buses-en-vivo/reportar">Reportar esta Solución</a>' '"Reportar esta Solución"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'>Eliminar</a>'* ]] || fail "${E2E_PAGE} offers nobody to edit or remove the Solution"
+pass
+
+check "logged out, the block \"¿Atiende otro Problema?\" of a Solution's page shows a link to log in in place of the search"
+open_page "/soluciones/2-buses-en-vivo?q=turnos"
+expect_no_problem_search nobody
+expect_page '>¿Atiende otro Problema?</h2>' 'heading of the block'
+expect_page '<a href="/entrar?destino=otro-problema-2">Entra para enlazarla con otro Problema</a>' 'link to log in'
 pass
 
 check "an address of a Solution with an outdated slug, or none, answers 308 to the current one, and one no Solution has answers 404"
@@ -923,15 +941,28 @@ expect_public_page_counts /miembros/ciclista 0 0 solutions
 expect_empty_list "Todavía no ha publicado nada."
 pass
 
-check "a Hidden Solution answers 404 logged out, and its poster, logging in on the way to it, reads the notice with \"Eliminar\" and no \"Editar\""
+check "vecina logs in through the block \"¿Atiende otro Problema?\" and lands back on it, with the search"
+open_page /soluciones/2
+look_within "${ADDRESSING[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\" ]] || fail "the block links nowhere to log in"
+log_in vecina@example.test "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "/soluciones/2-buses-en-vivo#otro-problema" ]] || fail "logging in from the block landed on ${E2E_PAGE}"
+look_within "${ADDRESSING[@]}"
+read_form q
+expect_field q ""
+keep_session vecina
+E2E_COOKIES=()
+pass
+
+check "a Hidden Solution answers 404 logged out, and its poster reads the notice with \"Eliminar\", no \"Editar\" and no block for another Problem"
 request GET "${HIDDEN_SOLUTION}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}, Hidden, answered ${E2E_STATUS} logged out, not 404"
-log_in vecina@example.test "/entrar?destino=solucion-6"
-[[ "${E2E_PAGE}" == "${HIDDEN_SOLUTION}" ]] || fail "logging in on the way to Solution 6 landed on ${E2E_PAGE}"
+browse_as vecina
+open_page "${HIDDEN_SOLUTION}"
 [[ "${E2E_BODY%%<p class=\"back-link\">*}" =~ Esta\ Solución\ fue\ ocultada\ por\ el\ equipo\ del\ sitio\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
     fail "${E2E_PAGE} does not say at its top that the Solution is Hidden"
 expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
-[[ "${E2E_BODY}" != *">${ANOTHER_PROBLEM}</p>"* ]] || fail "${E2E_PAGE}, Hidden, says how to propose it for another Problem"
+[[ "${E2E_BODY}" != *"${ADDRESSING[0]}"* ]] || fail "${E2E_PAGE}, Hidden, shows the block for another Problem"
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
@@ -2256,6 +2287,96 @@ expect_page "${solution_actions}</p>" '"Reportar esta Solución" alone, to anoth
 take_session_back
 pass
 
+# Searches the Problems for $1 in the block of the run's Solution, as a browser with no JavaScript
+# does, and narrows the page to the block.
+search_another_problem() {
+    open_page "${solution_page}"
+    look_within "${ADDRESSING[@]}"
+    read_form q
+    fill q "$1"
+    press
+    [[ "${E2E_PAGE}" == "${solution_page}?q=$(url_encode "$1")#otro-problema" ]] ||
+        fail "the search of another Problem landed on ${E2E_PAGE}"
+    look_within "${ADDRESSING[@]}"
+}
+
+# Another Member's, whose limits it spends and not its poster's. "turnos" is in the title of the
+# seed's Problem 2 and in the description of 5, which the Solution addresses.
+check "another Member searches a Problem from the Solution's page, and the one it addresses already is shown as such and cannot be picked"
+put_session_aside
+browse_as other
+search_another_problem turnos
+read_form q
+expect_field q turnos
+expect_page '<legend>Problemas con «turnos»</legend>' 'line of what was searched'
+found_problems="${E2E_BODY}"
+look_within '<input type="radio" required="" disabled="" name="problem" value="5"/>' '</label>' "disabled choice of the Problem 5"
+expect_page '>Ya lo atiende</span>' '"Ya lo atiende"'
+E2E_BODY="${found_problems}"
+look_within '<input type="radio" required="" name="problem" value="2"/>' '</label>' "choice of the Problem 2"
+[[ "${E2E_BODY}" != *'Ya lo atiende'* ]] || fail "the Problem 2 is shown as addressed already"
+pass
+
+check "a search in the block that finds similar Problems, or none, says so"
+search_another_problem "semaforp"
+expect_page '<legend>No encontramos «semaforp». Problemas parecidos:</legend>' 'line of similar Problems'
+search_another_problem xyzzyquark
+expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
+[[ "${E2E_BODY}" != *'name="problem"'* ]] || fail "${E2E_PAGE} offers a Problem to pick"
+pass
+
+check "nothing picked, a Problem nobody sees, and one addressed already come back to the block with why"
+expect_address_refused() {
+    request POST "/api/v1/solutions/${solution_number}/address" -H "Origin: ${E2E_URL}" --data-urlencode "problem=$1"
+    [[ "${E2E_STATUS}" == 303 ]] || fail "saying it of \"$1\" answered ${E2E_STATUS}"
+    expect_location "^${solution_page}\\?error=$2#otro-problema\$"
+    follow
+    look_within "${ADDRESSING[@]}"
+    expect_page "role=\"alert\">$3</p>" "sentence \"$3\""
+}
+expect_address_refused "" problema "Elige un Problema para enlazarlo con esta Solución."
+expect_address_refused 3 problema-no-disponible "Ese Problema no está disponible en el sitio."
+expect_address_refused 5 'ya-atiende&problema=5' \
+    "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
+pass
+
+check "a press of the block's form left open after the session ended answers 303 to the login that comes back to it"
+search_another_problem turnos
+read_form problem
+pick problem 2
+press_without_cookies
+expect_location "^/entrar\\?destino=otro-problema-${solution_number}\$"
+pass
+
+check "another Member picks a Problem and confirms: the Solution's page says so and lists it, and the Problem's page lists the Solution"
+search_another_problem turnos
+read_form problem
+pick problem 2
+press
+expect_location "^${solution_page}\\?aviso=solucion-enlazada\$"
+follow
+expect_notice "La Solución fue enlazada."
+expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
+open_page /problemas/2
+third_problem="${E2E_PAGE}"
+look_within_new_solution
+pass
+
+check "within the minute the block says the limit in place of the search, and the statement is undone on the Problem's page"
+open_page "${solution_page}?q=turnos"
+expect_no_problem_search "a Member who reached the limit"
+expect_page '<p>Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.</p>' 'sentence of the limit'
+open_page "${third_problem}"
+look_within_new_solution
+expect_page "${WITHDRAW}" '"Quitar de este Problema"'
+read_form
+press
+expect_location "^${third_problem}\\?aviso=solucion-desenlazada\$"
+open_page "${solution_page}"
+[[ "${E2E_BODY}" != *"href=\"${third_problem}\""* ]] || fail "${solution_page} still lists the Problem 2"
+take_session_back
+pass
+
 check "the second step opened again once the Solution addresses the Problem comes back to the block, which links it"
 open_page "${second_step}"
 look_within "${PROPOSING[@]}"
@@ -2784,6 +2905,12 @@ open_page "${problem}"
 look_within "${PROPOSING[@]}"
 expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
 expect_no_proposing_field "a Blocked Member"
+pass
+
+check "a Blocked Member reads the same sentence in the block of a Solution's page, in place of the search"
+open_page "/soluciones/2-buses-en-vivo?q=turnos"
+expect_no_problem_search "a Blocked Member"
+expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
 pass
 
 check "a Blocked Member whose undoing found the Solution gone reads so at the top of the Problem's page"

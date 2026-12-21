@@ -1163,6 +1163,7 @@ a {
   border-radius: 0.5rem;
 }
 
+.proposing h2,
 .proposing h3 {
   margin: 0;
   font-size: 1rem;
@@ -1202,6 +1203,69 @@ a {
   border: 0;
   border-radius: 0.5rem;
   cursor: pointer;
+}
+
+/* The same block on a Solution's page, between its description and the links at its foot. */
+.addressing {
+  margin: 2rem 0 1.5rem;
+}
+
+.addressing .addressing-nothing {
+  margin-top: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+/* The Problems a search in a block found, one of which is picked. */
+.problem-choices {
+  min-width: 0;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.problem-choices legend {
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.problem-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.problem-choices label > span {
+  min-width: 0;
+}
+
+.problem-choices input {
+  flex: none;
+  margin: 0.3rem 0 0;
+  accent-color: var(--accent);
+}
+
+.problem-choice-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.problem-choices .problem-choice-already {
+  margin-left: 0.6rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+/* One it already addresses cannot be picked, and reads quieter than those that can. */
+.problem-choices input:disabled + span {
+  color: var(--muted);
+}
+
+.addressing .button {
+  margin-top: 0.9rem;
 }
 
 /* The facts of a Solution, or those the first step of proposing one found: each beside its name,

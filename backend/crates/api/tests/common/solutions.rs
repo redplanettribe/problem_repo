@@ -140,6 +140,18 @@ pub async fn say_addresses_as(
     press(on, &uri, "", Some(&member.cookie)).await
 }
 
+/// `member` says on the page of the **Solution** numbered `solution` that it addresses the
+/// **Problem** `body` names, as the browser writes its block's form.
+pub async fn say_addresses_another_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    solution: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{solution}/address");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
 /// `member` undoes through the site that the **Solution** numbered `solution` addresses the
 /// **Problem** numbered `problem`.
 pub async fn withdraw_addresses_as(
