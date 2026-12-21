@@ -1405,7 +1405,7 @@ a {
   grid-column: 2;
 }
 
-.proposal-filing > label,
+.proposal-filing > label:first-child,
 .proposal-filing .posting-question {
   grid-row: 1;
   grid-column: 1;

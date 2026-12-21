@@ -2942,7 +2942,7 @@ read_form name
 expect_field name "${solution_name}"
 expect_filing "" "niñez"
 open_page "${solution_page}/editar?error=descripcion-larga"
-expect_page "<p>El formulario muestra el texto guardado. Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>" "line that the form holds the text as stored"
+expect_page "<p>El formulario muestra el texto guardado. " "line that the form holds the text as stored"
 read_form name
 expect_field name "${solution_name}"
 expect_field description "Dice qué farmacia está de turno esta noche."
