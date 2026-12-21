@@ -6,9 +6,9 @@ use domain::problems::{
     CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
 };
 use domain::solutions::application::{
-    Addressing, ExistingSolution, NewAddressStatement, NewSolution, PublicRepository,
-    RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository,
-    SolutionState, Withdrawal,
+    Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
+    PublicRepository, RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving,
+    SolutionRepository, SolutionState, Withdrawal,
 };
 use domain::solutions::{AddressStatement, SolutionText, WhereToUse};
 use sqlx::{PgConnection, PgPool};
@@ -40,7 +40,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError> {
         let read = async {
             let mut connection = self.pool.acquire().await?;
@@ -69,7 +69,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             };
             // Looked for before the caps are judged, since no cap refuses what is never counted.
             // It sees what another post of this Member's stored, which the lock waited for.
-            let already = existing(&mut transaction, &solution.repository, problem).await?;
+            let already = existing(&mut transaction, &solution.repository, Some(problem)).await?;
             if let Some(existing) = already {
                 return Ok(SolutionPosting::AlreadyASolution(existing));
             }
@@ -87,7 +87,8 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                 }
                 // Read after the insert was refused, so it sees the post that won. It is gone
                 // only if it was removed in between, which frees the Repository.
-                let existing = existing(&mut transaction, &solution.repository, problem).await?;
+                let existing =
+                    existing(&mut transaction, &solution.repository, Some(problem)).await?;
                 if let Some(existing) = existing {
                     return Ok(SolutionPosting::AlreadyASolution(existing));
                 }
@@ -615,14 +616,14 @@ async fn erase(
 }
 
 /// The **Solution** whose **Repository** is `repository`, beside the **Problem** numbered
-/// `problem`.
+/// `problem`, or beside none.
 async fn existing(
     connection: &mut PgConnection,
     repository: &PublicRepository,
-    problem: i64,
+    problem: Option<i64>,
 ) -> Result<Option<ExistingSolution>, sqlx::Error> {
     let row = sqlx::query!(
-        r#"SELECT solutions.number, solutions.hidden_at IS NOT NULL AS "hidden!",
+        r#"SELECT solutions.number, name, solutions.hidden_at IS NOT NULL AS "hidden!",
                said_by AS "said_by?", said_at AS "said_at?"
            FROM solutions
            LEFT JOIN solution_addresses_problem
@@ -636,7 +637,10 @@ async fn existing(
     .fetch_optional(connection)
     .await?;
     Ok(row.map(|row| ExistingSolution {
-        number: row.number,
+        solution: NamedSolution {
+            number: row.number,
+            name: row.name,
+        },
         hidden: row.hidden,
         statement: row.said_at.map(|said_at| AddressStatement {
             said_by: row.said_by.map(MemberId::new),

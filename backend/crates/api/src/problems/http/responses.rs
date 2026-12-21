@@ -298,8 +298,8 @@ pub struct ProblemSitemapResponse {
     pub categories: Vec<String>,
 }
 
-/// Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
-/// them before they write. Both fields are null when they may.
+/// Whether the **Member** asking may post a **Problem** now, or a **Solution** on the read about
+/// those, so the form tells them before they write. Both fields are null when they may.
 // Named `PostingState` in the API contract, as the use case's answer is named in the domain.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -309,7 +309,7 @@ pub struct PostingStateResponse {
     // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
     pub refusal: Option<PostingRefusalResponse>,
-    /// How long until one more Problem fits, for a cap; null otherwise.
+    /// How long until one more fits, for a cap; null otherwise.
     #[schema(required = true)]
     pub wait: Option<WaitResponse>,
 }
@@ -337,8 +337,8 @@ impl From<PostingState> for PostingStateResponse {
 pub enum PostingRefusalResponse {
     /// The Member is Blocked, and may write to the Operator if they think it a mistake.
     Blocked,
-    /// The whole site took 60 Problems in the last hour or 200 in the last day: posting is
-    /// closed for everyone.
+    /// The whole site took 60 posts of the kind asked about in the last hour or 200 in the last
+    /// day: posting it is closed for everyone.
     SiteWide,
     /// The Member posted one in the last minute.
     PerMinute,

@@ -1,4 +1,5 @@
-//! The HTTP adapter: the routes of proposing a **Solution** for a **Problem** and of reading,
+//! The HTTP adapter: the routes of proposing a **Solution** for a **Problem**, of posting one that
+//! starts from its **Repository**, and of reading,
 //! editing and removing **Solutions**, their request and response DTOs, a **Solution's** address on
 //! the site, and where the browser is sent after each form.
 //!
@@ -12,6 +13,8 @@ mod removal_outcome;
 mod requests;
 mod responses;
 mod routes;
+mod standalone_outcome;
+mod standalone_routes;
 
 pub use address::{solution_number_path, solution_path};
 pub use proposing_outcome::proposing_block_path;

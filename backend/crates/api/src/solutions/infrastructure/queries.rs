@@ -411,12 +411,12 @@ pub async fn lock_visible_solution(
 }
 
 /// The Solution the **Repository** of `check` already is, if it is one, beside the **Problem**
-/// `problem_id` it is proposed for. It reads `solutions` directly, since a **Hidden** one, which
+/// `problem_id` it is proposed for, or beside none, which it then does not address. It reads `solutions` directly, since a **Hidden** one, which
 /// is marked so, may not be proposed either.
 pub async fn proposed_solution(
     pool: &PgPool,
     check: &CheckedRepositoryReadModel,
-    problem_id: Uuid,
+    problem_id: Option<Uuid>,
 ) -> Result<Option<ProposedSolutionReadModel>, sqlx::Error> {
     sqlx::query_as!(
         ProposedSolutionReadModel,

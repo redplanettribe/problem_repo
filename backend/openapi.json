@@ -2950,6 +2950,257 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member posts a Solution for the Problem they chose, the second step of posting one\nthat starts from its Repository: the Solution and the statement that it addresses the Problem\nare stored together.",
+        "description": "The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request is a `303`. It is the post made on a Problem's\npage: the same rules, caps and codes, checked in the same order, and nothing is stored on a\nrefusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the\nfirst step, `/publicar/solucion?error=bloqueado`.\n\n`problem` names exactly one Problem. With none, `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>&error=problema`; with one that nobody can\nsee, as when it is Hidden or Removed, the form with `problema-no-disponible`. The Member has no\ncheck of the Repository from the last hour that found it public, whatever `problem` is: the\nfirst step with `error=repositorio-vencido`. The Repository is a Solution already: its page at\nthe block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with\n`solucion-no-disponible`. What was typed breaks a rule: the form with its code. A posting cap is\nreached: the first step with its code and wait.\n\nA Solution posted is answered with its own page,\n`/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same\nRepository for the same Problem again within 10 minutes, which stores nothing more.",
+        "operationId": "postStandaloneSolution",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/StandaloneSolutionForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/check": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member gives the address of a Repository without starting from a Problem, the first\nstep of posting a Solution, and the API asks the Repository's host whether it is public.",
+        "description": "The form at `/publicar/solucion` is a plain HTML form that posts here, so every answer but a\nmalformed or cross-site request is a `303`. It is the check made on a Problem's page, without\nthe Problem: the same checks in the same order, with the same codes, and both count toward the\nsame 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The\nMember's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from\nhere on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,\n`limite-comprobaciones` with its wait, `repositorio-no-encontrado` or\n`repositorio-sin-respuesta`.\n\nThen what the Repository is on the site, by its host and the host's numeric id. It is a Hidden\nSolution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:\n`Location` is its page at the block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps\non posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each\nwith its wait.\n\nA public Repository is kept for the Member for an hour, and `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the\nRepository, percent-encoded. A check made here serves on a Problem's page too, and the other\nway round.",
+        "operationId": "checkStandaloneRepository",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryCheckForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Repository is public and `Location` is the form, or the page of the Solution it already is; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the first step with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/posting": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "Whether the logged-in Member may post a Solution now, and the Categories, which the pages that\nstart from its Repository ask before the Member gives an address or writes.",
+        "description": "`posting` answers what posting would, from the same checks in the same order, as the read about\nProblems does, counted from the Solutions: a Blocked Member is `blocked`; then the whole site's\ncaps, `siteWide`, then the Member's, the longest wait first, `perMinute`, `firstDay` or\n`perDay`, each with the wait until one more fits. It closes both steps. `checksWait` is the wait\nof a Member who checked 20 Repositories in the last 24 hours, on any page, and closes the first\nstep alone. Another Member's post may still close posting before this Member sends theirs;\nposting checks again.",
+        "operationId": "readSolutionPostingState",
+        "responses": {
+          "200": {
+            "description": "Whether the Member may post now, and the Categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionPostingState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/proposal": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "What the form of a Solution that starts from its Repository shows: the Repository, as its host\ndescribed it to this Member in the first step.",
+        "description": "It is the read of the second step on a Problem's page, without the Problem. It never asks a\nhost. The check must be this Member's own, less than an hour old, and have found the Repository\npublic; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the\nMember back to the first step. When the Repository became a Solution since, `solution` is that\none, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,\nwith no `solution`. `ya-atiende` is never answered here.",
+        "operationId": "readStandaloneProposal",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The address of the Repository, as the first step's `Location` carries it in\n`repositorio`, or in any form the first step accepts. Missing, or no address on an\naccepted host, it is one with no usable check.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the form shows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/solutions/search": {
@@ -4227,7 +4478,7 @@
       },
       "PostingState": {
         "type": "object",
-        "description": "Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells\nthem before they write. Both fields are null when they may.",
+        "description": "Whether the **Member** asking may post a **Problem** now, or a **Solution** on the read about\nthose, so the form tells them before they write. Both fields are null when they may.",
         "required": [
           "refusal",
           "wait"
@@ -4248,7 +4499,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Wait",
-                "description": "How long until one more Problem fits, for a cap; null otherwise."
+                "description": "How long until one more fits, for a cap; null otherwise."
               },
               {
                 "type": "null"
@@ -4760,7 +5011,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProposedSolution",
-                "description": "The Solution the Repository already is, which the step offers to say addresses this\nProblem, in place of the form; null for a Repository that is none yet. On the refusal\n`ya-atiende` it is the one that does already."
+                "description": "The Solution the Repository already is, which the step offers to say addresses this\nProblem, in place of the form, or, with no Problem, whose page is where to go on; null for a Repository that is none yet. On the refusal\n`ya-atiende` it is the one that does already."
               },
               {
                 "type": "null"
@@ -5018,7 +5269,7 @@
       },
       "RepositoryCheckForm": {
         "type": "object",
-        "description": "What the block \"Proponer una Solución\" on a Problem's page posts.",
+        "description": "What the first step posts: the block \"Proponer una Solución\" on a Problem's page, and the page\nthat starts from the Repository.",
         "properties": {
           "repository": {
             "type": "string",
@@ -5159,6 +5410,39 @@
           }
         ],
         "description": "One page of the list of every **Solution**, and what narrowed it."
+      },
+      "SolutionPostingState": {
+        "type": "object",
+        "description": "Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and\nwhat its form needs before it has a **Problem**.",
+        "required": [
+          "posting",
+          "checksWait",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "description": "Every Category, in the list's order."
+          },
+          "checksWait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Wait",
+                "description": "How long until one more check of a Repository fits, once the Member made 20 in the last\nday; null otherwise, and to a Blocked Member. It closes the first step alone: a check\nalready made still serves the second."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "posting": {
+            "$ref": "#/components/schemas/PostingState",
+            "description": "Whether one more Solution fits, which closes both steps when it does not."
+          }
+        }
       },
       "SolutionSearchResults": {
         "allOf": [
@@ -5322,6 +5606,32 @@
               "null"
             ],
             "description": "**Where to use it**: an `https` address the site never fetched; null when its poster gave\nnowhere."
+          }
+        }
+      },
+      "StandaloneSolutionForm": {
+        "type": "object",
+        "description": "What the second step of posting a Solution that starts from its Repository posts: the form of\nthe second step on a Problem's page, and the Problem.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The description: at most 5,000 characters, once cleaned."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name: at most 120 characters, once cleaned."
+          },
+          "problem": {
+            "type": "string",
+            "description": "The public number of the one Problem it addresses, from 1. Blank, missing, or no number the\nsite gives, it is no Problem chosen."
+          },
+          "repository": {
+            "type": "string",
+            "description": "The address of the Repository, as in `SolutionForm`."
+          },
+          "where_to_use": {
+            "type": "string",
+            "description": "Where to use it, as in `SolutionForm`."
           }
         }
       },

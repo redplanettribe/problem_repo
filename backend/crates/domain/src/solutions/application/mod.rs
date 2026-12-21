@@ -3,8 +3,10 @@
 //! A use case is a function generic over its ports that is handed the current time, so it
 //! knows nothing of cookies, HTTP or the clock.
 
+mod ask_its_host;
 mod caps;
 mod check_repository;
+mod check_repository_alone;
 mod edit_solution;
 #[cfg(test)]
 mod fakes;
@@ -18,12 +20,16 @@ mod proposing_state;
 mod reapply_removals;
 mod remove_solution;
 mod say_it_addresses;
+mod solution_posting_state;
 mod stop_addressing;
 mod unhide_solution;
 mod withdraw_statement;
 
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
+};
+pub use check_repository_alone::{
+    LoneCheck, LoneCheckError, LoneCheckRequest, check_repository_alone,
 };
 pub use edit_solution::{
     EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
@@ -33,7 +39,7 @@ pub use forget_old_posters::forget_old_posters;
 pub use forget_old_statements::forget_old_statements;
 pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
-    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
     SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
@@ -47,6 +53,7 @@ pub use remove_solution::{RemoveSolutionError, SolutionRemoved, remove_solution}
 pub use say_it_addresses::{
     SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
 };
+pub use solution_posting_state::{SolutionPostingState, solution_posting_state};
 pub use stop_addressing::{StopAddressingError, stop_addressing};
 pub use unhide_solution::{UnhideSolutionError, unhide_solution};
 pub use withdraw_statement::{

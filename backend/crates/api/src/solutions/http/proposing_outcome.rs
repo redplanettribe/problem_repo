@@ -42,12 +42,17 @@ pub fn checked(checked: &CheckedRepository) -> Response {
 /// The second step of proposing `repository` for `problem`.
 fn second_step_path(problem: &ProposalProblem, repository: &PublicRepository) -> String {
     let page = problem_path(problem.number, &problem.title);
+    format!("{page}/proponer?{}", repository_in_query(repository))
+}
+
+/// `repository` as the query string of a second step carries it, by the address its host gives.
+pub fn repository_in_query(repository: &PublicRepository) -> String {
     let address = format!(
         "https://{}/{}",
         repository.host.domain_name(),
         repository.path
     );
-    format!("{page}/proponer?repositorio={}", percent_encoded(&address))
+    format!("repositorio={}", percent_encoded(&address))
 }
 
 /// To the page of the **Problem** the **Solution** was posted for, which says it was posted.
@@ -96,8 +101,12 @@ fn to_the_page(problem: &ProposalProblem, outcome: &str) -> Response {
     see_other(format!("{page}?{outcome}"))
 }
 
-/// The block's code of a **Hidden** **Solution**, which says no more than that it is not available.
-const UNAVAILABLE: &str = "solucion-no-disponible";
+/// The first step's code of a **Hidden** **Solution**, which says no more than that it is not
+/// available.
+pub const UNAVAILABLE: &str = "solucion-no-disponible";
+
+/// The first step's code of a **Repository** the **Member** must check again.
+pub const NO_USABLE_CHECK: &str = "repositorio-vencido";
 
 /// The code of the **Solution** numbered `number` already addressing the **Problem**.
 fn already_addresses(number: i64) -> String {
@@ -121,8 +130,10 @@ fn statement_cap_code(reached: CapReached) -> String {
 pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Response {
     let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
     match refusal {
-        SolutionRefusal::NoUsableCheck => to_the_block("repositorio-vencido"),
-        SolutionRefusal::AlreadyAddresses(number) => to_the_block(&already_addresses(*number)),
+        SolutionRefusal::NoUsableCheck => to_the_block(NO_USABLE_CHECK),
+        SolutionRefusal::AlreadyAddresses(solution) => {
+            to_the_block(&already_addresses(solution.number))
+        }
         SolutionRefusal::Hidden => to_the_block(UNAVAILABLE),
         SolutionRefusal::CapReached(reached) => to_the_block(&posting_cap_code(*reached)),
         SolutionRefusal::Text { repository, error } => {
@@ -130,7 +141,7 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
             see_other(format!("{form}&error={}", text_refusal_code(*error)))
         }
         // The second step is where an existing Solution may be said to address the Problem.
-        SolutionRefusal::AlreadyASolution(repository) => {
+        SolutionRefusal::AlreadyASolution { repository, .. } => {
             see_other(second_step_path(problem, repository))
         }
     }
@@ -169,10 +180,15 @@ pub fn blocked(number: i64, title: &str) -> Response {
     back_to_the_block(number, title, "bloqueado")
 }
 
-/// Back to the block, naming why the **Repository** may not be proposed, with the wait when the
-/// **Member** used up their checks or a cap on posting or on statements is reached.
+/// Back to the block, naming why the **Repository** may not be proposed.
 pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
-    let error = match refusal {
+    back_to_the_block(problem.number, &problem.title, &check_refusal_code(refusal))
+}
+
+/// The code of a refusal of the first step, with the wait when the **Member** used up their checks
+/// or a cap on posting or on statements is reached.
+pub fn check_refusal_code(refusal: CheckRefusal) -> String {
+    match refusal {
         CheckRefusal::Address(_) => "repositorio-otro-sitio".to_owned(),
         CheckRefusal::ChecksUsedUp(wait) => {
             format!("limite-comprobaciones&{}", wait_in_query(wait))
@@ -183,8 +199,7 @@ pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
         CheckRefusal::AlreadyAddresses(number) => already_addresses(number),
         CheckRefusal::StatementCapReached(reached) => statement_cap_code(reached),
         CheckRefusal::PostingCapReached(reached) => posting_cap_code(reached),
-    };
-    back_to_the_block(problem.number, &problem.title, &error)
+    }
 }
 
 /// To the page of the number the form named, which renders the `404` page: no **Problem**

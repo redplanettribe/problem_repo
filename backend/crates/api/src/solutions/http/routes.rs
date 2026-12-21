@@ -30,7 +30,7 @@ use super::responses::{
     SolutionSearchResultsResponse, SolutionSitemapEntryResponse, SolutionSitemapResponse,
     SolutionSummaryResponse,
 };
-use super::{edit_outcome, proposing_outcome, removal_outcome};
+use super::{edit_outcome, proposing_outcome, removal_outcome, standalone_routes};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -64,6 +64,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(sitemap))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
+        .merge(standalone_routes::routes())
 }
 
 /// The routes of the Solutions a **Member** posted, relative to where `app` nests them: beside
@@ -199,30 +200,34 @@ async fn answer(
             Ok(proposing_outcome::accept_privacy_notice_first())
         }
         Err(CheckRepositoryError::Blocked) => {
-            // Their id alone, as for posting and voting.
-            tracing::info!(
-                member_id = %member.id(),
-                "a Blocked Member's check of a Repository was refused"
-            );
+            log_blocked_check(member.id());
             blocked(state, number).await
         }
         Err(CheckRepositoryError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
         Err(CheckRepositoryError::Refused { problem, refusal }) => {
-            let member_id = member.id();
-            match refusal {
-                CheckRefusal::ChecksUsedUp(_) => {
-                    tracing::info!(%member_id, "a check of a Repository was refused by its cap");
-                }
-                CheckRefusal::PostingCapReached(reached) => log_posting_cap(member_id, reached),
-                CheckRefusal::StatementCapReached(reached) => {
-                    log_statement_cap(member_id, reached);
-                }
-                _ => {}
-            }
+            log_check_refusal(member.id(), refusal);
             Ok(proposing_outcome::refused(&problem, refusal))
         }
         Err(CheckRepositoryError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
         Err(CheckRepositoryError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Logs that a **Blocked** **Member's** check was refused: their id alone, as for posting and
+/// voting.
+pub(super) fn log_blocked_check(member_id: MemberId) {
+    tracing::info!(%member_id, "a Blocked Member's check of a Repository was refused");
+}
+
+/// Logs that a cap refused a check, if one did.
+pub(super) fn log_check_refusal(member_id: MemberId, refusal: CheckRefusal) {
+    match refusal {
+        CheckRefusal::ChecksUsedUp(_) => {
+            tracing::info!(%member_id, "a check of a Repository was refused by its cap");
+        }
+        CheckRefusal::PostingCapReached(reached) => log_posting_cap(member_id, reached),
+        CheckRefusal::StatementCapReached(reached) => log_statement_cap(member_id, reached),
+        _ => {}
     }
 }
 
@@ -307,19 +312,30 @@ async fn proposal(
     let problem = problems::by_number(&state.pool, number, None)
         .await?
         .ok_or(AppError::NoProblem)?;
+    let proposal = proposal_of(&state.pool, &member, &params.repository, Some(problem.id)).await?;
+    Ok(Json(proposal))
+}
+
+/// What the second step shows `member` of the **Repository** at `repository`, beside the
+/// **Problem** `problem_id` it is proposed for, if it is proposed for one.
+pub(super) async fn proposal_of(
+    pool: &PgPool,
+    member: &Member,
+    repository: &str,
+    problem_id: Option<Uuid>,
+) -> Result<ProposalResponse, sqlx::Error> {
     let usable_after = OffsetDateTime::now_utc() - CHECK_USABLE_FOR;
-    let check = match RepositoryAddress::new(&params.repository) {
+    let check = match RepositoryAddress::new(repository) {
         Ok(address) => {
-            infrastructure::latest_public_check(&state.pool, member.id(), &address, usable_after)
-                .await?
+            infrastructure::latest_public_check(pool, member.id(), &address, usable_after).await?
         }
         Err(_) => None,
     };
     let Some(check) = check else {
-        return Ok(Json(ProposalResponse::lapsed()));
+        return Ok(ProposalResponse::lapsed());
     };
-    let solution = infrastructure::proposed_solution(&state.pool, &check, problem.id).await?;
-    Ok(Json(ProposalResponse::new(check, solution)))
+    let solution = infrastructure::proposed_solution(pool, &check, problem_id).await?;
+    Ok(ProposalResponse::new(check, solution))
 }
 
 /// A logged-in Member posts a Solution for a Problem, the second step of proposing it: the
@@ -419,61 +435,72 @@ async fn post_solution(
         member: &member,
         consent_version: CONSENT_VERSION,
         id: Uuid::now_v7(),
-        number,
+        number: Some(number),
         repository: &form.repository,
         name: &form.name,
         description: &form.description,
         where_to_use: Some(&form.where_to_use),
     };
+    match posted_and_logged(&state, request).await {
+        Ok(SolutionPosted::Stored { problem, .. } | SolutionPosted::Repeat { problem, .. }) => {
+            Ok(proposing_outcome::posted(&problem))
+        }
+        Err(PostSolutionError::ConsentNotCurrent) => {
+            Ok(proposing_outcome::accept_privacy_notice_first())
+        }
+        Err(PostSolutionError::Blocked) => blocked(&state, number).await,
+        // The path always names one, so the first never comes.
+        Err(PostSolutionError::NoProblemChosen { .. } | PostSolutionError::NoProblem { .. }) => {
+            Ok(proposing_outcome::no_problem(number))
+        }
+        Err(PostSolutionError::Refused { problem, refusal }) => {
+            Ok(proposing_outcome::not_posted(&problem, &refusal))
+        }
+        Err(PostSolutionError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
+        Err(PostSolutionError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Posts what `request` holds and logs what became of it, where it helps, whichever way in it
+/// came by. No line holds the **Repository's** path, the name or the description.
+pub(super) async fn posted_and_logged(
+    state: &AppState,
+    request: PostSolutionRequest<'_>,
+) -> Result<SolutionPosted, PostSolutionError> {
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let checks = PgRepositoryCheckRepository::new(&state.pool);
     let solutions = PgSolutionRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     let operator = &state.email_sender;
+    let member_id = request.member.id();
     let posted =
         application::post_solution(&members, &checks, &solutions, operator, request, now).await;
-    answer_post(&state, number, &member, posted).await
-}
-
-/// Logs what became of the post, where it helps, and answers where the browser goes next. No
-/// line holds the **Repository's** path, the name or the description.
-async fn answer_post(
-    state: &AppState,
-    problem_number: i64,
-    member: &Member,
-    posted: Result<SolutionPosted, PostSolutionError>,
-) -> Result<Response, AppError> {
-    let member_id = member.id();
-    match posted {
+    match &posted {
         Ok(SolutionPosted::Stored {
             problem,
-            number,
+            solution,
             fills_site_cap,
         }) => {
-            tracing::info!(%member_id, number, problem_number, "a Member posted a Solution");
+            tracing::info!(
+                %member_id,
+                number = solution.number,
+                problem_number = problem.number,
+                "a Member posted a Solution"
+            );
             if let Some(cap) = fills_site_cap {
-                log_site_cap_filled(member_id, number, cap);
+                log_site_cap_filled(member_id, solution.number, *cap);
             }
-            Ok(proposing_outcome::posted(&problem))
-        }
-        Ok(SolutionPosted::Repeat { problem }) => Ok(proposing_outcome::posted(&problem)),
-        Err(PostSolutionError::ConsentNotCurrent) => {
-            Ok(proposing_outcome::accept_privacy_notice_first())
         }
         Err(PostSolutionError::Blocked) => {
             tracing::info!(%member_id, "a Blocked Member's Solution was refused");
-            blocked(state, problem_number).await
         }
-        Err(PostSolutionError::NoProblem) => Ok(proposing_outcome::no_problem(problem_number)),
-        Err(PostSolutionError::Refused { problem, refusal }) => {
-            if let SolutionRefusal::CapReached(reached) = refusal {
-                log_posting_cap(member_id, reached);
-            }
-            Ok(proposing_outcome::not_posted(&problem, &refusal))
-        }
-        Err(PostSolutionError::NoMember) => Ok(proposing_outcome::log_in_first(problem_number)),
-        Err(PostSolutionError::Repository(error)) => Err(error.into()),
+        Err(PostSolutionError::Refused {
+            refusal: SolutionRefusal::CapReached(reached),
+            ..
+        }) => log_posting_cap(member_id, *reached),
+        _ => {}
     }
+    posted
 }
 
 /// Logs that the **Solution** numbered `number` filled a cap of the whole site, as for a

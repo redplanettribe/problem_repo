@@ -73,6 +73,39 @@ pub async fn post_solution_as(
     press(on, &uri, body, Some(&member.cookie)).await
 }
 
+/// `member` gives a **Repository** on the page that starts from it, on no **Problem's** page, with
+/// `body` as the form writes it.
+pub async fn check_standalone_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    body: &str,
+) -> TestResponse {
+    press(on, "/api/v1/solutions/check", body, Some(&member.cookie)).await
+}
+
+/// `member` reads what the form that starts from `repository` shows, whatever the read answers.
+pub async fn standalone_proposal_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    repository: &str,
+) -> TestResponse {
+    let uri = format!(
+        "/api/v1/solutions/proposal?repository={}",
+        percent_encoded(repository)
+    );
+    read(on, &uri, Some(&member.cookie)).await
+}
+
+/// `member` posts the **Solution** in `body`, the form that starts from the **Repository** as the
+/// browser writes it, which names the **Problem** itself.
+pub async fn post_standalone_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    body: &str,
+) -> TestResponse {
+    press(on, "/api/v1/solutions", body, Some(&member.cookie)).await
+}
+
 /// `member` saves the edit form of the **Solution** numbered `number` with `body`, as the
 /// browser writes it.
 pub async fn edit_solution_as(

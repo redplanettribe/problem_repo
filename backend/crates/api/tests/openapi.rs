@@ -89,6 +89,9 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
             "/api/v1/solutions",
+            "/api/v1/solutions/check",
+            "/api/v1/solutions/posting",
+            "/api/v1/solutions/proposal",
             "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
@@ -337,6 +340,73 @@ fn posting_a_solution_takes_its_form_and_the_session_cookie_and_answers_with_a_r
     for status in ["303", "400", "403", "404"] {
         assert!(post["responses"][status].is_object(), "{status}");
     }
+}
+
+#[test]
+fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_redirect() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, form) in [
+        ("/api/v1/solutions/check", "RepositoryCheckForm"),
+        ("/api/v1/solutions", "StandaloneSolutionForm"),
+    ] {
+        let post = &document["paths"][path]["post"];
+
+        assert_eq!(
+            post["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+            format!("#/components/schemas/{form}")
+        );
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(post["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "400", "403"] {
+            assert!(post["responses"][status].is_object(), "{path}: {status}");
+        }
+    }
+    let fields = schemas["StandaloneSolutionForm"]["properties"]
+        .as_object()
+        .unwrap();
+    let mut fields: Vec<&str> = fields.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "description",
+            "name",
+            "problem",
+            "repository",
+            "where_to_use"
+        ]
+    );
+}
+
+#[test]
+fn the_reads_of_posting_a_solution_from_its_repository_need_a_member() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, schema) in [
+        ("/api/v1/solutions/proposal", "Proposal"),
+        ("/api/v1/solutions/posting", "SolutionPostingState"),
+    ] {
+        let read = &document["paths"][path]["get"];
+
+        assert_eq!(read["security"], json!([{ "sessionCookie": [] }]), "{path}");
+        assert!(read["responses"]["401"].is_object(), "{path}");
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+    }
+    let parameters = &document["paths"]["/api/v1/solutions/proposal"]["get"]["parameters"];
+    assert_eq!(parameters.as_array().unwrap().len(), 1);
+    assert_eq!(parameters[0]["name"], "repository");
+    assert_eq!(
+        schemas["SolutionPostingState"]["required"],
+        json!(["posting", "checksWait", "categories"])
+    );
+    assert_eq!(
+        schemas["SolutionPostingState"]["properties"]["posting"]["$ref"],
+        "#/components/schemas/PostingState"
+    );
 }
 
 #[test]

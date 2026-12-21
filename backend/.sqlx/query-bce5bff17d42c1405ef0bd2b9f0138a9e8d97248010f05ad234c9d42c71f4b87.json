@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT solutions.number, solutions.hidden_at IS NOT NULL AS \"hidden!\",\n               said_by AS \"said_by?\", said_at AS \"said_at?\"\n           FROM solutions\n           LEFT JOIN solution_addresses_problem\n               ON solution_id = solutions.id\n               AND problem_id = (SELECT id FROM problems WHERE problems.number = $3)\n           WHERE host = $1 AND host_repository_id = $2",
+  "query": "SELECT solutions.number, name, solutions.hidden_at IS NOT NULL AS \"hidden!\",\n               said_by AS \"said_by?\", said_at AS \"said_at?\"\n           FROM solutions\n           LEFT JOIN solution_addresses_problem\n               ON solution_id = solutions.id\n               AND problem_id = (SELECT id FROM problems WHERE problems.number = $3)\n           WHERE host = $1 AND host_repository_id = $2",
   "describe": {
     "columns": [
       {
@@ -16,12 +16,23 @@
       },
       {
         "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "hidden!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "said_by?",
         "type_info": "Uuid",
         "origin": {
@@ -32,7 +43,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "said_at?",
         "type_info": "Timestamptz",
         "origin": {
@@ -52,10 +63,11 @@
     },
     "nullable": [
       false,
+      false,
       null,
       true,
       true
     ]
   },
-  "hash": "18c4a48a1e259c72cfa2a8074f4aae3c95d49bcffa752c686951d51fe199f8af"
+  "hash": "bce5bff17d42c1405ef0bd2b9f0138a9e8d97248010f05ad234c9d42c71f4b87"
 }

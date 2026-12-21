@@ -61,6 +61,15 @@ pub struct ProposalProblem {
     pub title: String,
 }
 
+/// A **Solution** on the site, as far as its address there needs it (ADR 0018).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedSolution {
+    /// Its public number, its own and not a **Problem's**.
+    pub number: i64,
+    /// Its name as stored, which the slug of its address is derived from.
+    pub name: String,
+}
+
 /// A check of a **Repository** a **Member** asks for, before its host is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRepositoryCheck {
@@ -171,14 +180,14 @@ pub struct NewSolution {
 }
 
 /// The **Solution** a **Repository** already is, beside the **Problem** it is proposed for
-/// again.
+/// again, if it is proposed for one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExistingSolution {
-    /// Its public number (ADR 0018).
-    pub number: i64,
+    /// Its number and name.
+    pub solution: NamedSolution,
     /// Whether a maintainer hid it.
     pub hidden: bool,
-    /// The statement that it addresses the **Problem**, if somebody made it.
+    /// The statement that it addresses the **Problem**, if there is one and somebody made it.
     pub statement: Option<AddressStatement>,
 }
 
@@ -308,11 +317,12 @@ pub enum SolutionRemoving {
 )]
 pub trait SolutionRepository {
     /// The **Solution** whose **Repository** is `repository`, by its host and the host's numeric
-    /// id alone, a **Hidden** one included, beside the **Problem** numbered `problem`.
+    /// id alone, a **Hidden** one included, beside the **Problem** numbered `problem`, or beside
+    /// none.
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError>;
 
     /// Stores `solution` and the statement that it addresses the **Problem** numbered `problem`,

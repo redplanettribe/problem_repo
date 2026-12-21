@@ -1,14 +1,14 @@
-//! Whether one more **Solution**, or one more statement that one addresses a **Problem**, fits a
-//! **Member's** caps, as the first step of proposing and the block before it ask, outside the
-//! write that asks again.
+//! Whether one more **Solution**, one more statement that one addresses a **Problem**, or one more
+//! check of a **Repository** fits a **Member's** caps, as the first step of proposing and what the
+//! site says before it ask, outside the write that asks again.
 
 use time::OffsetDateTime;
 
-use super::ports::SolutionRepository;
+use super::ports::{RepositoryCheckRepository, SolutionRepository};
 use crate::members::Member;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, PostingCaps, StoredPosts};
-use crate::solutions::ADDRESS_STATEMENT_CAPS;
+use crate::problems::{CapReached, PostingCaps, StoredPosts, Wait};
+use crate::solutions::{ADDRESS_STATEMENT_CAPS, REPOSITORY_CHECK_CAPS};
 
 /// Whether the caps on posting a **Solution** let `member` post one more at `now`.
 pub(super) async fn one_more_post_fits<S: SolutionRepository>(
@@ -40,4 +40,23 @@ pub(super) async fn one_more_statement_fits<S: SolutionRepository>(
         by_the_member: &by_the_member,
     });
     Ok(judged.map(|_| ()))
+}
+
+/// Whether the cap on checks lets `member` ask for one more at `now`, and if not the wait until it
+/// does.
+pub(super) async fn one_more_check_fits<C: RepositoryCheckRepository>(
+    checks: &C,
+    member: &Member,
+    now: OffsetDateTime,
+) -> Result<Result<(), Wait>, RepositoryError> {
+    let caps = REPOSITORY_CHECK_CAPS.in_force(member.consented_at(), now);
+    let by_the_member = checks
+        .counted_checks(member.id(), caps.counted_after())
+        .await?;
+    // No cap on checks reads what the whole site asked for.
+    let judged = caps.judge(StoredPosts {
+        across_the_site: &[],
+        by_the_member: &by_the_member,
+    });
+    Ok(judged.map(|_| ()).map_err(|reached| reached.wait()))
 }

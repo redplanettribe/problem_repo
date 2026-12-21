@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
-use domain::solutions::application::{ProposingCap, ProposingState};
+use domain::solutions::application::{ProposingCap, ProposingState, SolutionPostingState};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -13,7 +13,10 @@ use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
-use crate::problems::{AddressedOnCardReadModel, AddressedProblemReadModel, CategoryResponse};
+use crate::problems::{
+    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, CategoryResponse,
+    PostingStateResponse,
+};
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
     SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
@@ -35,7 +38,7 @@ pub struct ProposalResponse {
     #[schema(required = true)]
     pub repository: Option<RepositoryResponse>,
     /// The Solution the Repository already is, which the step offers to say addresses this
-    /// Problem, in place of the form; null for a Repository that is none yet. On the refusal
+    /// Problem, in place of the form, or, with no Problem, whose page is where to go on; null for a Repository that is none yet. On the refusal
     /// `ya-atiende` it is the one that does already.
     #[schema(required = true)]
     pub solution: Option<ProposedSolutionResponse>,
@@ -69,6 +72,36 @@ impl ProposalResponse {
             solution: solution
                 .filter(|solution| !solution.hidden)
                 .map(ProposedSolutionResponse::from),
+        }
+    }
+}
+
+/// Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and
+/// what its form needs before it has a **Problem**.
+// Named `SolutionPostingState` in the API contract, as the use case's answer is named in the
+// domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionPostingState)]
+pub struct SolutionPostingStateResponse {
+    /// Whether one more Solution fits, which closes both steps when it does not.
+    pub posting: PostingStateResponse,
+    /// How long until one more check of a Repository fits, once the Member made 20 in the last
+    /// day; null otherwise, and to a Blocked Member. It closes the first step alone: a check
+    /// already made still serves the second.
+    #[schema(required = true)]
+    pub checks_wait: Option<WaitResponse>,
+    /// Every Category, in the list's order.
+    pub categories: Vec<CategoryResponse>,
+}
+
+impl SolutionPostingStateResponse {
+    /// The state `state`, beside the list of `categories`.
+    pub fn new(state: SolutionPostingState, categories: Vec<CategoryReadModel>) -> Self {
+        Self {
+            posting: PostingStateResponse::from(state.posting),
+            checks_wait: state.checks_used_up.map(WaitResponse::from),
+            categories: categories.into_iter().map(CategoryResponse::from).collect(),
         }
     }
 }

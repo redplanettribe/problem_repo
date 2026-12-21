@@ -1167,6 +1167,124 @@ export interface paths {
          */
         get: operations["listSolutions"];
         put?: never;
+        /**
+         * A logged-in Member posts a Solution for the Problem they chose, the second step of posting one
+         *     that starts from its Repository: the Solution and the statement that it addresses the Problem
+         *     are stored together.
+         * @description The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
+         *     answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
+         *     page: the same rules, caps and codes, checked in the same order, and nothing is stored on a
+         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
+         *     first step, `/publicar/solucion?error=bloqueado`.
+         *
+         *     `problem` names exactly one Problem. With none, `Location` is the form,
+         *     `/publicar/solucion/formulario?repositorio=<address>&error=problema`; with one that nobody can
+         *     see, as when it is Hidden or Removed, the form with `problema-no-disponible`. The Member has no
+         *     check of the Repository from the last hour that found it public, whatever `problem` is: the
+         *     first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
+         *     the block where a Member says that it addresses another Problem,
+         *     `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
+         *     `solucion-no-disponible`. What was typed breaks a rule: the form with its code. A posting cap is
+         *     reached: the first step with its code and wait.
+         *
+         *     A Solution posted is answered with its own page,
+         *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
+         *     Repository for the same Problem again within 10 minutes, which stores nothing more.
+         */
+        post: operations["postStandaloneSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member gives the address of a Repository without starting from a Problem, the first
+         *     step of posting a Solution, and the API asks the Repository's host whether it is public.
+         * @description The form at `/publicar/solucion` is a plain HTML form that posts here, so every answer but a
+         *     malformed or cross-site request is a `303`. It is the check made on a Problem's page, without
+         *     the Problem: the same checks in the same order, with the same codes, and both count toward the
+         *     same 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The
+         *     Member's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from
+         *     here on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,
+         *     `limite-comprobaciones` with its wait, `repositorio-no-encontrado` or
+         *     `repositorio-sin-respuesta`.
+         *
+         *     Then what the Repository is on the site, by its host and the host's numeric id. It is a Hidden
+         *     Solution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:
+         *     `Location` is its page at the block where a Member says that it addresses another Problem,
+         *     `/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps
+         *     on posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each
+         *     with its wait.
+         *
+         *     A public Repository is kept for the Member for an hour, and `Location` is the form,
+         *     `/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the
+         *     Repository, percent-encoded. A check made here serves on a Problem's page too, and the other
+         *     way round.
+         */
+        post: operations["checkStandaloneRepository"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/posting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the logged-in Member may post a Solution now, and the Categories, which the pages that
+         *     start from its Repository ask before the Member gives an address or writes.
+         * @description `posting` answers what posting would, from the same checks in the same order, as the read about
+         *     Problems does, counted from the Solutions: a Blocked Member is `blocked`; then the whole site's
+         *     caps, `siteWide`, then the Member's, the longest wait first, `perMinute`, `firstDay` or
+         *     `perDay`, each with the wait until one more fits. It closes both steps. `checksWait` is the wait
+         *     of a Member who checked 20 Repositories in the last 24 hours, on any page, and closes the first
+         *     step alone. Another Member's post may still close posting before this Member sends theirs;
+         *     posting checks again.
+         */
+        get: operations["readSolutionPostingState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the form of a Solution that starts from its Repository shows: the Repository, as its host
+         *     described it to this Member in the first step.
+         * @description It is the read of the second step on a Problem's page, without the Problem. It never asks a
+         *     host. The check must be this Member's own, less than an hour old, and have found the Repository
+         *     public; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the
+         *     Member back to the first step. When the Repository became a Solution since, `solution` is that
+         *     one, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,
+         *     with no `solution`. `ya-atiende` is never answered here.
+         */
+        get: operations["readStandaloneProposal"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1791,8 +1909,8 @@ export interface components {
          */
         PostingRefusal: "blocked" | "siteWide" | "perMinute" | "firstDay" | "perDay";
         /**
-         * @description Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
-         *     them before they write. Both fields are null when they may.
+         * @description Whether the **Member** asking may post a **Problem** now, or a **Solution** on the read about
+         *     those, so the form tells them before they write. Both fields are null when they may.
          */
         PostingState: {
             refusal: components["schemas"]["PostingRefusal"] | null;
@@ -2236,7 +2354,10 @@ export interface components {
             /** @description The path the host gives it, whatever path it was asked for by. */
             path: string;
         };
-        /** @description What the block "Proponer una Solución" on a Problem's page posts. */
+        /**
+         * @description What the first step posts: the block "Proponer una Solución" on a Problem's page, and the page
+         *     that starts from the Repository.
+         */
         RepositoryCheckForm: {
             /**
              * @description The address of the Repository as the Member pasted it, with or without its scheme. A
@@ -2308,6 +2429,17 @@ export interface components {
         /** @description One page of the list of every **Solution**, and what narrowed it. */
         SolutionList: components["schemas"]["Page_SolutionSummary"] & {
             category: components["schemas"]["Category"] | null;
+        };
+        /**
+         * @description Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and
+         *     what its form needs before it has a **Problem**.
+         */
+        SolutionPostingState: {
+            /** @description Every Category, in the list's order. */
+            categories: components["schemas"]["Category"][];
+            checksWait: components["schemas"]["Wait"] | null;
+            /** @description Whether one more Solution fits, which closes both steps when it does not. */
+            posting: components["schemas"]["PostingState"];
         };
         /**
          * @description What a search found: one page of **Solutions** as a **Public page** shows them, best match
@@ -2408,6 +2540,25 @@ export interface components {
              *     nowhere.
              */
             whereToUse: string | null;
+        };
+        /**
+         * @description What the second step of posting a Solution that starts from its Repository posts: the form of
+         *     the second step on a Problem's page, and the Problem.
+         */
+        StandaloneSolutionForm: {
+            /** @description The description: at most 5,000 characters, once cleaned. */
+            description?: string;
+            /** @description The name: at most 120 characters, once cleaned. */
+            name?: string;
+            /**
+             * @description The public number of the one Problem it addresses, from 1. Blank, missing, or no number the
+             *     site gives, it is no Problem chosen.
+             */
+            problem?: string;
+            /** @description The address of the Repository, as in `SolutionForm`. */
+            repository?: string;
+            /** @description Where to use it, as in `SolutionForm`. */
+            where_to_use?: string;
         };
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
@@ -4457,6 +4608,200 @@ export interface operations {
             };
             /** @description No Category has the slug asked for */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    postStandaloneSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["StandaloneSolutionForm"];
+            };
+        };
+        responses: {
+            /** @description The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    checkStandaloneRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["RepositoryCheckForm"];
+            };
+        };
+        responses: {
+            /** @description The Repository is public and `Location` is the form, or the page of the Solution it already is; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the first step with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readSolutionPostingState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the Member may post now, and the Categories */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionPostingState"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readStandaloneProposal: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The address of the Repository, as the first step's `Location` carries it in
+                 *     `repositorio`, or in any form the first step accepts. Missing, or no address on an
+                 *     accepted host, it is one with no usable check.
+                 */
+                repository?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the form shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

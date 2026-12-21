@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
     SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
@@ -491,7 +491,11 @@ impl InMemorySolutions {
         number
     }
 
-    fn existing(&self, repository: &PublicRepository, problem: i64) -> Option<ExistingSolution> {
+    fn existing(
+        &self,
+        repository: &PublicRepository,
+        problem: Option<i64>,
+    ) -> Option<ExistingSolution> {
         self.solutions
             .borrow()
             .iter()
@@ -501,9 +505,12 @@ impl InMemorySolutions {
                     == (repository.host, repository.host_repository_id)
             })
             .map(|kept| ExistingSolution {
-                number: kept.number,
+                solution: NamedSolution {
+                    number: kept.number,
+                    name: kept.solution.text.name().to_owned(),
+                },
                 hidden: kept.hiding.is_some(),
-                statement: statement_of(&kept.statements, problem),
+                statement: problem.and_then(|problem| statement_of(&kept.statements, problem)),
             })
     }
 
@@ -579,7 +586,7 @@ impl SolutionRepository for InMemorySolutions {
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError> {
         self.check()?;
         Ok(self.existing(repository, problem))
@@ -595,7 +602,7 @@ impl SolutionRepository for InMemorySolutions {
         if let Some(outcome) = self.meanwhile.borrow_mut().take() {
             return Ok(outcome);
         }
-        if let Some(existing) = self.existing(&solution.repository, problem) {
+        if let Some(existing) = self.existing(&solution.repository, Some(problem)) {
             return Ok(SolutionPosting::AlreadyASolution(existing));
         }
         let counted = self

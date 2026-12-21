@@ -1,11 +1,10 @@
 use time::OffsetDateTime;
 
-use super::caps::{one_more_post_fits, one_more_statement_fits};
+use super::caps::{one_more_check_fits, one_more_post_fits, one_more_statement_fits};
 use super::ports::{RepositoryCheckRepository, SolutionRepository};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{CapReached, StoredPosts, Wait};
-use crate::solutions::REPOSITORY_CHECK_CAPS;
+use crate::problems::{CapReached, Wait};
 
 /// Whether a **Member** may propose a **Solution** now, as the block on a **Problem's** page
 /// asks before they give the address of its **Repository**.
@@ -36,8 +35,8 @@ pub enum ProposingCap {
 ///
 /// It answers what [`check_repository`](super::check_repository) would, from the same checks in
 /// the same order, leaving out those that need the address: a Member who may not write, as
-/// [`may_write`] answers, is [`ProposingState::Blocked`]; then [`REPOSITORY_CHECK_CAPS`] judge
-/// one more check; then the caps on posting a **Solution** and on saying that one addresses a
+/// [`may_write`] answers, is [`ProposingState::Blocked`]; then [`REPOSITORY_CHECK_CAPS`](crate::solutions::REPOSITORY_CHECK_CAPS)
+/// judge one more check; then the caps on posting a **Solution** and on saying that one addresses a
 /// **Problem**. Only both reached close the block, until the first of them opens: which of the
 /// two the **Repository** needs, the site cannot know before it has the address. The consent
 /// check is left to the page, as for the form that posts a **Problem**.
@@ -60,17 +59,8 @@ where
     if !may_write(members, member.id(), now).await? {
         return Ok(ProposingState::Blocked);
     }
-    let caps = REPOSITORY_CHECK_CAPS.in_force(member.consented_at(), now);
-    let by_the_member = checks
-        .counted_checks(member.id(), caps.counted_after())
-        .await?;
-    // No cap on checks reads what the whole site asked for.
-    let judged = caps.judge(StoredPosts {
-        across_the_site: &[],
-        by_the_member: &by_the_member,
-    });
-    if let Err(reached) = judged {
-        return Ok(ProposingState::ChecksUsedUp(reached.wait()));
+    if let Err(wait) = one_more_check_fits(checks, member, now).await? {
+        return Ok(ProposingState::ChecksUsedUp(wait));
     }
     let Err(on_posts) = one_more_post_fits(solutions, member, now).await? else {
         return Ok(ProposingState::Open);
