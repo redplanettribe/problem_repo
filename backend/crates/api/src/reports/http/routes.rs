@@ -9,9 +9,11 @@ use domain::problems::{PostId, PostKind};
 use domain::reports::TypedReport;
 use domain::reports::application::{self, ReportReceived, ReportedPost, SendReportError};
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use super::outcome_codes::ReportPageError;
 use super::report_outcome;
 use super::requests::ReportForm;
 use crate::app::AppState;
@@ -21,10 +23,16 @@ use crate::problems::{self, post_number, problem_path};
 use crate::reports::infrastructure::PgReportRepository;
 use crate::solutions::{self, solution_path};
 
+/// The outcome codes the feature's pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(ReportPageError)))]
+struct OutcomeCodes;
+
 /// The route of a **Report** about a **Problem**, relative to where `app` nests the Problems'
 /// routes, with its OpenAPI path: a **Report** hangs from the post it is about.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(send_report))
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi()).routes(routes!(send_report))
 }
 
 /// The route of a **Report** about a **Solution**, relative to where `app` nests the Solutions'
@@ -45,12 +53,13 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
 /// the cap warned the Operator. A Report the site received is answered `303` to the Problem's page
 /// with `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second
 /// one of the same Problem from the same client within 24 hours, which is not stored twice.
-/// Reports about Solutions count toward the same caps. A refusal is answered `303` to the form,
-/// `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo` (no reason
-/// picked), `error=largo` (the text is over 1,000 characters), `error=correo` (the reply address
-/// is not an email address), or `error=limite` (the client already sent 3 Reports in the last hour
-/// or 10 in the last day, and nothing was stored). A number no visible Problem has is answered
-/// `303` to `/problemas/<number>`, which renders the `404` page.
+/// Reports about Solutions count toward the same caps.
+///
+/// The checks run in this order, and the first that fails answers; nothing is stored on any
+/// refusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the
+/// `404` page. The honeypot. Then the reason, the text, the reply address and the client's cap,
+/// each answered `303` to the form, `/problemas/<number>-<slug>/reportar`, with an `error` of
+/// `ReportPageError`. Last, the second Report of the same Problem.
 #[utoipa::path(
     post,
     path = "/{number}/reports",
@@ -128,10 +137,10 @@ async fn send_report(
 /// `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
 /// is answered to the Solution's page with `aviso=reporte`, and so is one that fills the
 /// honeypot, which is discarded, and a second one of the same Solution from the same client
-/// within 24 hours, which is not stored twice. A refusal is answered to the form,
-/// `/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,
-/// `error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered
-/// to `/soluciones/<number>`, which renders the `404` page.
+/// within 24 hours, which is not stored twice. The checks run in the order of a Report about a
+/// Problem: a number no visible Solution has is answered to `/soluciones/<number>`, which renders
+/// the `404` page, and a refusal to the form, `/soluciones/<number>-<slug>/reportar`, with an
+/// `error` of `ReportPageError`.
 #[utoipa::path(
     post,
     path = "/{number}/reports",

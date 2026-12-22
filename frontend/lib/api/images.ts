@@ -5,6 +5,9 @@ import { solutionPath } from "./solutions";
 /** An Image of a Problem or a Solution as its post's read carries it. */
 export type PostImage = components["schemas"]["Image"];
 
+/** Why the API refused an Image, as either form that adds one receives it. */
+export type ImagePageError = components["schemas"]["ImagePageError"];
+
 // An Image's 1600 px file. The browser itself fetches it, at a path of the site which Next
 // forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem or
 // Solution sees its Images; typing it as a path of the contract makes a renamed route a type

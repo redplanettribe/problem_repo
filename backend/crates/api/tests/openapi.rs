@@ -1770,3 +1770,29 @@ fn the_home_page_and_the_lists_are_told_of_a_refused_vote_and_the_home_page_of_w
         ]
     );
 }
+
+#[test]
+fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("ImagePageError"),
+        [
+            "descripcion-larga",
+            "pesada",
+            "ilegible",
+            "ocupado",
+            "limite-sitio",
+            "limite-primer-dia",
+            "limite-diario"
+        ]
+    );
+    assert_eq!(
+        set("ReportPageError"),
+        ["motivo", "largo", "correo", "limite"]
+    );
+}

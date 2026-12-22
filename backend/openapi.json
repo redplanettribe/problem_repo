@@ -1819,7 +1819,7 @@
           "images"
         ],
         "summary": "The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to\nits page.",
-        "description": "The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so\nevery answer but a malformed or cross-site request is a `303`. The whole body is read before\nanything is judged. The file is told from its bytes, never from its name or declared type: a\nJPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a\nJPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks\nrun in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the\nnumber: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.\nIt already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.\nThe description is over 200 characters: the form with `error=descripcion-larga`. The file\nweighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):\n`error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being\ncleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added\nto Problems and to Solutions together: the form with `error=limite-sitio`, or\n`error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the\nProblem edited and is answered with its page,\n`/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its\noutcome, the sizes in and out and the time the decode took, never the file's name nor the\ndescription.",
+        "description": "The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so\nevery answer but a malformed or cross-site request is a `303`. The whole body is read before\nanything is judged. The file is told from its bytes, never from its name or declared type: a\nJPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a\nJPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks\nrun in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the\nnumber: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.\nIt already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.\nThen the form with an `error` of `ImagePageError`: for the description; for the file, which is\ntoo heavy or cut short, is no picture the site reads, or finds too many being cleaned at once;\nand for a cap on uploads, which counts the Images added to Problems and to Solutions together\nand, when it is the Member's, is followed by the wait. An Image added marks the Problem edited\nand is answered with its page,\n`/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its\noutcome, the sizes in and out and the time the decode took, never the file's name nor the\ndescription.",
         "operationId": "addImage",
         "parameters": [
           {
@@ -2061,7 +2061,7 @@
           "reports"
         ],
         "summary": "Tells the Operator that a Problem should not be on the site, by storing a Report and\nemailing it to them, then sends the browser back to the Problem's page.",
-        "description": "A plain HTML form posts here, logged in or not, so every answer but a malformed or cross-site\nrequest, or a number that is not one, is a `303`. Nothing stored identifies who sent it: only\nwhat was typed, the client it came from and when it arrived. A stored Report is emailed to the\nOperator, answered at the reply address when one was given; an email that fails is logged and\nchanges nothing in the answer. Once the whole site has stored 30 Reports in an hour or 100 in a\nday, the next ones are stored and not emailed until the window rolls over; the one that filled\nthe cap warned the Operator. A Report the site received is answered `303` to the Problem's page\nwith `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second\none of the same Problem from the same client within 24 hours, which is not stored twice.\nReports about Solutions count toward the same caps. A refusal is answered `303` to the form,\n`/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo` (no reason\npicked), `error=largo` (the text is over 1,000 characters), `error=correo` (the reply address\nis not an email address), or `error=limite` (the client already sent 3 Reports in the last hour\nor 10 in the last day, and nothing was stored). A number no visible Problem has is answered\n`303` to `/problemas/<number>`, which renders the `404` page.",
+        "description": "A plain HTML form posts here, logged in or not, so every answer but a malformed or cross-site\nrequest, or a number that is not one, is a `303`. Nothing stored identifies who sent it: only\nwhat was typed, the client it came from and when it arrived. A stored Report is emailed to the\nOperator, answered at the reply address when one was given; an email that fails is logged and\nchanges nothing in the answer. Once the whole site has stored 30 Reports in an hour or 100 in a\nday, the next ones are stored and not emailed until the window rolls over; the one that filled\nthe cap warned the Operator. A Report the site received is answered `303` to the Problem's page\nwith `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second\none of the same Problem from the same client within 24 hours, which is not stored twice.\nReports about Solutions count toward the same caps.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on any\nrefusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the\n`404` page. The honeypot. Then the reason, the text, the reply address and the client's cap,\neach answered `303` to the form, `/problemas/<number>-<slug>/reportar`, with an `error` of\n`ReportPageError`. Last, the second Report of the same Problem.",
         "operationId": "sendReport",
         "parameters": [
           {
@@ -3626,7 +3626,7 @@
           "images"
         ],
         "summary": "The logged-in Member who posted a Solution adds an Image to it, then the browser is sent to\nits page.",
-        "description": "The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,\nand it is read, judged and kept exactly as an Image added to a Problem is: the same file\nrules, the same checks in the same order, at most three Images, and the same caps, which\ncount the Images a Member adds to Problems and to Solutions together. Only the pages differ.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the\nnumber: `/soluciones/<number>`. The Solution is Hidden: its page with\n`error=edicion-oculto`. It already holds three Images: the form,\n`/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the\n`error` an Image added to a Problem is refused with. An Image added marks the Solution\nedited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.",
+        "description": "The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,\nand it is read, judged and kept exactly as an Image added to a Problem is: the same file\nrules, the same checks in the same order, at most three Images, and the same caps, which\ncount the Images a Member adds to Problems and to Solutions together. Only the pages differ.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the\nnumber: `/soluciones/<number>`. The Solution is Hidden: its page with\n`error=edicion-oculto`. It already holds three Images: the form,\n`/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an\n`error` of `ImagePageError`, as for a Problem. An Image added marks the Solution\nedited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.",
         "operationId": "addSolutionImage",
         "parameters": [
           {
@@ -3868,7 +3868,7 @@
           "reports"
         ],
         "summary": "Tells the Operator that a Solution should not be on the site, by storing a Report and\nemailing it to them, then sends the browser back to the Solution's page.",
-        "description": "The form, its rules, its caps and its answers are those of a Report about a Problem, and the\nReports about both kinds are counted together: 3 in an hour and 10 in a day from one client,\nand the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not\nemailed. Every answer but a malformed or cross-site request, or a number that is not one, is a\n`303`, logged in or not, and nothing stored identifies who sent it. A Report the site received\nis answered to the Solution's page with `aviso=reporte`, and so is one that fills the\nhoneypot, which is discarded, and a second one of the same Solution from the same client\nwithin 24 hours, which is not stored twice. A refusal is answered to the form,\n`/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,\n`error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered\nto `/soluciones/<number>`, which renders the `404` page.",
+        "description": "The form, its rules, its caps and its answers are those of a Report about a Problem, and the\nReports about both kinds are counted together: 3 in an hour and 10 in a day from one client,\nand the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not\nemailed. Every answer but a malformed or cross-site request, or a number that is not one, is a\n`303`, logged in or not, and nothing stored identifies who sent it. A Report the site received\nis answered to the Solution's page with `aviso=reporte`, and so is one that fills the\nhoneypot, which is discarded, and a second one of the same Solution from the same client\nwithin 24 hours, which is not stored twice. The checks run in the order of a Report about a\nProblem: a number no visible Solution has is answered to `/soluciones/<number>`, which renders\nthe `404` page, and a refusal to the form, `/soluciones/<number>-<slug>/reportar`, with an\n`error` of `ReportPageError`.",
         "operationId": "sendSolutionReport",
         "parameters": [
           {
@@ -4453,6 +4453,22 @@
           "perDay"
         ]
       },
+      "ImageCapCode": {
+        "type": "string",
+        "description": "The cap on uploads that refused an **Image**, counted from every upload in a rolling window, one\nsince deleted included (ADR 0019).",
+        "enum": [
+          "limite-sitio",
+          "limite-primer-dia",
+          "limite-diario"
+        ]
+      },
+      "ImageDescriptionCode": {
+        "type": "string",
+        "description": "The rule the description of an **Image** breaks, read as one line.",
+        "enum": [
+          "descripcion-larga"
+        ]
+      },
       "ImageForm": {
         "type": "object",
         "description": "The form that adds an **Image** to a post, of either kind: a multipart body whose parts come\nin this order, so that a body Next.js cut short loses nothing but the end of the file.",
@@ -4471,6 +4487,23 @@
             "contentMediaType": "application/octet-stream"
           }
         }
+      },
+      "ImagePageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ImageDescriptionCode",
+            "description": "The description breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/PictureCode",
+            "description": "The file was not kept."
+          },
+          {
+            "$ref": "#/components/schemas/ImageCapCode",
+            "description": "A cap on uploads is reached."
+          }
+        ],
+        "description": "Why an **Image** sent from the form that adds one was refused. A **Problem's** form and a\n**Solution's** are one page over two kinds of post, so they have one set."
       },
       "Live": {
         "type": "object",
@@ -5771,6 +5804,16 @@
             "description": "A honeypot, a field a person never sees or reaches. A form that fills it is answered as\na Report the site received, and is discarded. Named for what a script fills in by\nreflex; the site's own \"¿Dónde se usa?\" field is unrelated."
           }
         }
+      },
+      "ReportPageError": {
+        "type": "string",
+        "description": "Why a **Report** sent from its form was refused. The form about a **Problem** and the one about\na **Solution** are one page over two kinds of post, so they have one set.",
+        "enum": [
+          "motivo",
+          "largo",
+          "correo",
+          "limite"
+        ]
       },
       "Repository": {
         "type": "object",

@@ -40,23 +40,17 @@ export default async function SolutionReportPage({
   searchParams,
 }: PageProps<"/soluciones/[address]/reportar">) {
   const { address } = await params;
-  const [solution, query, t] = await Promise.all([
+  const [solution, { error }] = await Promise.all([
     reportableAt(address),
     searchParams,
-    getTranslations("ReportPage"),
   ]);
-
   return (
-    <main className="page">
-      <header className="page-header">
-        <h1>{t("title", { title: solution.name })}</h1>
-      </header>
-      <ReportForm
-        post="Solution"
-        action={sendSolutionReportPath(solution.number)}
-        cancelHref={solutionPath(solution)}
-        error={query.error}
-      />
-    </main>
+    <ReportForm
+      post="Solution"
+      title={solution.name}
+      action={sendSolutionReportPath(solution.number)}
+      cancelHref={solutionPath(solution)}
+      error={error}
+    />
   );
 }

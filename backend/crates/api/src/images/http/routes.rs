@@ -10,10 +10,12 @@ use domain::images::{IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey};
 use domain::members::MemberId;
 use domain::problems::{CapReached, PostKind, PostNumber};
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::image_outcome::{self, PostPage};
+use super::outcome_codes::ImagePageError;
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
@@ -24,11 +26,17 @@ use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::post_number;
 use crate::{problems, solutions};
 
+/// The outcome codes the feature's pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(ImagePageError)))]
+struct OutcomeCodes;
+
 /// The routes that add an **Image** to a **Problem** and delete one, relative to where `app`
 /// nests them, with their OpenAPI paths. The upload's own body limit sits above the 10 MiB
 /// Next.js forwards, so that Rust decides what is too heavy, not axum's 2 MB default.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(add_image))
         .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
         .routes(routes!(delete_image))
@@ -57,13 +65,11 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
 /// `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
 /// number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
 /// It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
-/// The description is over 200 characters: the form with `error=descripcion-larga`. The file
-/// weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
-/// `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
-/// cleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added
-/// to Problems and to Solutions together: the form with `error=limite-sitio`, or
-/// `error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the
-/// Problem edited and is answered with its page,
+/// Then the form with an `error` of `ImagePageError`: for the description; for the file, which is
+/// too heavy or cut short, is no picture the site reads, or finds too many being cleaned at once;
+/// and for a cap on uploads, which counts the Images added to Problems and to Solutions together
+/// and, when it is the Member's, is followed by the wait. An Image added marks the Problem edited
+/// and is answered with its page,
 /// `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
 /// outcome, the sizes in and out and the time the decode took, never the file's name nor the
 /// description.
@@ -133,8 +139,8 @@ async fn add_image(
 /// `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
 /// number: `/soluciones/<number>`. The Solution is Hidden: its page with
 /// `error=edicion-oculto`. It already holds three Images: the form,
-/// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the
-/// `error` an Image added to a Problem is refused with. An Image added marks the Solution
+/// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an
+/// `error` of `ImagePageError`, as for a Problem. An Image added marks the Solution
 /// edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
 #[utoipa::path(
     post,

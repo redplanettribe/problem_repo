@@ -709,13 +709,11 @@ export interface paths {
          *     `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
          *     number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
          *     It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
-         *     The description is over 200 characters: the form with `error=descripcion-larga`. The file
-         *     weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
-         *     `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
-         *     cleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added
-         *     to Problems and to Solutions together: the form with `error=limite-sitio`, or
-         *     `error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the
-         *     Problem edited and is answered with its page,
+         *     Then the form with an `error` of `ImagePageError`: for the description; for the file, which is
+         *     too heavy or cut short, is no picture the site reads, or finds too many being cleaned at once;
+         *     and for a cap on uploads, which counts the Images added to Problems and to Solutions together
+         *     and, when it is the Member's, is followed by the wait. An Image added marks the Problem edited
+         *     and is answered with its page,
          *     `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
          *     outcome, the sizes in and out and the time the decode took, never the file's name nor the
          *     description.
@@ -812,12 +810,13 @@ export interface paths {
          *     the cap warned the Operator. A Report the site received is answered `303` to the Problem's page
          *     with `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second
          *     one of the same Problem from the same client within 24 hours, which is not stored twice.
-         *     Reports about Solutions count toward the same caps. A refusal is answered `303` to the form,
-         *     `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo` (no reason
-         *     picked), `error=largo` (the text is over 1,000 characters), `error=correo` (the reply address
-         *     is not an email address), or `error=limite` (the client already sent 3 Reports in the last hour
-         *     or 10 in the last day, and nothing was stored). A number no visible Problem has is answered
-         *     `303` to `/problemas/<number>`, which renders the `404` page.
+         *     Reports about Solutions count toward the same caps.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on any
+         *     refusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the
+         *     `404` page. The honeypot. Then the reason, the text, the reply address and the client's cap,
+         *     each answered `303` to the form, `/problemas/<number>-<slug>/reportar`, with an `error` of
+         *     `ReportPageError`. Last, the second Report of the same Problem.
          */
         post: operations["sendReport"];
         delete?: never;
@@ -1530,8 +1529,8 @@ export interface paths {
          *     `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
          *     number: `/soluciones/<number>`. The Solution is Hidden: its page with
          *     `error=edicion-oculto`. It already holds three Images: the form,
-         *     `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the
-         *     `error` an Image added to a Problem is refused with. An Image added marks the Solution
+         *     `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an
+         *     `error` of `ImagePageError`, as for a Problem. An Image added marks the Solution
          *     edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
          */
         post: operations["addSolutionImage"];
@@ -1625,10 +1624,10 @@ export interface paths {
          *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
          *     is answered to the Solution's page with `aviso=reporte`, and so is one that fills the
          *     honeypot, which is discarded, and a second one of the same Solution from the same client
-         *     within 24 hours, which is not stored twice. A refusal is answered to the form,
-         *     `/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,
-         *     `error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered
-         *     to `/soluciones/<number>`, which renders the `404` page.
+         *     within 24 hours, which is not stored twice. The checks run in the order of a Report about a
+         *     Problem: a number no visible Solution has is answered to `/soluciones/<number>`, which renders
+         *     the `404` page, and a refusal to the form, `/soluciones/<number>-<slug>/reportar`, with an
+         *     `error` of `ReportPageError`.
          */
         post: operations["sendSolutionReport"];
         delete?: never;
@@ -1869,6 +1868,17 @@ export interface components {
          */
         ImageAddingRefusal: "hidden" | "three" | "siteWide" | "firstDay" | "perDay";
         /**
+         * @description The cap on uploads that refused an **Image**, counted from every upload in a rolling window, one
+         *     since deleted included (ADR 0019).
+         * @enum {string}
+         */
+        ImageCapCode: "limite-sitio" | "limite-primer-dia" | "limite-diario";
+        /**
+         * @description The rule the description of an **Image** breaks, read as one line.
+         * @enum {string}
+         */
+        ImageDescriptionCode: "descripcion-larga";
+        /**
          * @description The form that adds an **Image** to a post, of either kind: a multipart body whose parts come
          *     in this order, so that a body Next.js cut short loses nothing but the end of the file.
          */
@@ -1884,6 +1894,11 @@ export interface components {
              */
             file: string;
         };
+        /**
+         * @description Why an **Image** sent from the form that adds one was refused. A **Problem's** form and a
+         *     **Solution's** are one page over two kinds of post, so they have one set.
+         */
+        ImagePageError: components["schemas"]["ImageDescriptionCode"] | components["schemas"]["PictureCode"] | components["schemas"]["ImageCapCode"];
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
             version: string;
@@ -2587,6 +2602,12 @@ export interface components {
              */
             website?: string;
         };
+        /**
+         * @description Why a **Report** sent from its form was refused. The form about a **Problem** and the one about
+         *     a **Solution** are one page over two kinds of post, so they have one set.
+         * @enum {string}
+         */
+        ReportPageError: "motivo" | "largo" | "correo" | "limite";
         /**
          * @description A public **Repository**, as its host described it when a **Member** checked it. Nothing is
          *     asked again later, so it may have been renamed or deleted since (ADR 0025).

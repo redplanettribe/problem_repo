@@ -639,6 +639,9 @@ crates/api/src/
                            carry (ImageResponse, named `Image` in the contract, and
                            ImageAddingResponse, whether its poster may add one more and if not
                            why, with its ImageAddingRefusalResponse)
+      outcome_codes.rs     the set of outcome codes the forms that add an Image can receive,
+                           one for both kinds of post (ImagePageError), and the enums nested in
+                           it but PictureCode, which http/upload_form.rs shares with the Avatar's
       image_outcome.rs     where the browser is sent after an upload or a deletion, by the
                            PostPage of the post: its page with its `aviso`, the
                            form at /problemas/<number>-<slug>/foto with or without an `error`
@@ -1007,8 +1010,11 @@ crates/api/src/
                            those anyone may see, receive(), which both hand the form to, and
                            their #[utoipa::path] annotations
       requests.rs          the request DTO (ReportForm), with the honeypot; private to http
-      report_outcome.rs    where the browser is sent after sending a Report: the 303s and the
-                           outcome codes their query strings carry
+      outcome_codes.rs     the set of outcome codes the Report forms can receive, one for both
+                           kinds of post (ReportPageError)
+      report_outcome.rs    where the browser is sent after sending a Report: the post's page,
+                           which thanks the person, the form with an outcome code, or the bare
+                           number
     infrastructure/
       report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
       queries.rs           the read query of the Operator's list (received_since), which reads
@@ -1607,7 +1613,8 @@ frontend/
                            checked-repository.tsx, the rows of the second step's sheet about the
                            Repository, for both ways in; posting-links.tsx, "Publicar un
                            Problema" and "Publicar una Solución" in the header of both lists;
-                           report-form.tsx, the Report form of a Problem or a Solution;
+                           report-form.tsx, the page with the Report form of a Problem or
+                           a Solution;
                            removal-confirmation.tsx, the page that confirms removing either;
                            post-images.tsx, the Images on the page of either, and imageAlt(),
                            their alt text; image-form.tsx, the form that adds an Image to
@@ -2073,12 +2080,12 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 
 An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
 `error` says what was sent was refused, `aviso` that what was asked for was done.
-The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the home page, both lists and the pages that post and edit a **Problem** are converted, and spec #388 converts the rest.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the home page, both lists, the pages that post and edit a **Problem**, and the forms that add an **Image** and send a **Report** are converted, and spec #388 converts the rest.
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
   A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
   A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too.
-  The two lists are one page over two kinds of post, so they share `PostListPageError`.
+  The two lists are one page over two kinds of post, so they share `PostListPageError`; so are the two forms that add an **Image**, with `ImagePageError`, and the two that send a **Report**, with `ReportPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
@@ -2086,7 +2093,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
   A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`).
-  A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps.
+  A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps, and the form that adds an **Image** the caps.
   An `error` the page does not know shows `<UnknownRefusal>` at its top, and an unknown `aviso` nothing.
 
 To add a code: add the variant, send it, run `just gen`, and give it its entry in the page's map, which the type check asks for.

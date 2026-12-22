@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { isKeyOf } from "@/lib/is-key-of";
+import { UnknownRefusal } from "@/components/unknown-refusal";
+import type { ReportPageError } from "@/lib/api/reports";
 import { OPERATOR_EMAIL } from "@/lib/operator";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 
 // The reasons in the order the form lists them: the name the API takes for each, and its copy.
 const REASONS = [
@@ -12,51 +14,64 @@ const REASONS = [
   { name: "other", copy: "reasons.other" },
 ] as const;
 
-// The copy for each refused field the API names when it sends the browser back here, and the
-// field it is about. `limite`, the client's cap, is about no field and is shown above the form;
-// any other code shows no message.
+// What refused a Report, and the field each is shown by. The client's cap is about no field, so it
+// is shown above the form.
 const ERRORS = {
   motivo: { copy: "errors.noReason", field: "reason" },
   largo: { copy: "errors.textTooLong", field: "text" },
   correo: { copy: "errors.invalidReplyAddress", field: "reply_address" },
-} as const;
+  limite: { copy: "errors.tooMany", field: null },
+} as const satisfies OutcomeCopy<
+  ReportPageError,
+  { copy: string; field: "reason" | "text" | "reply_address" | null }
+>;
 
 /**
- * The Report form of one post, with the way back to its page: the same for a Problem and a
- * Solution, but for `post`, the kind, with which the words agree in gender. Anyone may send it,
- * logged in or not, and nothing here asks who they are. `error` is the code the API came back with.
+ * The page with the Report form of one post and the way back to the post's own: the same for a
+ * Problem and a Solution, but for `post`, the kind, with which the words agree in gender. Anyone
+ * may send it, logged in or not, and nothing here asks who they are.
  */
 export async function ReportForm({
   post,
+  title,
   action,
   cancelHref,
-  error: code,
+  error,
 }: {
   post: "Problem" | "Solution";
+  /** The post's title or name. */
+  title: string;
   action: string;
   cancelHref: string;
+  /** The query string's `error`, as the page received it. */
   error: string | string[] | undefined;
 }) {
   const t = await getTranslations("ReportPage");
-  const error = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
-  const message = error && t(error.copy);
-  const errorOn = (field: (typeof ERRORS)[keyof typeof ERRORS]["field"]) =>
-    error?.field === field ? message : undefined;
+  const { copy: refusal, unknown } = readOutcome(ERRORS, error);
+  const message =
+    refusal &&
+    t.rich(refusal.copy, {
+      email: OPERATOR_EMAIL,
+      contact: (chunks: ReactNode) => (
+        <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+      ),
+    });
+  const errorOn = (field: (typeof ERRORS)[ReportPageError]["field"]) =>
+    refusal?.field === field ? message : undefined;
   const reasonError = errorOn("reason");
   const textError = errorOn("text");
   const replyAddressError = errorOn("reply_address");
-  const tooMany = code === "limite";
+  const formError = errorOn(null);
 
   return (
-    <>
-      {tooMany && (
+    <main className="page">
+      {unknown && <UnknownRefusal />}
+      <header className="page-header">
+        <h1>{t("title", { title })}</h1>
+      </header>
+      {formError && (
         <p className="form-error" role="alert">
-          {t.rich("errors.tooMany", {
-            email: OPERATOR_EMAIL,
-            contact: (chunks: ReactNode) => (
-              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-            ),
-          })}
+          {formError}
         </p>
       )}
       {/* A plain form the browser itself posts to the Rust API, which answers 303 to the
@@ -154,6 +169,6 @@ export async function ReportForm({
       <div className="form-links">
         <Link href={cancelHref}>{t("cancel")}</Link>
       </div>
-    </>
+    </main>
   );
 }

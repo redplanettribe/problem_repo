@@ -3,10 +3,10 @@
 //! #333, "Images, in the second pull request").
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
-//! sent back to the form names why with a short code in the query string, and the page picks
-//! the Spanish copy for it. Pages are named by the post's current address, number and slug as
-//! stored, since a page's own redirect from a bare number drops the query string. Nothing the
-//! **Member** typed or sent travels in a URL.
+//! sent back to the form names why with a code of [`ImagePageError`] in the query string, and the
+//! page picks the Spanish copy for it. Pages are named by the post's current address, number and
+//! slug as stored, since a page's own redirect from a bare number drops the query string. Nothing
+//! the **Member** typed or sent travels in a URL.
 //!
 //! The two kinds are answered alike. Only the words of the addresses differ, as the site's copy
 //! does: a **Problem's** say `foto` where a **Solution's** say `imagen`.
@@ -16,7 +16,8 @@ use domain::images::ImageError;
 use domain::images::application::CleaningRefusal;
 use domain::problems::{CapReached, PostKind, PostNumber};
 
-use crate::http::redirect::{see_other, see_other_with_code};
+use super::outcome_codes::ImagePageError;
+use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 use crate::http::wait::wait_in_query;
 use crate::problems::{ProblemEditPageError, ProblemFormCode, problem_number_path, problem_path};
 use crate::solutions::{solution_number_path, solution_path};
@@ -52,10 +53,6 @@ impl PostPage {
     /// `<page>/foto`, or `<page>/imagen`: the form that adds an **Image** to the post.
     fn form(&self) -> String {
         format!("{}/{}", self.path, self.word())
-    }
-
-    fn back_to_form(&self, code: &str) -> Response {
-        see_other(format!("{}?error={code}", self.form()))
     }
 }
 
@@ -106,37 +103,26 @@ pub fn full(page: &PostPage) -> Response {
     see_other(page.form())
 }
 
-/// The form, which shows the sentence its read gives for the cap that refused the upload. The
-/// query names the cap too: `error=limite-sitio` for the whole site's, which closes uploading
-/// for everyone; and for the **Member's**, `error=limite-primer-dia` or `error=limite-diario`
-/// with the wait until one more fits, as posting's does: `minutos=<n>` under an hour and
-/// `horas=<n>` otherwise, rounded up.
+/// The form, naming the cap that refused the upload, though its sentence is the one the form's read
+/// gives. The **Member's** caps carry the wait until one more fits, as posting's do:
+/// `minutos=<n>` under an hour and `horas=<n>` otherwise, rounded up.
 pub fn cap_reached(page: &PostPage, reached: CapReached) -> Response {
-    let form = page.form();
-    let code = match reached {
-        CapReached::SiteWide(_) => return see_other(format!("{form}?error=limite-sitio")),
-        CapReached::FirstDay(_) => "limite-primer-dia",
-        // IMAGE_UPLOAD_CAPS has no cap by the minute, so this answers only the daily one.
-        CapReached::PerDay(_) | CapReached::PerMinute(_) => "limite-diario",
+    let wait = match reached {
+        CapReached::SiteWide(_) => None,
+        CapReached::FirstDay(_) | CapReached::PerDay(_) | CapReached::PerMinute(_) => {
+            Some(wait_in_query(reached.wait()))
+        }
     };
-    let wait = wait_in_query(reached.wait());
-    see_other(format!("{form}?error={code}&{wait}"))
+    let address = with_code(&page.form(), ImagePageError::Cap(reached.into()));
+    see_other(with_parameter(address, wait))
 }
 
-/// The form, naming why the file was not kept: `pesada`, `ilegible` or `ocupado`.
+/// The form, naming why the file was not kept.
 pub fn refused(page: &PostPage, refusal: CleaningRefusal) -> Response {
-    let code = match refusal {
-        CleaningRefusal::TooHeavy => "pesada",
-        CleaningRefusal::Unreadable => "ilegible",
-        CleaningRefusal::Busy => "ocupado",
-    };
-    page.back_to_form(code)
+    see_other_with_code(&page.form(), ImagePageError::Picture(refusal.into()))
 }
 
-/// The form, naming the rule the description breaks: `descripcion-larga`.
+/// The form, naming the rule the description breaks.
 pub fn description_refused(page: &PostPage, error: ImageError) -> Response {
-    let code = match error {
-        ImageError::DescriptionTooLong => "descripcion-larga",
-    };
-    page.back_to_form(code)
+    see_other_with_code(&page.form(), ImagePageError::Description(error.into()))
 }

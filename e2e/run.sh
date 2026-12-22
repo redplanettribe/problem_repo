@@ -1995,6 +1995,22 @@ press
 expect_refused pesada "La foto pesa más de 8 MB."
 pass
 
+# The form that adds an Image shows one generic line for an unknown error, and none for a cap, which
+# it shows from the post's read, here with none reached.
+expect_image_form_refusals() {
+    expect_unknown_refusal "${image_form}?error=no-existe"
+    local query
+    for query in error=limite-sitio 'error=limite-primer-dia&horas=3' 'error=limite-diario&horas=24'; do
+        open_page "${image_form}?${query}"
+        [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${image_form}?${query} shows a refusal"
+        read_form file
+    done
+}
+
+check "the form that adds an Image shows one generic line at its top for an unknown error, and none for a cap shown from the Problem's read"
+expect_image_form_refusals
+pass
+
 check "its poster attaches a JPEG with a description, presses \"Subir la foto\" and lands on the Problem, which shows the Image"
 read_image_form "${IMAGE_FILE}" image/jpeg
 fill description "${IMAGE_DESCRIPTION}"
@@ -3537,6 +3553,7 @@ expect_report_taken() {
     [[ "${E2E_PAGE}" == "$1/reportar" ]] || fail "$1/reportar led to ${E2E_PAGE}"
     expect_page "<legend>$3</legend>" "question \"$3\""
     expect_page "<a href=\"$1\">Cancelar</a>" "\"Cancelar\" back to $1"
+    expect_unknown_refusal "$1/reportar?error=no-existe"
     read_form reason
     press
     expect_location "^$1/reportar\\?error=motivo\$"
@@ -3624,6 +3641,7 @@ expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
 read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
 press
 expect_refused pesada "La imagen pesa más de 8 MB."
+expect_image_form_refusals
 pass
 
 check "its poster adds a JPEG with a description and lands on the Solution, which shows it between the facts and the description, as its Open Graph image"
