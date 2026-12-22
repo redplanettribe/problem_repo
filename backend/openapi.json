@@ -585,7 +585,7 @@
         },
         "responses": {
           "303": {
-            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/problemas?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1017,7 +1017,7 @@
         },
         "responses": {
           "303": {
-            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/problemas?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -5391,7 +5391,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProposedSolution",
-                "description": "The Solution the Repository already is, which the step offers to say addresses this\nProblem, in place of the form, or, with no Problem, whose page is where to go on; null for a Repository that is none yet. On the refusal\n`ya-atiende` it is the one that does already."
+                "description": "The Solution the Repository already is; null when it is none yet, and on the refusals\n`repositorio-vencido` and `solucion-no-disponible`. In a proposal for a Problem, the Member\nis asked to confirm that this Solution addresses that Problem, instead of filling in the\nform; on the refusal `ya-atiende`, it already does. In a proposal with no Problem, there is\nnothing to fill in either: the Member goes on at this Solution's page."
               },
               {
                 "type": "null"

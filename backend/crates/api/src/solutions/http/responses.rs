@@ -36,9 +36,11 @@ pub struct ProposalResponse {
     /// The Repository, as its host described it to this Member; null on a refusal.
     #[schema(required = true)]
     pub repository: Option<RepositoryResponse>,
-    /// The Solution the Repository already is, which the step offers to say addresses this
-    /// Problem, in place of the form, or, with no Problem, whose page is where to go on; null for a Repository that is none yet. On the refusal
-    /// `ya-atiende` it is the one that does already.
+    /// The Solution the Repository already is; null when it is none yet, and on the refusals
+    /// `repositorio-vencido` and `solucion-no-disponible`. In a proposal for a Problem, the Member
+    /// is asked to confirm that this Solution addresses that Problem, instead of filling in the
+    /// form; on the refusal `ya-atiende`, it already does. In a proposal with no Problem, there is
+    /// nothing to fill in either: the Member goes on at this Solution's page.
     #[schema(required = true)]
     pub solution: Option<ProposedSolutionResponse>,
 }
