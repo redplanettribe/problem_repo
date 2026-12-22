@@ -1896,7 +1896,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | No test file of `api` writes a table with SQL outside `crates/api/tests/common/`, but the schema tests | `backend/scripts/write-sql-check.sh`, which `just check-backend` runs, against `backend/scripts/write-sql-allowlist.txt`, which names `schema.rs` alone |
 | The tests run on production's database locale | `crates/server/src/bin/check-database-locale.rs`, which `just check-backend` runs before them, locally and in CI |
 | The API contract is what the code generates | `crates/api/tests/openapi.rs` against `backend/openapi.json`, and `pnpm check:api` against `frontend/lib/api-types.ts` |
-| A page converted to a set of outcome codes has an entry for each and no other | TypeScript: the page's map is written `satisfies OutcomeCopy<...>` against the generated type |
+| A page has an entry for each outcome code of its set and no other | TypeScript: the page's map is written `satisfies OutcomeCopy<...>` against the generated type |
 | No outcome code is stated twice within one page's set | `crates/api/tests/openapi.rs`, which finds the sets by the names `*PageError` and `*PageNotice` |
 | No source file of `api` writes `error=` or `aviso=` by hand but the redirect helper, `http/redirect.rs`, outside comments and `#[cfg(test)]` items | `backend/scripts/outcome-code-check.sh`, which `just check-backend` runs, with no allowlist |
 | Only `frontend/lib/api/` imports the raw client | ESLint `no-restricted-imports` in `frontend/eslint.config.mjs` |

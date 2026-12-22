@@ -705,17 +705,17 @@ export interface paths {
          *     run in this order, and the first that fails answers; nothing is stored on any refusal.
          *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
          *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
-         *     number: `/problemas/<number>`. The Problem is Hidden: its page with an `error` of
-         *     `ProblemPageError`. It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
-         *     Then the form with an `error` of `ImagePageError`: for the description; for the file, which is
-         *     too heavy or cut short, is no picture the site reads, or finds too many being cleaned at once;
-         *     and for a cap on uploads, which counts the Images added to Problems and to Solutions together
-         *     and, when it is the Member's, is followed by the wait. An Image added marks the Problem edited
-         *     and is answered with its page, `/problemas/<number>-<slug>`, with an `aviso` of
-         *     `ProblemPageNotice`. The log line of an upload holds its
-         *     outcome, the sizes in and out and the time the decode took, never the file's name nor the
-         *     description.
+         *     `/problemas/<number>-<slug>/editar`, with an `error` of `ProblemEditPageError`. No Problem this
+         *     Member posted has the number: `/problemas/<number>`. The Problem is Hidden: its page with an
+         *     `error` of `ProblemPageError`. It already holds three Images: the form,
+         *     `/problemas/<number>-<slug>/foto`, which says so. Then the form with an `error` of
+         *     `ImagePageError`: for the description; for the file, which is too heavy or cut short, is no
+         *     picture the site reads, or finds too many being cleaned at once; and for a cap on uploads, which
+         *     counts the Images added to Problems and to Solutions together and, when it is the Member's, is
+         *     followed by the wait. An Image added marks the Problem edited and is answered with its page,
+         *     `/problemas/<number>-<slug>`, with an `aviso` of `ProblemPageNotice`. The log line of an upload
+         *     holds its outcome, the sizes in and out and the time the decode took, never the file's name nor
+         *     the description.
          */
         post: operations["addImage"];
         delete?: never;
