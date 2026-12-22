@@ -1713,6 +1713,39 @@ fn the_profile_pages_outcome_codes_are_in_the_contract() {
 }
 
 #[test]
+fn the_outcome_codes_of_logging_in_and_of_consent_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("LoginPageError"),
+        ["correo", "limite", "cerrado", "caducado"]
+    );
+    assert_eq!(
+        set("LoginCodePageError"),
+        ["navegador", "formato", "incorrecto", "caducado"]
+    );
+    assert_eq!(set("LoginCodePageNotice"), ["reenviado"]);
+    assert_eq!(
+        set("UsernamePageError"),
+        [
+            "corto",
+            "largo",
+            "espacios",
+            "caracteres",
+            "inicio",
+            "final",
+            "ocupado",
+            "casillas"
+        ]
+    );
+    assert_eq!(set("ConsentPageError"), ["casilla"]);
+}
+
+#[test]
 fn the_posting_and_edit_pages_share_their_codes_but_the_posting_caps() {
     let sets = page_sets(&document());
     let set = |name: &str| {

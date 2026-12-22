@@ -97,6 +97,13 @@ export function avatarPath(key: string): string {
 export type ProfilePageError = components["schemas"]["ProfilePageError"];
 export type ProfilePageNotice = components["schemas"]["ProfilePageNotice"];
 
+/** The outcome codes the API sends the browser to each page of logging in with, and to consent. */
+export type LoginPageError = components["schemas"]["LoginPageError"];
+export type LoginCodePageError = components["schemas"]["LoginCodePageError"];
+export type LoginCodePageNotice = components["schemas"]["LoginCodePageNotice"];
+export type UsernamePageError = components["schemas"]["UsernamePageError"];
+export type ConsentPageError = components["schemas"]["ConsentPageError"];
+
 /** Why setting an Avatar would be refused now, as the logged-in Member's read says. */
 export type AvatarSettingRefusal =
   components["schemas"]["AvatarSettingRefusal"];

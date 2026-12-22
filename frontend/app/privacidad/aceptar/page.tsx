@@ -3,7 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { ACCEPT_PRIVACY_NOTICE_PATH, currentMember } from "@/lib/api/members";
+import { UnknownRefusal } from "@/components/unknown-refusal";
+import {
+  ACCEPT_PRIVACY_NOTICE_PATH,
+  type ConsentPageError,
+  currentMember,
+} from "@/lib/api/members";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -12,6 +18,10 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 // catalogue, which says what changed (CONTRIBUTING.md, "Changing the Privacy notice"). A change
 // that only fixes wording moves neither.
 const CHANGED_ON = "2026-12-12";
+
+const ERRORS = {
+  casilla: "errors.box",
+} as const satisfies OutcomeCopy<ConsentPageError>;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("ConsentPage");
@@ -36,11 +46,12 @@ export default async function ConsentPage({
     getTranslations("ConsentPage"),
     getFormatter(),
   ]);
-  // The one outcome the API names when it sends the browser back here.
-  const boxError = query.error === "casilla" ? t("errors.box") : undefined;
+  const refusal = readOutcome(ERRORS, query.error);
+  const boxError = refusal.copy ? t(refusal.copy) : undefined;
 
   return (
     <main className="page">
+      {refusal.unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
         <p>

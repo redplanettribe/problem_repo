@@ -9,6 +9,7 @@ const MINUTES = "minutos";
 const HOURS = "horas";
 const POSTED_BEFORE = "numero";
 const TAG = "etiqueta";
+const USERNAME = "nombre";
 /** The site writes this one too, when the second step of proposing leads back to the first. */
 export const ADDRESSING_SOLUTION = "solucion";
 
@@ -52,5 +53,20 @@ const NAMED_TAG_CHARACTERS = 40;
 /** The Tag a refusal names, the first should the address repeat it; empty when it names none. */
 export function refusedTagIn(query: Query): string {
   const tag = [query[TAG] ?? ""].flat()[0] ?? "";
-  return Array.from(tag).slice(0, NAMED_TAG_CHARACTERS).join("");
+  return firstCharacters(tag, NAMED_TAG_CHARACTERS);
+}
+
+// As many as the API sends back.
+const REFUSED_USERNAME_CHARACTERS = 40;
+
+/** What was typed as the Username a refusal is about, or undefined when the address has none. */
+export function refusedUsernameIn(query: Query): string | undefined {
+  const typed = query[USERNAME];
+  return typeof typed === "string"
+    ? firstCharacters(typed, REFUSED_USERNAME_CHARACTERS)
+    : undefined;
+}
+
+function firstCharacters(text: string, count: number): string {
+  return Array.from(text).slice(0, count).join("");
 }

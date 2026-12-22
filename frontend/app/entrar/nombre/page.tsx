@@ -3,12 +3,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   BECOME_MEMBER_PATH,
   CANCEL_PENDING_LOGIN_PATH,
+  type UsernamePageError,
   currentMember,
   loginAttempt,
 } from "@/lib/api/members";
+import { EXPIRED_LOGIN_PAGE } from "@/lib/expired-login";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
+import { refusedUsernameIn } from "@/lib/outcome-parameters";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -21,22 +26,20 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// The copy for each outcome the API names when it sends the browser back here. One it does not
-// know shows no message.
+// What refused the form, and what each is about: the name, under which it shows, or the boxes.
 const ERRORS = {
-  corto: "errors.tooShort",
-  largo: "errors.tooLong",
-  espacios: "errors.spaces",
-  caracteres: "errors.characters",
-  inicio: "errors.start",
-  final: "errors.end",
-  ocupado: "errors.notAvailable",
-  casillas: "errors.boxes",
-} as const;
-
-function isKnownError(value: unknown): value is keyof typeof ERRORS {
-  return typeof value === "string" && Object.hasOwn(ERRORS, value);
-}
+  corto: { copy: "errors.tooShort", about: "username" },
+  largo: { copy: "errors.tooLong", about: "username" },
+  espacios: { copy: "errors.spaces", about: "username" },
+  caracteres: { copy: "errors.characters", about: "username" },
+  inicio: { copy: "errors.start", about: "username" },
+  final: { copy: "errors.end", about: "username" },
+  ocupado: { copy: "errors.notAvailable", about: "username" },
+  casillas: { copy: "errors.boxes", about: "boxes" },
+} as const satisfies OutcomeCopy<
+  UsernamePageError,
+  { copy: string; about: "username" | "boxes" }
+>;
 
 export default async function UsernamePage({
   searchParams,
@@ -52,20 +55,17 @@ export default async function UsernamePage({
     getTranslations("UsernamePage"),
   ]);
   if (!attempt) redirect("/entrar");
-  if (attempt.pendingLogin === "expired") redirect("/entrar?error=caducado");
+  if (attempt.pendingLogin === "expired") redirect(EXPIRED_LOGIN_PAGE);
   if (attempt.pendingLogin !== "live") redirect("/entrar/codigo");
 
-  // A message is about the name, and shows under it, unless it is about the boxes.
-  const message = isKnownError(query.error)
-    ? t(ERRORS[query.error])
-    : undefined;
-  const boxesError = query.error === "casillas" ? message : undefined;
-  const usernameError = boxesError ? undefined : message;
-  // The name the API refused, so the person corrects it instead of typing it again.
-  const refused = typeof query.nombre === "string" ? query.nombre : undefined;
+  const { copy: refusal, unknown } = readOutcome(ERRORS, query.error);
+  const message = refusal ? t(refusal.copy) : undefined;
+  const usernameError = refusal?.about === "username" ? message : undefined;
+  const boxesError = refusal?.about === "boxes" ? message : undefined;
 
   return (
     <main className="page">
+      {unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
         <p>{t("lead")}</p>
@@ -84,7 +84,8 @@ export default async function UsernamePage({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          defaultValue={refused}
+          // So the person corrects the name the API refused instead of typing it again.
+          defaultValue={refusedUsernameIn(query)}
           aria-invalid={usernameError ? true : undefined}
           aria-describedby={
             usernameError ? "username-hint username-error" : "username-hint"

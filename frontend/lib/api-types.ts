@@ -167,15 +167,12 @@ export interface paths {
          *     the login attempt keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
-         *     When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
-         *     `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
-         *     sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
-         *     works, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the
-         *     browser's login cookie names a login attempt that is gone, because it was used or cleaned
-         *     up) or `error=navegador` (the browser carries no login cookie: the code was asked for from
-         *     another one). A right code for an address that is no Member's Login starts no session: the
-         *     login attempt becomes a Pending login, held for an hour, and `Location` is
-         *     `/entrar/nombre`.
+         *     The checks run in this order, and the first that fails answers: the browser carries a login
+         *     cookie; what was typed is 6 digits; the login attempt the cookie names is there and its code
+         *     still works; and the code is the one that was sent. When one fails, nobody is logged in and
+         *     `Location` is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. A right code for
+         *     an address that is no Member's Login starts no session: the login attempt becomes a Pending
+         *     login, held for an hour, and `Location` is `/entrar/nombre`.
          */
         post: operations["checkLoginCode"];
         delete?: never;
@@ -197,13 +194,13 @@ export interface paths {
          * Sends a Login code to an email address, then sends the browser to the page that asks for
          *     it.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
-         *     `303`. The answer is the same whether or not the address belongs to a Member. When no code
-         *     is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
-         *     address), `error=limite&minutos=N` (too many codes for the address or the client; another
-         *     may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-         *     now), then `&destino=` and the destination when the form gave one on the list, so the form
-         *     passes it on again. A destination on the list is kept with the login attempt, and the
-         *     person is returned to it once logged in; any other is ignored.
+         *     `303`. The answer is the same whether or not the address belongs to a Member. The checks run in
+         *     this order, and the first that fails answers: what was typed is an email address; the site-wide
+         *     cap; the caps on the address and on the client; and the sending itself. When no code is sent,
+         *     `Location` is `/entrar` with a code of `LoginPageError` as `error`, the wait as `minutos=<n>`
+         *     when the address's or the client's cap refused, and `destino=<code>` when the form gave a
+         *     destination on the list, so the form passes it on again. A destination on the list is kept with
+         *     the login attempt, and the person is returned to it once logged in; any other is ignored.
          */
         post: operations["sendLoginCode"];
         delete?: never;
@@ -307,9 +304,9 @@ export interface paths {
          *     answer but a malformed or cross-site request is a `303`. The version in force and the
          *     moment are recorded in place of the consent the Member gave before, and `GET /me` then
          *     answers `consentIsCurrent: true`. A Member whose consent already is to the version in force
-         *     keeps the date they consented. When the box is not ticked nothing is recorded and
-         *     `Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes
-         *     and `Location` is `/entrar`.
+         *     keeps the date they consented. The checks run in this order, and nothing is recorded when one
+         *     fails: nobody is logged in, and `Location` is `/entrar`; the box is not ticked, and it is
+         *     `/privacidad/aceptar` with a code of `ConsentPageError` as `error`.
          */
         post: operations["acceptPrivacyNotice"];
         delete?: never;
@@ -360,15 +357,15 @@ export interface paths {
          *     login keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. The Member, their Login, their consent to the Privacy notice in force and their
-         *     session are stored together, and the Pending login is deleted with them. When nobody
-         *     becomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in
-         *     `nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the
-         *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
-         *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
-         *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-         *     logged in as that Member. Whoever is logged in, a new Member or that one, is sent to the home
-         *     page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
-         *     with none.
+         *     session are stored together, and the Pending login is deleted with them. The checks run in this
+         *     order, and the first that fails answers. The browser has no live Pending login: `Location` is
+         *     `/entrar` with a code of `LoginPageError` as `error`. The address became a Member's Login
+         *     meanwhile, from another browser: what was typed is ignored, and the browser is logged in as that
+         *     Member. The rest lead to `/entrar/nombre`, with a code of `UsernamePageError` as `error` and the
+         *     start of what was typed in `nombre`: the Username breaks a rule, or is reserved or offensive; a
+         *     box is not ticked; the Username is taken or retired. Whoever is logged in, a new Member or that
+         *     one, is sent to the home page, `/`, with an `aviso` of `HomePageNotice`, or to the destination
+         *     the Pending login keeps, with none.
          */
         post: operations["becomeMember"];
         delete?: never;
@@ -1761,6 +1758,11 @@ export interface components {
              */
             accepts_privacy_notice?: string | null;
         };
+        /**
+         * @description Why the form at `/privacidad/aceptar` recorded no consent.
+         * @enum {string}
+         */
+        ConsentPageError: "casilla";
         /** @description The Member who is logged in, as only they may see themselves. */
         CurrentMember: {
             /**
@@ -1937,6 +1939,21 @@ export interface components {
              */
             email?: string;
         };
+        /**
+         * @description Why the **Login code** typed at `/entrar/codigo` logged nobody in.
+         * @enum {string}
+         */
+        LoginCodePageError: "navegador" | "formato" | "incorrecto" | "caducado";
+        /**
+         * @description What asking for a **Login code** did, beyond sending it.
+         * @enum {string}
+         */
+        LoginCodePageNotice: "reenviado";
+        /**
+         * @description Why the browser is at `/entrar` with no **Login code** sent, or with none that still counts.
+         * @enum {string}
+         */
+        LoginPageError: "correo" | "limite" | "cerrado" | "caducado";
         /** @description What the form on `/entrar/nombre` posts to turn a Pending login into a Member. */
         MembershipForm: {
             /** @description The box that accepts the Privacy notice: present, with any value, when it is ticked. */
@@ -2960,6 +2977,12 @@ export interface components {
             code?: string;
         };
         /**
+         * @description Why the form at `/entrar/nombre` made nobody a **Member**. What was typed as the **Username**
+         *     travels with every one.
+         * @enum {string}
+         */
+        UsernamePageError: "corto" | "largo" | "espacios" | "caracteres" | "inicio" | "final" | "ocupado" | "casillas";
+        /**
          * @description Why a press of the pill of a post of either kind was refused, on any page that shows one.
          * @enum {string}
          */
@@ -3437,7 +3460,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`. */
+            /** @description A Login code was sent and `Location` is `/entrar/codigo`, with a code of `LoginCodePageNotice` as `aviso` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3617,7 +3640,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`. */
+            /** @description The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar` with an `error`; or nobody is logged in, and `Location` is `/entrar`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

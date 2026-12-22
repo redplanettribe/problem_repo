@@ -1188,10 +1188,55 @@ expect_page '<a href="/entrar?destino=solucion-para-5">Entra para proponer una S
 expect_no_proposing_field nobody
 pass
 
+check "the login page, and the code page of a browser that asked for no code, show one generic line at their top for an unknown error"
+expect_unknown_refusal '/entrar?error=no-existe'
+read_form email
+expect_unknown_refusal '/entrar/codigo?error=no-existe'
+expect_page '<a href="/entrar">Pedir un código nuevo</a>' 'link "Pedir un código nuevo"'
+pass
+
+check "the code page of a browser that asked for no code says that the code is from another browser, or no longer works, and with no error leads to /entrar"
+open_page '/entrar/codigo?error=navegador'
+expect_page 'role="alert">Ese código se pidió desde otro navegador.' "sentence of a code from another browser"
+open_page '/entrar/codigo?error=caducado'
+expect_page 'role="alert">Ese código ya no sirve. Pide uno nuevo.</p>' "sentence of a code that no longer works"
+open_page '/entrar/codigo?error=incorrecto'
+[[ "${E2E_PAGE}" == /entrar ]] || fail "/entrar/codigo with no login attempt led to ${E2E_PAGE}"
+pass
+
+check "the login page says the wait of a cap, and one minute when the address was edited or names none"
+for wait in "&minutos=1260:1260 minutos" "&minutos=49:49 minutos" "&minutos=-3:1 minuto" "&minutos=mil:1 minuto" "&horas=3:1 minuto" ":1 minuto"; do
+    open_page "/entrar?error=limite${wait%%:*}"
+    expect_page "Pediste demasiados códigos. Inténtalo de nuevo en ${wait#*:}." "wait of ${wait%%:*}"
+done
+pass
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
-check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
-log_in_new_member "${email}" "${username}" "${seeded_login}"
+check "a new Member logs in through the pill on a Problem's page, told of a code and a Username refused and of an error neither page knows, and lands back on it, having cast nothing"
+ask_for_login_code "${email}" "${seeded_login}"
+expect_unknown_refusal '/entrar/codigo?error=no-existe'
+open_page '/entrar/codigo?aviso=no-existe'
+[[ "${E2E_BODY}" != *'role="status"'* ]] || fail "${E2E_PAGE} shows a notice for an unknown aviso"
+read_form code
+fill code 12345
+press
+expect_location '^/entrar/codigo\?error=formato$'
+follow
+expect_page 'role="alert">El código tiene 6 números.</p>' 'sentence "El código tiene 6 números."'
+type_login_code "${email}"
+expect_unknown_refusal '/entrar/nombre?error=no-existe'
+read_form username
+fill username "a b"
+tick is_15_or_older
+tick accepts_privacy_notice
+press
+expect_location '^/entrar/nombre\?error=espacios&nombre=a%20b$'
+follow
+expect_page 'role="alert">No uses espacios.</p>' 'sentence "No uses espacios."'
+read_form username
+expect_field username "a b"
+pick_username "${username}"
 [[ "${E2E_PAGE}" == "${seeded_page}" ]] ||
     fail "logging in from ${seeded_login} landed on ${E2E_PAGE}, not on ${seeded_page}"
 expect_member_header "" ""
@@ -4310,8 +4355,9 @@ move_consent() {
     [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
 }
 
-check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar"
+check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar, which shows one generic line at its top for an unknown error"
 move_consent -1
+expect_unknown_refusal '/privacidad/aceptar?error=no-existe'
 for page in / "/?aviso=bienvenida" /problemas; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${page} sent a Member on an older consent to ${E2E_PAGE}"

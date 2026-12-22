@@ -571,7 +571,7 @@
           "members"
         ],
         "summary": "Checks the Login code a person typed and, when it is right and its address is a Member's\nLogin, logs that Member in and sends the browser to the home page, or to the destination\nthe login attempt keeps.",
-        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nWhen nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:\n`error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was\nsent; the login attempt says how many tries are left), `error=caducado` (the code no longer\nworks, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the\nbrowser's login cookie names a login attempt that is gone, because it was used or cleaned\nup) or `error=navegador` (the browser carries no login cookie: the code was asked for from\nanother one). A right code for an address that is no Member's Login starts no session: the\nlogin attempt becomes a Pending login, held for an hour, and `Location` is\n`/entrar/nombre`.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nThe checks run in this order, and the first that fails answers: the browser carries a login\ncookie; what was typed is 6 digits; the login attempt the cookie names is there and its code\nstill works; and the code is the one that was sent. When one fails, nobody is logged in and\n`Location` is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. A right code for\nan address that is no Member's Login starts no session: the login attempt becomes a Pending\nlogin, held for an hour, and `Location` is `/entrar/nombre`.",
         "operationId": "checkLoginCode",
         "requestBody": {
           "content": {
@@ -646,7 +646,7 @@
           "members"
         ],
         "summary": "Sends a Login code to an email address, then sends the browser to the page that asks for\nit.",
-        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The answer is the same whether or not the address belongs to a Member. When no code\nis sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email\naddress), `error=limite&minutos=N` (too many codes for the address or the client; another\nmay be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right\nnow), then `&destino=` and the destination when the form gave one on the list, so the form\npasses it on again. A destination on the list is kept with the login attempt, and the\nperson is returned to it once logged in; any other is ignored.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The answer is the same whether or not the address belongs to a Member. The checks run in\nthis order, and the first that fails answers: what was typed is an email address; the site-wide\ncap; the caps on the address and on the client; and the sending itself. When no code is sent,\n`Location` is `/entrar` with a code of `LoginPageError` as `error`, the wait as `minutos=<n>`\nwhen the address's or the client's cap refused, and `destino=<code>` when the form gave a\ndestination on the list, so the form passes it on again. A destination on the list is kept with\nthe login attempt, and the person is returned to it once logged in; any other is ignored.",
         "operationId": "sendLoginCode",
         "requestBody": {
           "content": {
@@ -660,7 +660,7 @@
         },
         "responses": {
           "303": {
-            "description": "A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`.",
+            "description": "A Login code was sent and `Location` is `/entrar/codigo`, with a code of `LoginCodePageNotice` as `aviso` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -879,7 +879,7 @@
           "members"
         ],
         "summary": "The Member who is logged in accepts the Privacy notice in force, after a material change\nto it made their consent an older one, then the browser is sent to the home page.",
-        "description": "A plain HTML form posts here, the \"Aceptar y seguir\" of `/privacidad/aceptar`, so every\nanswer but a malformed or cross-site request is a `303`. The version in force and the\nmoment are recorded in place of the consent the Member gave before, and `GET /me` then\nanswers `consentIsCurrent: true`. A Member whose consent already is to the version in force\nkeeps the date they consented. When the box is not ticked nothing is recorded and\n`Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes\nand `Location` is `/entrar`.",
+        "description": "A plain HTML form posts here, the \"Aceptar y seguir\" of `/privacidad/aceptar`, so every\nanswer but a malformed or cross-site request is a `303`. The version in force and the\nmoment are recorded in place of the consent the Member gave before, and `GET /me` then\nanswers `consentIsCurrent: true`. A Member whose consent already is to the version in force\nkeeps the date they consented. The checks run in this order, and nothing is recorded when one\nfails: nobody is logged in, and `Location` is `/entrar`; the box is not ticked, and it is\n`/privacidad/aceptar` with a code of `ConsentPageError` as `error`.",
         "operationId": "acceptPrivacyNotice",
         "requestBody": {
           "content": {
@@ -893,7 +893,7 @@
         },
         "responses": {
           "303": {
-            "description": "The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`.",
+            "description": "The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar` with an `error`; or nobody is logged in, and `Location` is `/entrar`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1003,7 +1003,7 @@
           "members"
         ],
         "summary": "Turns this browser's Pending login into a Member, with the Username the person picked,\nlogs them in and sends the browser to the home page, or to the destination the Pending\nlogin keeps.",
-        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. When nobody\nbecomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in\n`nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the\nUsername breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With\nno live Pending login, `Location` is `/entrar?error=caducado`. When the address became a\nMember's Login meanwhile, from another browser, what was typed is ignored: the browser is\nlogged in as that Member. Whoever is logged in, a new Member or that one, is sent to the home\npage, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,\nwith none.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. The checks run in this\norder, and the first that fails answers. The browser has no live Pending login: `Location` is\n`/entrar` with a code of `LoginPageError` as `error`. The address became a Member's Login\nmeanwhile, from another browser: what was typed is ignored, and the browser is logged in as that\nMember. The rest lead to `/entrar/nombre`, with a code of `UsernamePageError` as `error` and the\nstart of what was typed in `nombre`: the Username breaks a rule, or is reserved or offensive; a\nbox is not ticked; the Username is taken or retired. Whoever is logged in, a new Member or that\none, is sent to the home page, `/`, with an `aviso` of `HomePageNotice`, or to the destination\nthe Pending login keeps, with none.",
         "operationId": "becomeMember",
         "requestBody": {
           "content": {
@@ -4276,6 +4276,13 @@
           }
         }
       },
+      "ConsentPageError": {
+        "type": "string",
+        "description": "Why the form at `/privacidad/aceptar` recorded no consent.",
+        "enum": [
+          "casilla"
+        ]
+      },
       "CurrentMember": {
         "type": "object",
         "description": "The Member who is logged in, as only they may see themselves.",
@@ -4570,6 +4577,33 @@
             "description": "The email address to send the Login code to, as the person typed it. A form without\nthe field is answered like one whose address is not valid."
           }
         }
+      },
+      "LoginCodePageError": {
+        "type": "string",
+        "description": "Why the **Login code** typed at `/entrar/codigo` logged nobody in.",
+        "enum": [
+          "navegador",
+          "formato",
+          "incorrecto",
+          "caducado"
+        ]
+      },
+      "LoginCodePageNotice": {
+        "type": "string",
+        "description": "What asking for a **Login code** did, beyond sending it.",
+        "enum": [
+          "reenviado"
+        ]
+      },
+      "LoginPageError": {
+        "type": "string",
+        "description": "Why the browser is at `/entrar` with no **Login code** sent, or with none that still counts.",
+        "enum": [
+          "correo",
+          "limite",
+          "cerrado",
+          "caducado"
+        ]
       },
       "MembershipForm": {
         "type": "object",
@@ -6426,6 +6460,20 @@
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
           }
         }
+      },
+      "UsernamePageError": {
+        "type": "string",
+        "description": "Why the form at `/entrar/nombre` made nobody a **Member**. What was typed as the **Username**\ntravels with every one.",
+        "enum": [
+          "corto",
+          "largo",
+          "espacios",
+          "caracteres",
+          "inicio",
+          "final",
+          "ocupado",
+          "casillas"
+        ]
       },
       "VoteCode": {
         "type": "string",
