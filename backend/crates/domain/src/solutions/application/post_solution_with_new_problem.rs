@@ -188,6 +188,17 @@ where
         Ok(repository) => repository,
         Err(NothingToPost::Repeat(solution)) => return Ok(PostedWithNewProblem::Repeat(solution)),
         Err(NothingToPost::Refused(refusal)) => {
+            // The same form sent at once may have stored both between the two looks above, the
+            // Problem unseen by the first: once its Solution is found, its Problem is there too.
+            if let (SolutionRefusal::AlreadyASolution { repository, .. }, Ok(problem), None) =
+                (&refusal, &problem, already_posted)
+                && let Some(number) =
+                    visible_already_posted(checks, solutions, member.id(), problem).await?
+                && let Some(existing) = solutions.with_repository(repository, Some(number)).await?
+                && is_repeat(&existing, member.id(), now)
+            {
+                return Ok(PostedWithNewProblem::Repeat(existing.solution));
+            }
             return Err(PostWithNewProblemError::Solution(refusal));
         }
     };
@@ -859,6 +870,20 @@ mod tests {
         let hidden = InMemoryChecks::default().with_public(ana.id(), &repository(), NOW);
         assert_eq!(again(&hidden, request(&ana), last_moment), already);
         assert_eq!(stored(&solutions), BOTH);
+    }
+
+    /// The other one is stored between the look for its **Problem** and the look for its
+    /// **Repository**.
+    #[test]
+    fn the_same_form_sent_at_once_is_a_repeat_whichever_part_of_the_first_is_seen() {
+        let ana = ana();
+        let solutions = InMemorySolutions::default();
+        post(&solutions, request(&ana)).unwrap();
+
+        solutions.problem_not_yet_seen();
+        let again = post(&solutions, request(&ana));
+
+        assert_eq!(again, Ok(PostedWithNewProblem::Repeat(posted_as_1())));
     }
 
     #[test]

@@ -335,6 +335,7 @@ pub struct InMemorySolutions {
     departed: Vec<MemberId>,
     meanwhile: RefCell<Option<SolutionPosting>>,
     meanwhile_with_a_problem: RefCell<Option<PostingWithNewProblem>>,
+    problem_not_yet_seen: Cell<bool>,
     meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
 }
@@ -463,6 +464,12 @@ impl InMemorySolutions {
     pub fn meanwhile_with_a_problem(self, outcome: PostingWithNewProblem) -> Self {
         *self.meanwhile_with_a_problem.borrow_mut() = Some(outcome);
         self
+    }
+
+    /// Makes the next look for the **Problem** a **Member** already posted find none, as when the
+    /// same form, sent at once, stores it just after.
+    pub fn problem_not_yet_seen(&self) {
+        self.problem_not_yet_seen.set(true);
     }
 
     /// Keeps `problems` as the ones on the site when a **Solution** is posted with a new one.
@@ -733,6 +740,9 @@ impl SolutionRepository for InMemorySolutions {
         problem: &Problem,
     ) -> Result<Option<i64>, RepositoryError> {
         self.check()?;
+        if self.problem_not_yet_seen.take() {
+            return Ok(None);
+        }
         let posts = self.problems.posts();
         let same = posts.iter().rev().find(|post| {
             post.posted_by == posted_by
