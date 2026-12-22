@@ -39,7 +39,7 @@ const USERNAME_PAGE: &str = "/entrar/nombre";
 const POSTING_FORM: &str = "/publicar";
 
 /// The list of **Problems** ordered by **Votes**, most first.
-const MOST_VOTED: &str = "/?orden=votos";
+const MOST_VOTED: &str = "/problemas?orden=votos";
 
 /// The form a **Member** posts a **Solution** with, started from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "/publicar/solucion";

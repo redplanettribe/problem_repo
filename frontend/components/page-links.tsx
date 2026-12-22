@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 /**
  * The links under a list that has more than one page: "Página 2 de 4" between "← Anterior" and
  * "Siguiente →", each a plain link, so they work without JavaScript. `pathOf` builds a page's
- * address, so any list can take this with its own query, such as the home list with its order.
+ * address, so any list can take this with its own query, such as the list of Problems with its order.
  * With one page there is nothing to link to, and it renders nothing.
  */
 export async function PageLinks({

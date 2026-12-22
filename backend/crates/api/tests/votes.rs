@@ -128,8 +128,33 @@ async fn from_the_list_the_member_is_sent_back_to_the_problems_card_in_that_orde
     let newest_first = vote_as(&pool, &jose, 1, "desde=lista").await;
     let most_voted = vote_as(&pool, &jose, 1, "desde=mas-votados").await;
 
-    assert_sent_to(&newest_first, "/#problema-1");
-    assert_sent_to(&most_voted, "/?orden=votos#problema-1");
+    assert_sent_to(&newest_first, "/problemas#problema-1");
+    assert_sent_to(&most_voted, "/problemas?orden=votos#problema-1");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn from_a_later_page_of_the_list_the_member_is_sent_back_to_that_page(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+
+    let newest_first = vote_as(&pool, &jose, 1, "desde=lista&pagina=2").await;
+    let most_voted = vote_as(&pool, &jose, 1, "desde=mas-votados&pagina=3").await;
+
+    assert_sent_to(&newest_first, "/problemas?pagina=2#problema-1");
+    assert_sent_to(&most_voted, "/problemas?orden=votos&pagina=3#problema-1");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn from_the_home_page_the_member_is_sent_back_to_the_problems_card_there(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+
+    let cast = vote_as(&pool, &jose, 1, "desde=inicio").await;
+    let withdrawn = withdraw_vote_as(&pool, &jose, 1, "desde=inicio").await;
+    let with_what_only_a_list_has =
+        vote_as(&pool, &jose, 1, "desde=inicio&categoria=movilidad&pagina=2").await;
+
+    assert_sent_to(&cast, "/#problema-1");
+    assert_sent_to(&withdrawn, "/#problema-1");
+    assert_sent_to(&with_what_only_a_list_has, "/#problema-1");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -140,6 +165,7 @@ async fn any_other_desde_sends_the_member_back_to_the_problems_page(pool: PgPool
         "desde=",
         "desde=problema",
         "desde=Lista",
+        "desde=Inicio",
         "desde=https%3A%2F%2Fotro.example%2F",
         "desde=%2Fperfil",
         "otro=lista",
@@ -217,8 +243,8 @@ async fn a_withdraw_from_the_list_is_sent_back_to_the_problems_card(pool: PgPool
     let newest_first = withdraw_vote_as(&pool, &jose, 1, "desde=lista").await;
     let most_voted = withdraw_vote_as(&pool, &jose, 1, "desde=mas-votados").await;
 
-    assert_sent_to(&newest_first, "/#problema-1");
-    assert_sent_to(&most_voted, "/?orden=votos#problema-1");
+    assert_sent_to(&newest_first, "/problemas#problema-1");
+    assert_sent_to(&most_voted, "/problemas?orden=votos#problema-1");
 }
 
 // Refusals.
@@ -271,10 +297,15 @@ async fn a_blocked_members_cast_is_refused_back_where_the_form_was(pool: PgPool)
     let on_its_page = vote_as(&pool, &jose, 1, "").await;
     let newest_first = vote_as(&pool, &jose, 1, "desde=lista").await;
     let most_voted = vote_as(&pool, &jose, 1, "desde=mas-votados").await;
+    let at_home = vote_as(&pool, &jose, 1, "desde=inicio").await;
 
     assert_sent_to(&on_its_page, &format!("{ITS_PAGE}?error=voto-bloqueado"));
-    assert_sent_to(&newest_first, "/?error=voto-bloqueado#problema-1");
-    assert_sent_to(&most_voted, "/?orden=votos&error=voto-bloqueado#problema-1");
+    assert_sent_to(&newest_first, "/problemas?error=voto-bloqueado#problema-1");
+    assert_sent_to(
+        &most_voted,
+        "/problemas?orden=votos&error=voto-bloqueado#problema-1",
+    );
+    assert_sent_to(&at_home, "/?error=voto-bloqueado#problema-1");
     assert_eq!(count(&pool, "votes").await, 0);
 }
 

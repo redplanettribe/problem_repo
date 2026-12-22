@@ -128,6 +128,7 @@ async fn the_member_is_sent_back_to_the_card_in_the_list_they_voted_in(pool: PgP
     for (desde, place) in [
         ("desde=lista", "/soluciones#solucion-1"),
         ("desde=mas-votados", "/soluciones?orden=votos#solucion-1"),
+        ("desde=inicio", "/#solucion-1"),
         ("desde=https%3A%2F%2Fotro.example%2F", ITS_PAGE),
     ] {
         let cast = vote_on_solution_as(&pool, &jose, 1, desde).await;
@@ -309,6 +310,10 @@ async fn a_blocked_member_is_refused_back_where_the_pill_was_and_their_vote_stay
         (
             "desde=lista&categoria=movilidad&pagina=2",
             "/soluciones?categoria=movilidad&pagina=2&error=voto-bloqueado#solucion-1".to_owned(),
+        ),
+        (
+            "desde=inicio",
+            "/?error=voto-bloqueado#solucion-1".to_owned(),
         ),
     ] {
         let cast = vote_on_solution_as(&pool, &jose, 1, desde).await;

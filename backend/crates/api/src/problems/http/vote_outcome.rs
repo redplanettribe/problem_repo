@@ -4,8 +4,8 @@
 //! The pill is a plain HTML form, so every answer is a `303` to a page of the site. The form
 //! names where it was with `desde`, from a fixed list, and in a list what narrows it and its page;
 //! the address is built here from those and the post's kind and number, never taken from the
-//! request, so it cannot become an open redirect. A return to a list ends in the id of the post's
-//! card, so the browser stays at it.
+//! request, so it cannot become an open redirect. A return to a list or to the home page ends in
+//! the id of the post's card, so the browser stays at it.
 //!
 //! The two kinds are answered alike; only their addresses differ.
 
@@ -28,6 +28,8 @@ const BLOCKED: &str = "voto-bloqueado";
 pub enum VotedFrom {
     /// A page of the list of the post's kind.
     List(ListPage),
+    /// The home page, whose sections show the most voted posts of each kind.
+    HomePage,
     /// The post's own page.
     PostPage,
 }
@@ -46,14 +48,15 @@ pub struct ListPage {
 }
 
 impl VotedFrom {
-    /// The place `form` names: a list for a `desde` of `lista` or `mas-votados`, and the post's
-    /// page for anything else. What narrows a list is carried as sent, since the list itself
+    /// The place `form` names: a list for a `desde` of `lista` or `mas-votados`, the home page for
+    /// `inicio`, and the post's page for anything else. What narrows a list is carried as sent, since the list itself
     /// answers a **Category** or a **Tag** it does not hold; a `pagina` that is no page after the
     /// first is left out.
     pub fn from_form(form: &VoteForm) -> Self {
         let by_votes = match form.from.as_str() {
             "lista" => false,
             "mas-votados" => true,
+            "inicio" => return Self::HomePage,
             _ => return Self::PostPage,
         };
         let given = |value: &str| (!value.is_empty()).then(|| value.to_owned());
@@ -70,7 +73,6 @@ impl ListPage {
     /// Its address for posts of `kind`, with `error` when there is one and without a fragment. The
     /// parameters come in the order the frontend's `viewAddress()` writes them.
     fn address(&self, kind: PostKind, error: Option<&str>) -> String {
-        let narrowed = self.category.is_some() || self.tag.is_some();
         let parameters = [
             self.category
                 .as_deref()
@@ -83,7 +85,7 @@ impl ListPage {
             error.map(|error| format!("error={error}")),
         ];
         let query: Vec<String> = parameters.into_iter().flatten().collect();
-        let path = list_path(kind, narrowed);
+        let path = list_path(kind);
         if query.is_empty() {
             path.to_owned()
         } else {
@@ -130,12 +132,11 @@ pub fn no_post(post: PostNumber) -> Response {
     see_other(number_path(post))
 }
 
-/// The list of the posts of `kind`; the whole one of **Problems** is the site's home page.
-const fn list_path(kind: PostKind, narrowed: bool) -> &'static str {
-    match (kind, narrowed) {
-        (PostKind::Problem, false) => "/",
-        (PostKind::Problem, true) => "/problemas",
-        (PostKind::Solution, _) => "/soluciones",
+/// The list of the posts of `kind`, whole or narrowed.
+const fn list_path(kind: PostKind) -> &'static str {
+    match kind {
+        PostKind::Problem => "/problemas",
+        PostKind::Solution => "/soluciones",
     }
 }
 
@@ -170,6 +171,10 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, error: Option<&str>) -> String {
             let address = list.address(post.kind, error);
             format!("{address}#{}", name_on_the_site(post))
         }
+        VotedFrom::HomePage => {
+            let query = error.map_or_else(String::new, |error| format!("?error={error}"));
+            format!("/{query}#{}", name_on_the_site(post))
+        }
         VotedFrom::PostPage => {
             let page = on
                 .title
@@ -193,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn desde_names_the_list_in_either_order_and_anything_else_is_the_posts_page() {
+    fn desde_names_the_list_in_either_order_or_the_home_page_and_anything_else_is_the_posts_page() {
         for (desde, by_votes) in [("lista", false), ("mas-votados", true)] {
             let list = ListPage {
                 by_votes,
@@ -201,6 +206,7 @@ mod tests {
             };
             assert_eq!(VotedFrom::from_form(&form(desde)), VotedFrom::List(list));
         }
+        assert_eq!(VotedFrom::from_form(&form("inicio")), VotedFrom::HomePage);
         for desde in ["", "Lista", "/", "https://otro.example/", "problema"] {
             assert_eq!(
                 VotedFrom::from_form(&form(desde)),

@@ -32,9 +32,9 @@ export function votePath(
 
 /**
  * Where the pill was pressed, as its form's fields name it to the API, which sends the browser
- * back there: in `desde` the list newest first, or the list by Votes, and beside it what narrows
- * that list and its page. A post's own page sends none.
+ * back there: in `desde` the list newest first or the list by Votes, and beside it what narrows
+ * that list and its page; or the home page, `inicio`. A post's own page sends none.
  */
 export type VotedFrom = Omit<components["schemas"]["VoteForm"], "desde"> & {
-  desde: "lista" | "mas-votados";
+  desde: "lista" | "mas-votados" | "inicio";
 };

@@ -9,10 +9,10 @@ use axum::response::Response;
 use super::address::problem_number_path;
 use crate::http::redirect::see_other;
 
-/// The list of **Problems**, which says "Tu problema fue eliminado.".
+/// The home page, which says "Tu problema fue eliminado.".
 const REMOVED: &str = "/?aviso=problema-eliminado";
 
-/// To the list, which says the **Problem** was removed: it was, now or by an earlier press.
+/// To the home page, which says the **Problem** was removed: it was, now or by an earlier press.
 pub fn removed() -> Response {
     see_other(REMOVED.to_owned())
 }

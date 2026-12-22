@@ -9,6 +9,7 @@ import { SolutionList } from "@/components/solution-list";
 import type { ProblemSearchResults } from "@/lib/api/problems";
 import type { SolutionSearchResults } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { listPath } from "@/lib/list-address";
 import { pageNumber } from "@/lib/page-number";
 import {
   type KindResults,
@@ -103,9 +104,9 @@ export async function generateMetadata({
       : t("emptyTitle"),
     // Every search is a page of its own, endlessly many: search engines index none of them and
     // follow their links to the Problems and the Solutions (ADR 0018), with the canonical at the
-    // home list.
+    // list of Problems.
     robots: { index: false, follow: true },
-    alternates: { canonical: "/" },
+    alternates: { canonical: listPath() },
   };
 }
 

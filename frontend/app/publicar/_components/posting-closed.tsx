@@ -5,6 +5,7 @@ import {
   problemLimitInWords,
 } from "@/components/posting-limits";
 import type { PostingState, Wait } from "@/lib/api/problems";
+import { listPath } from "@/lib/list-address";
 
 type Refusal = NonNullable<PostingState["refusal"]>;
 
@@ -37,7 +38,7 @@ export async function PostingClosed({
       {heading && <h2>{heading}</h2>}
       <p>{message}</p>
       <p>
-        <Link href="/">{t("toList")}</Link>
+        <Link href={listPath()}>{t("toList")}</Link>
       </p>
     </div>
   );

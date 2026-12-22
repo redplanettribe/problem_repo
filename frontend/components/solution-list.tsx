@@ -19,6 +19,8 @@ import type { VotedFrom } from "@/lib/api/votes";
 // names the Problem the Solution was said to address first and how many more it does, and shows no
 // such line once they are all gone; and it links the Solution's own Categories and Tags.
 //
+// `heading` is the level of a card's title, as on a Problem's card.
+//
 // Each card's id is where the API sends the browser back after a press of its pill,
 // `#solucion-<number>`. Without `from` a press lands on the Solution's page, as on a Problem's
 // card; logged out, the pill always leads to the login that comes back to that Solution. A Hidden
@@ -27,10 +29,12 @@ export async function SolutionList({
   solutions,
   loggedIn,
   from,
+  heading: Heading = "h2",
 }: {
   solutions: (SolutionSummary & { hidden?: boolean })[];
   loggedIn: boolean;
   from?: VotedFrom;
+  heading?: "h2" | "h3";
 }) {
   const t = await getTranslations("Solution");
   return (
@@ -39,7 +43,7 @@ export async function SolutionList({
         <li key={solution.id}>
           <article className="solution-card" id={`solucion-${solution.number}`}>
             <div className="solution-head">
-              <h2>
+              <Heading>
                 <Link href={solutionPath(solution)}>{solution.name}</Link>
                 {solution.repository.licence !== null && (
                   <span className="licence-badge">
@@ -49,7 +53,7 @@ export async function SolutionList({
                 {solution.hidden && (
                   <span className="hidden-badge">{t("hidden")}</span>
                 )}
-              </h2>
+              </Heading>
               {!solution.hidden && (
                 <VotePill
                   post="Solution"

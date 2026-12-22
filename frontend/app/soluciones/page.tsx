@@ -7,13 +7,9 @@ import { SolutionList } from "@/components/solution-list";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listSolutionCategories } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { isNarrowed } from "@/lib/list-address";
+import { isNarrowed, listPath, votedInList } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import {
-  solutionListOf,
-  solutionListPath,
-  votedInSolutionList,
-} from "@/lib/solution-list-address";
+import { solutionListOf, solutionListPath } from "@/lib/solution-list-address";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -79,7 +75,7 @@ export default async function SolutionListPage({
     getTranslations("SolutionList"),
     currentMemberWithCurrentConsent(),
   ]);
-  // The API sends a Blocked Member back here with `error=voto-bloqueado`, as to the home list.
+  // The API sends a Blocked Member back here with `error=voto-bloqueado`, as to the list of Problems.
   const voteBlocked = member !== null && query.error === "voto-bloqueado";
   return (
     <ListFrame
@@ -100,7 +96,7 @@ export default async function SolutionListPage({
             title={t("empty.title")}
             body={t("empty.body")}
             action={
-              <Link className="button" href="/">
+              <Link className="button" href={listPath()}>
                 {t("empty.toProblems")}
               </Link>
             }
@@ -111,7 +107,7 @@ export default async function SolutionListPage({
       <SolutionList
         solutions={list.items}
         loggedIn={member !== null}
-        from={votedInSolutionList(view, page)}
+        from={votedInList(view, page)}
       />
     </ListFrame>
   );

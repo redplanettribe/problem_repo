@@ -4,8 +4,31 @@
     "previewAlt": "El ícono de Problem Repository, una hoja de papel en un cuadrado rojo, sobre el nombre del sitio."
   },
   "HomePage": {
-    "title": "Problemas de la comunidad",
+    "title": "Problemas y Soluciones de la comunidad",
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
+    "heading": "Problemas y Soluciones de la comunidad",
+    "intro": "Lo que necesitan las personas de Quito y el código abierto que lo resuelve.",
+    "problems": {
+      "heading": "Problemas",
+      "all": "Los más votados. <list>Ver todos los Problemas</list>",
+      "empty": "Todavía no hay Problemas en el sitio."
+    },
+    "solutions": {
+      "heading": "Soluciones",
+      "all": "Las más votadas. <list>Ver todas las Soluciones</list>",
+      "empty": "Todavía no hay Soluciones en el sitio."
+    },
+    "notices": {
+      "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
+      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
+      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
+      "problemRemoved": "Tu problema fue eliminado.",
+      "solutionRemoved": "Tu Solución fue eliminada."
+    }
+  },
+  "ProblemList": {
+    "title": "Problemas de la comunidad",
+    "description": "Los Problemas que publican las personas de Quito, para que alguien proponga proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito.",
     "empty": {
@@ -17,13 +40,6 @@
       "categoryDescription": "Los Problemas de la comunidad de Quito en la categoría «{name}».",
       "tagTitle": "Etiqueta «{tag}» · Problemas",
       "empty": "Todavía no hay Problemas en esta categoría."
-    },
-    "notices": {
-      "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
-      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
-      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
-      "problemRemoved": "Tu problema fue eliminado.",
-      "solutionRemoved": "Tu Solución fue eliminada."
     }
   },
   "SolutionList": {

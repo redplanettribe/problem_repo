@@ -81,6 +81,58 @@ a {
   gap: 0.5rem;
 }
 
+/* The home page's two sections, one under the other, and side by side at the same width once both
+   columns hold a card as well as a phone does. */
+.home-page {
+  max-width: 76rem;
+}
+
+.home-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3rem 2rem;
+}
+
+@media (min-width: 60rem) {
+  .home-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.home-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.home-section-header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+/* On a line of its own, under the heading and the button. */
+.home-section-header p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Where the cards would be, in the frame of an empty list's box. */
+.home-section-empty {
+  margin: 0;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 0.75rem;
+}
+
 /* A link that leads to a form reads as that form's main button. */
 .button {
   display: inline-block;
@@ -137,8 +189,8 @@ a {
   border-radius: 0.75rem;
 }
 
-.problem h2,
-.solution-card h2 {
+.problem :is(h2, h3),
+.solution-card :is(h2, h3) {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
   line-height: 1.3;
@@ -154,8 +206,8 @@ a {
   gap: 1rem;
 }
 
-.problem-head h2,
-.solution-head h2 {
+.problem-head :is(h2, h3),
+.solution-head :is(h2, h3) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -332,8 +384,8 @@ a {
 }
 
 /* The title is the card's link; the accent colour would make every heading in the list red. */
-.problem h2 a,
-.solution-card h2 a {
+.problem :is(h2, h3) a,
+.solution-card :is(h2, h3) a {
   color: inherit;
 }
 

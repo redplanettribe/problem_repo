@@ -55,8 +55,8 @@ impl ProblemForm {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct VoteForm {
     /// Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
-    /// post's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or
-    /// none, is the post's own page.
+    /// post's kind, newest first), `mas-votados` (that list by **Votes**) or `inicio` (the home
+    /// page). Any other value, or none, is the post's own page.
     #[serde(default, rename = "desde")]
     pub from: String,
     /// With a `desde` that names a list, the slug of the **Category** that narrows it. The browser

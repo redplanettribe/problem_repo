@@ -985,7 +985,7 @@ WHERE id BETWEEN '019af5a0-6c00-7000-8000-0000000000e1' AND '019af5a0-6c00-7000-
 
 -- Votes that order the sample Solutions otherwise than by newest, with ties: 4 has 3; 12 and 2
 -- have 2; 20, 15, 8 and 1 have 1; the rest none. So seven have one, more than the six a section of
--- the home page is to show, and the oldest of the last tie, 1, is the one left out. Of the three that
+-- the home page shows, and the oldest of the last tie, 1, is the one left out. Of the three that
 -- address the Problem 1, said in the order 2, 3, 4, the most voted is the last said.
 -- vecina voted for 4, 12 and 20 and not for the others, so logged in as her a list shows
 -- Solutions she voted for and Solutions she did not. The Hidden 6 has none.

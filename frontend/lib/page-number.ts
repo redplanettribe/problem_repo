@@ -9,7 +9,7 @@ const LAST_PAGE_THE_API_TAKES = 2 ** 32 - 1;
 /**
  * The page of a list a `pagina` in the query names: 1 when there is none, and the 404 page
  * when it is not a number from 1, so `?pagina=1` and no `pagina` are the same page and
- * anything else names none. The home list, a Public page and /buscar read their `pagina` here.
+ * anything else names none. The lists, a Public page and /buscar read their `pagina` here.
  */
 export function pageNumber(pagina: string | string[] | undefined): number {
   if (pagina === undefined) return 1;

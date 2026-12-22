@@ -859,7 +859,7 @@ async fn at_visible_name(
 /// answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
 /// `/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the
 /// `pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;
-/// anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+/// `inicio`, the home page, `/#solucion-<number>`; anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
 /// same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
 /// posted, and the Solution's last change does not move. The first check that fails answers, and
 /// nothing changes on any refusal. Nobody is logged in: `Location` is
@@ -1753,7 +1753,7 @@ async fn at_stored_name(
 }
 
 /// The logged-in Member removes a Solution they posted, which is erased at once, then the browser
-/// is sent to the home list.
+/// is sent to the home page.
 ///
 /// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
 /// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.

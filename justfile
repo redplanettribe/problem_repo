@@ -182,10 +182,10 @@ smoke $url $version=`git rev-parse HEAD`:
         grep -qE -- "$1" <<<"${html}" || fail "/ has no $2"
     }
     expect '<html lang="es"' 'lang="es"'
-    expect '<title>Problemas de la comunidad \| Problem Repository</title>' 'expected <title>'
+    expect '<title>Problemas y Soluciones de la comunidad \| Problem Repository</title>' 'expected <title>'
     expect '<meta name="description" content="[^"]+"' 'meta description'
     expect '<link rel="canonical" href="https?://[^"]+"' 'canonical link'
-    expect '<meta property="og:title" content="Problemas de la comunidad"' 'og:title'
+    expect '<meta property="og:title" content="Problemas y Soluciones de la comunidad"' 'og:title'
     expect '<meta property="og:description" content="[^"]+"' 'og:description'
     expect '<meta property="og:url" content="https?://[^"]+"' 'og:url'
     expect '<meta property="og:type" content="website"' 'og:type'

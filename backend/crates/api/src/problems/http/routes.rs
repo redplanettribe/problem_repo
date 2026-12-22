@@ -917,11 +917,13 @@ async fn at_stored_title(
 ///
 /// The pill is a plain HTML form that posts here, so every answer but a malformed or
 /// cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
-/// it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
-/// the list by Votes, `/?orden=votos#problema-<number>`, at `/problemas` when a `categoria` or an
-/// `etiqueta` beside it narrows the list; anything else, or nothing, the Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
-/// Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
-/// vote for a Problem they posted, and the Problem's last change does not move. The checks run
+/// it was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;
+/// `mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the
+/// `categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,
+/// `/#problema-<number>`; anything else, or nothing, the Problem's page,
+/// `/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the
+/// same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they
+/// posted, and the Problem's last change does not move. The checks run
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
 /// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
 /// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the

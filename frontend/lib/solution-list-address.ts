@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { ListOrder } from "@/lib/api/problems";
 import { type SolutionListPage, listSolutions } from "@/lib/api/solutions";
-import type { VotedFrom } from "@/lib/api/votes";
 import {
   type ListView,
   listOrderOf,
@@ -29,29 +28,19 @@ export function solutionListPath(
   return viewAddress(SOLUTION_LIST_PATH, view, page);
 }
 
-/** Page `page` of `view`, as the pill of a card on it names it to the API, which returns there. */
-export function votedInSolutionList(view: ListView, page: number): VotedFrom {
-  return {
-    desde: view.order === "votes" ? "mas-votados" : "lista",
-    ...(view.category !== undefined && { categoria: view.category }),
-    ...(view.tag !== undefined && { etiqueta: view.tag }),
-    ...(page > 1 && { pagina: String(page) }),
-  };
-}
-
 /**
  * Page `page` of the list, read once per request for the metadata and the page. What the API
  * answers 404 for (a Category it does not hold, a Tag no visible Solution carries) and a page
  * past the last are the 404 page, thrown before anything renders, as the list of Problems' are;
  * an empty list has its one page.
  */
-const solutionListAt = cache(
+export const solutionListAt = cache(
   // React's cache tells its arguments apart by identity, so the view comes as its fields.
   async (
     order: ListOrder,
     page: number,
-    category: string | undefined,
-    tag: string | undefined,
+    category?: string,
+    tag?: string,
   ): Promise<SolutionListPage> => {
     const list = await listSolutions(order, page, { category, tag });
     if (list === null || page > lastPageOf(list)) notFound();

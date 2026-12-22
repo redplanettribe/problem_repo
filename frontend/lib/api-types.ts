@@ -1087,11 +1087,13 @@ export interface paths {
          *     was pressed.
          * @description The pill is a plain HTML form that posts here, so every answer but a malformed or
          *     cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
-         *     it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
-         *     the list by Votes, `/?orden=votos#problema-<number>`, at `/problemas` when a `categoria` or an
-         *     `etiqueta` beside it narrows the list; anything else, or nothing, the Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
-         *     Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
-         *     vote for a Problem they posted, and the Problem's last change does not move. The checks run
+         *     it was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;
+         *     `mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the
+         *     `categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,
+         *     `/#problema-<number>`; anything else, or nothing, the Problem's page,
+         *     `/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the
+         *     same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they
+         *     posted, and the Problem's last change does not move. The checks run
          *     in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
          *     logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
          *     older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
@@ -1592,7 +1594,7 @@ export interface paths {
         put?: never;
         /**
          * The logged-in Member removes a Solution they posted, which is erased at once, then the browser
-         *     is sent to the home list.
+         *     is sent to the home page.
          * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
          *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
          *     The Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and
@@ -1667,7 +1669,7 @@ export interface paths {
          *     answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
          *     `/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the
          *     `pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;
-         *     anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+         *     `inicio`, the home page, `/#solucion-<number>`; anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
          *     same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
          *     posted, and the Solution's last change does not move. The first check that fails answers, and
          *     nothing changes on any refusal. Nobody is logged in: `Location` is
@@ -2868,8 +2870,8 @@ export interface components {
             categoria?: string;
             /**
              * @description Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
-             *     post's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or
-             *     none, is the post's own page.
+             *     post's kind, newest first), `mas-votados` (that list by **Votes**) or `inicio` (the home
+             *     page). Any other value, or none, is the post's own page.
              */
             desde?: string;
             /** @description The **Tag** that narrows that list, in the same way. */
