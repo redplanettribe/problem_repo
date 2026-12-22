@@ -4,13 +4,12 @@ import { ProblemList } from "@/components/problem-list";
 import { SolutionList } from "@/components/solution-list";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { currentMember } from "@/lib/api/members";
-import { SOLUTION_POSTING_PATH } from "@/lib/api/solutions";
 import type { VotedFrom } from "@/lib/api/votes";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { isKeyOf } from "@/lib/is-key-of";
-import { listAt, listPath, redirectOldListAddress } from "@/lib/list-address";
+import { listAt, redirectOldListAddress } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { solutionListAt, solutionListPath } from "@/lib/solution-list-address";
+import { solutionListAt } from "@/lib/solution-list-address";
 import { HomeSection } from "./_components/home-section";
 
 // The two outcomes of a removal, each with the notice of the kind of post removed.
@@ -66,12 +65,11 @@ export default async function HomePage({
 }) {
   const query = await searchParams;
   redirectOldListAddress(query);
-  const [problems, solutions, member, t, tPosting] = await Promise.all([
+  const [problems, solutions, member, t] = await Promise.all([
     listAt({ order: "votes" }, 1),
     solutionListAt("votes", 1),
     currentMember(),
     getTranslations("HomePage"),
-    getTranslations("PostingLinks"),
   ]);
   // Where the API lands a Member who just removed a Problem or a Solution they posted, consent or
   // not: the notice that it worked is theirs to read, so a Member on an older consent is let
@@ -116,13 +114,7 @@ export default async function HomePage({
         <p>{t("intro")}</p>
       </header>
       <div className="home-sections">
-        <HomeSection
-          kind="problems"
-          listHref={listPath()}
-          postHref="/publicar"
-          postLabel={tPosting("problem")}
-          isEmpty={problems.items.length === 0}
-        >
+        <HomeSection kind="problems" isEmpty={problems.items.length === 0}>
           <ProblemList
             problems={problems.items.slice(0, SHOWN)}
             loggedIn={loggedIn}
@@ -130,13 +122,7 @@ export default async function HomePage({
             heading="h3"
           />
         </HomeSection>
-        <HomeSection
-          kind="solutions"
-          listHref={solutionListPath()}
-          postHref={SOLUTION_POSTING_PATH}
-          postLabel={tPosting("solution")}
-          isEmpty={solutions.items.length === 0}
-        >
+        <HomeSection kind="solutions" isEmpty={solutions.items.length === 0}>
           <SolutionList
             solutions={solutions.items.slice(0, SHOWN)}
             loggedIn={loggedIn}

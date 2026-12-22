@@ -1429,11 +1429,6 @@ expect_page "${card}" "card of Problem ${number}, filed under Movilidad y transp
 expect_page 'id="problema-1"' "the seed's Problem 1"
 expect_page 'id="problema-18"' "the seed's Problem 18"
 [[ "${E2E_BODY}" != *'id="problema-13"'* ]] || fail "${E2E_PAGE} shows the seed's 13, which carries no Tag buses"
-# A press of a pill on a narrowed list names no list to come back to, so it lands on the
-# Problem's page.
-look_within "${CARD[@]}"
-read_form
-! form_has desde || fail "the pill of Problem ${number} on a narrowed list sends desde"
 pass
 
 # The seed files under economia only its Hidden 3.
@@ -3878,15 +3873,18 @@ for section in "problems problema" "solutions solucion"; do
 done
 pass
 
-check "a Vote from a later page of the list of Problems comes back to that page, at the card"
-for turn in 1 2; do
-    open_page "/problemas?pagina=2"
+check "a Vote from a later page of the list of Problems, or from a narrowed one, comes back to that same list, at the card"
+for page in "/problemas?pagina=2" "/problemas?categoria=movilidad&etiqueta=buses&orden=votos"; do
+    open_page "${page}"
     listed="$(card_numbers | head -n 1)"
-    look_within_problem_card "${listed}"
-    read_form desde
-    press
-    [[ "$(location_path "${E2E_LOCATION}")" == "/problemas?pagina=2#problema-${listed}" ]] ||
-        fail "press ${turn} of the pill on /problemas?pagina=2 led to ${E2E_LOCATION}"
+    for turn in 1 2; do
+        open_page "${page}"
+        look_within_problem_card "${listed}"
+        read_form desde
+        press
+        [[ "$(location_path "${E2E_LOCATION}")" == "${page}#problema-${listed}" ]] ||
+            fail "press ${turn} of the pill on ${page} led to ${E2E_LOCATION}"
+    done
 done
 pass
 

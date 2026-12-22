@@ -92,13 +92,13 @@ export default async function ProblemListPage({
         )
       }
     >
-      {/* A press of a pill on the whole list comes back to its page, at the card; on a narrowed
-          one it lands on the Problem's page, as in the search results. Logged out, the pill leads
-          to the login that comes back to the Problem, or to the list by Votes. */}
+      {/* A press of a pill comes back to the same page of the same list, at the card. Logged out,
+          the pill leads to the login that comes back to the Problem, or, from the whole list by
+          Votes, to that list. */}
       <ProblemList
         problems={list.items}
         loggedIn={member !== null}
-        from={narrowed ? undefined : votedInList(view, page)}
+        from={votedInList(view, page)}
         loginPath={
           !narrowed && view.order === "votes"
             ? "/entrar?destino=mas-votados"

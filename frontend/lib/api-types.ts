@@ -784,7 +784,7 @@ export interface paths {
         put?: never;
         /**
          * The logged-in Member removes a Problem they posted, which is erased at once, then the
-         *     browser is sent to the list.
+         *     browser is sent to the home page.
          * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
          *     so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
          *     row, its Votes, every statement that a Solution addresses it and the Reports about it are
@@ -3273,7 +3273,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            /** @description The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/problemas?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3597,7 +3597,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/problemas?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

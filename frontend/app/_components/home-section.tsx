@@ -1,6 +1,19 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { SOLUTION_POSTING_PATH } from "@/lib/api/solutions";
+import { listPath } from "@/lib/list-address";
+import { solutionListPath } from "@/lib/solution-list-address";
+
+// Where each section's links lead, and which of the posting links' labels its button has.
+const SECTIONS = {
+  problems: { list: listPath(), post: "/publicar", posting: "problem" },
+  solutions: {
+    list: solutionListPath(),
+    post: SOLUTION_POSTING_PATH,
+    posting: "solution",
+  },
+} as const;
 
 /**
  * One of the home page's two sections, of the Problems or of the Solutions: its heading, the button
@@ -9,32 +22,30 @@ import type { ReactNode } from "react";
  */
 export async function HomeSection({
   kind,
-  listHref,
-  postHref,
-  postLabel,
   isEmpty,
   children,
 }: {
-  kind: "problems" | "solutions";
-  listHref: string;
-  postHref: string;
-  postLabel: string;
+  kind: keyof typeof SECTIONS;
   isEmpty: boolean;
   /** The cards. */
   children: ReactNode;
 }) {
-  const t = await getTranslations(`HomePage.${kind}`);
+  const [t, tPosting] = await Promise.all([
+    getTranslations(`HomePage.${kind}`),
+    getTranslations("PostingLinks"),
+  ]);
+  const { list, post, posting } = SECTIONS[kind];
   const headingId = `home-${kind}`;
   return (
     <section aria-labelledby={headingId}>
       <header className="home-section-header">
         <h2 id={headingId}>{t("heading")}</h2>
-        <Link className="button" href={postHref}>
-          {postLabel}
+        <Link className="button" href={post}>
+          {tPosting(posting)}
         </Link>
         <p>
           {t.rich("all", {
-            list: (chunks) => <Link href={listHref}>{chunks}</Link>,
+            list: (chunks) => <Link href={list}>{chunks}</Link>,
           })}
         </p>
       </header>

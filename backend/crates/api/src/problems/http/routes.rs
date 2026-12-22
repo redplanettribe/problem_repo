@@ -1078,7 +1078,7 @@ async fn vote(
 }
 
 /// The logged-in Member removes a Problem they posted, which is erased at once, then the
-/// browser is sent to the list.
+/// browser is sent to the home page.
 ///
 /// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
 /// so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's

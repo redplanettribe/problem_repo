@@ -25,7 +25,7 @@ export async function RemovalConfirmation({
         <p>{question}</p>
       </header>
       {/* A plain form the browser itself posts to the Rust API, which erases the post and answers
-          303 to the list; it works without JavaScript. A second press answers the same. */}
+          303 to the home page; it works without JavaScript. A second press answers the same. */}
       <form className="form" method="post" action={action}>
         <button type="submit">{t("confirm")}</button>
       </form>
