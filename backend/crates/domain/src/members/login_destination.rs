@@ -16,8 +16,8 @@ pub enum LoginDestination {
     /// The block on one **Problem's** page that proposes a **Solution** for it:
     /// `solucion-para-<number>`.
     ProposingBlock(DestinationNumber),
-    /// The page of one **Solution**, where a **Vote** on it pressed there or in a list newest
-    /// first returns: `solucion-<number>`.
+    /// The page of one **Solution**, where a **Vote** on it pressed there or on its card in any list
+    /// returns: `solucion-<number>`.
     SolutionPage(DestinationNumber),
     /// The block on one **Solution's** page where a **Member** says that it addresses another
     /// **Problem**: `otro-problema-<number>`, the **Solution's**.

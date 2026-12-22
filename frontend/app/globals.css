@@ -196,7 +196,7 @@ a {
   text-decoration: none;
 }
 
-/* A Problem's count of Votes and the button that casts or withdraws one: outlined until the
+/* A post's count of Votes and the button that casts or withdraws one: outlined until the
    Member votes, filled once they have. */
 .vote-pill-form {
   flex: none;
