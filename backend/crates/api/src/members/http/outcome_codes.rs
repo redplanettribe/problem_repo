@@ -65,7 +65,8 @@ pub enum LoginPageError {
     #[serde(rename = "cerrado")]
     SendingClosed,
     /// The form of the **Username** page was sent with no live **Pending login**, most likely
-    /// because its hour passed.
+    /// because its hour passed. The site sends it too, when the code page or the **Username** page is
+    /// opened after that hour.
     #[serde(rename = "caducado")]
     NoPendingLogin,
 }

@@ -65,11 +65,7 @@ pub fn invalid_address(destination: Option<LoginDestination>) -> Response {
 /// in whole minutes, rounded up. The form passes `destination` on again.
 pub fn too_many(wait: Duration, destination: Option<LoginDestination>) -> Response {
     let minutes = ((wait.whole_seconds() + 59) / 60).max(1);
-    back_to_login_page(
-        LoginPageError::TooMany,
-        Some(minutes_in_query(minutes)),
-        destination,
-    )
+    back_to_login_page(LoginPageError::TooMany, Some(minutes), destination)
 }
 
 /// Back to the form: no code can be sent right now, to anyone. The form passes `destination`
@@ -232,14 +228,14 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     )
 }
 
-/// Back to the login page with `code`, the `wait` when a cap refused, and `destination`'s code, so
+/// Back to the login page with `code`, the minutes to wait when a cap refused, and `destination`'s code, so
 /// the form passes it on again.
 fn back_to_login_page(
     code: LoginPageError,
-    wait: Option<String>,
+    minutes: Option<i64>,
     destination: Option<LoginDestination>,
 ) -> Response {
-    let refused = with_parameter(with_code(LOGIN_PAGE, code), wait);
+    let refused = with_parameter(with_code(LOGIN_PAGE, code), minutes.map(minutes_in_query));
     see_other(with_parameter(
         refused,
         destination.map(destination_in_query),

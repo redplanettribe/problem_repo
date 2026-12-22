@@ -97,7 +97,7 @@ export function avatarPath(key: string): string {
 export type ProfilePageError = components["schemas"]["ProfilePageError"];
 export type ProfilePageNotice = components["schemas"]["ProfilePageNotice"];
 
-/** The outcome codes the API sends the browser to each page of logging in with, and to consent. */
+/** The outcome codes of the login, code, Username and re-consent pages, as `error` and `aviso`. */
 export type LoginPageError = components["schemas"]["LoginPageError"];
 export type LoginCodePageError = components["schemas"]["LoginCodePageError"];
 export type LoginCodePageNotice = components["schemas"]["LoginCodePageNotice"];

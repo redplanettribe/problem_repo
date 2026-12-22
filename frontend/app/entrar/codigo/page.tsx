@@ -57,19 +57,18 @@ export default async function LoginCodePage({
     getTranslations("LoginCodePage"),
   ]);
 
-  const refusal = readOutcome(ERRORS, query.error);
+  const { copy: refusal, unknown } = readOutcome(ERRORS, query.error);
   const notice = readOutcome(NOTICES, query.aviso);
 
   if (!attempt) {
     // Without an attempt there is no address to show, so no form either. The API sends a code
     // typed in such a browser back here to say why: its attempt is gone, or it never had a
     // login cookie. Anyone else has nothing to do on this page.
-    const said =
-      refusal.copy && !refusal.copy.withAttempt ? refusal.copy.copy : null;
-    if (!said && !refusal.unknown) redirect("/entrar");
+    const said = refusal && !refusal.withAttempt ? refusal.copy : null;
+    if (!said && !unknown) redirect("/entrar");
     return (
       <main className="page">
-        {refusal.unknown && <UnknownRefusal />}
+        {unknown && <UnknownRefusal />}
         <header className="page-header">
           <h1>{t("title")}</h1>
         </header>
@@ -97,13 +96,13 @@ export default async function LoginCodePage({
   let error: string | undefined;
   if (codeIsVoid) {
     error = t("errors.void");
-  } else if (refusal.copy?.withAttempt) {
-    error = t(refusal.copy.copy, { tries: attempt.triesLeft });
+  } else if (refusal?.withAttempt) {
+    error = t(refusal.copy, { tries: attempt.triesLeft });
   }
 
   return (
     <main className="page">
-      {refusal.unknown && <UnknownRefusal />}
+      {unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
         <p>

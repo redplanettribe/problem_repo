@@ -2111,7 +2111,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
 - **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs` or `solutions/http/proposing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
-  The `etiqueta` that narrows a list is another parameter, which belongs to the list's address.
+  The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
   A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`).
   Each block of a **Problem's** page reads the code against its own part of the map, and the page against the whole, so that it alone tells an unknown code, once.

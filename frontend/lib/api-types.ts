@@ -168,9 +168,10 @@ export interface paths {
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
          *     The checks run in this order, and the first that fails answers: the browser carries a login
-         *     cookie; what was typed is 6 digits; the login attempt the cookie names is there and its code
-         *     still works; and the code is the one that was sent. When one fails, nobody is logged in and
-         *     `Location` is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. A right code for
+         *     cookie; what was typed is 6 digits; the login attempt the cookie names is there; its code still
+         *     works; and the code is the one that was sent. When one fails, nobody is logged in and `Location`
+         *     is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. An attempt that already is a
+         *     live Pending login leads to `/entrar/nombre` before its code is judged. A right code for
          *     an address that is no Member's Login starts no session: the login attempt becomes a Pending
          *     login, held for an hour, and `Location` is `/entrar/nombre`.
          */
@@ -362,10 +363,11 @@ export interface paths {
          *     `/entrar` with a code of `LoginPageError` as `error`. The address became a Member's Login
          *     meanwhile, from another browser: what was typed is ignored, and the browser is logged in as that
          *     Member. The rest lead to `/entrar/nombre`, with a code of `UsernamePageError` as `error` and the
-         *     start of what was typed in `nombre`: the Username breaks a rule, or is reserved or offensive; a
-         *     box is not ticked; the Username is taken or retired. Whoever is logged in, a new Member or that
-         *     one, is sent to the home page, `/`, with an `aviso` of `HomePageNotice`, or to the destination
-         *     the Pending login keeps, with none.
+         *     start of what was typed in `nombre`: the Username breaks a rule, of its characters, of its
+         *     length, then of its first and last character; it is reserved or offensive; a box is not ticked;
+         *     it is taken or retired. Whoever is logged in, a new Member or that one, is sent to the home
+         *     page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
+         *     with none.
          */
         post: operations["becomeMember"];
         delete?: never;
