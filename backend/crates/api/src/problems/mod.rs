@@ -17,6 +17,7 @@
 //! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
 //! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, its address on the site, and the outcome codes of its
+//! page, where the forms about its **Images**, its **Reports** and its **Solutions** lead, and of its
 //! edit page, where a **Blocked** **Member** who sends an **Image** is led, and the notices of the
 //! home page, where joining, leaving the site and removing a **Solution** lead too; the
 //! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
@@ -41,11 +42,12 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, HomePageNotice, ListOrderParams, Narrowed, PillPressed, PostingStateResponse,
-    ProblemEditPageError, ProblemFormCode, SearchParams, VoteAction, VoteForm,
-    category_refusal_code, duplicate_in_query, log_posting_cap, log_problem_posted, post_number,
-    posting_cap_code, problem_number_path, problem_path, problem_refusal_code, public_page_routes,
-    routes, tag_cap_code, tag_refusal,
+    CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed, PillPressed,
+    PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode, ProblemPageError,
+    ProblemPageNotice, SearchParams, VoteAction, VoteForm, category_refusal_code,
+    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, posting_cap_code,
+    problem_number_path, problem_path, problem_refusal_code, public_page_routes, routes,
+    tag_cap_code, tag_refusal,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

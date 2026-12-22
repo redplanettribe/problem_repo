@@ -51,7 +51,8 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
 /// changes nothing in the answer. Once the whole site has stored 30 Reports in an hour or 100 in a
 /// day, the next ones are stored and not emailed until the window rolls over; the one that filled
 /// the cap warned the Operator. A Report the site received is answered `303` to the Problem's page
-/// with `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second
+/// with an `aviso` of `ProblemPageNotice`, and so is one that fills the honeypot, which is
+/// discarded, and a second
 /// one of the same Problem from the same client within 24 hours, which is not stored twice.
 /// Reports about Solutions count toward the same caps.
 ///
@@ -71,7 +72,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         (
             status = SEE_OTHER,
             description = "The Report was received and `Location` is the Problem's page with \
-                           `aviso=reporte`; or it was refused and `Location` is the Report \
+                           an `aviso`; or it was refused and `Location` is the Report \
                            form with an `error`; or no visible Problem has the number and \
                            `Location` is `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
@@ -231,7 +232,7 @@ async fn receive(
             number = post.number,
             "a Report that filled the honeypot was discarded"
         );
-        return Ok(report_outcome::received(&post.page));
+        return Ok(report_outcome::received(post.id.kind, &post.page));
     }
     let typed = TypedReport {
         reason: &form.reason,
@@ -265,7 +266,7 @@ fn answer(
     match received {
         Ok(ReportReceived::Stored) => {
             tracing::info!(kind, number, "a Report was stored");
-            Ok(report_outcome::received(&post.page))
+            Ok(report_outcome::received(post.id.kind, &post.page))
         }
         Ok(ReportReceived::StoredFillingSiteCap(cap)) => {
             tracing::warn!(
@@ -275,7 +276,7 @@ fn answer(
                 window_hours = cap.window().whole_hours(),
                 "a Report filled the site-wide cap; later ones are stored and not emailed"
             );
-            Ok(report_outcome::received(&post.page))
+            Ok(report_outcome::received(post.id.kind, &post.page))
         }
         Ok(ReportReceived::StoredOverSiteCap) => {
             tracing::info!(
@@ -283,9 +284,9 @@ fn answer(
                 number,
                 "a Report was stored and not emailed: the site is over its cap"
             );
-            Ok(report_outcome::received(&post.page))
+            Ok(report_outcome::received(post.id.kind, &post.page))
         }
-        Ok(ReportReceived::Repeat) => Ok(report_outcome::received(&post.page)),
+        Ok(ReportReceived::Repeat) => Ok(report_outcome::received(post.id.kind, &post.page)),
         Err(SendReportError::Refused(error)) => Ok(report_outcome::refused(&post.page, error)),
         Err(SendReportError::TooMany) => Ok(report_outcome::too_many(&post.page)),
         Err(SendReportError::Repository(error)) => Err(error.into()),

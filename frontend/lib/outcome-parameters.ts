@@ -9,6 +9,8 @@ const MINUTES = "minutos";
 const HOURS = "horas";
 const POSTED_BEFORE = "numero";
 const TAG = "etiqueta";
+/** The site writes this one too, when the second step of proposing leads back to the first. */
+export const ADDRESSING_SOLUTION = "solucion";
 
 // No wait is longer than a day, which the login page says in minutes: four digits.
 const COUNT = /^[1-9][0-9]{0,3}$/;
@@ -25,13 +27,22 @@ export function waitIn(query: Query): Wait | null {
   return hours === null ? null : { hours };
 }
 
-/** The number of the Problem the Member had posted already, which a duplicate names. */
-export function postedBeforeIn(query: Query): number | null {
-  const number = query[POSTED_BEFORE];
+// The number of a post, or null when the address names none.
+function numberIn(number: string | string[] | undefined): number | null {
   // A number alone, not the segment of an address, which may go on after a hyphen.
   return typeof number === "string" && !number.includes("-")
     ? postNumberIn(number)
     : null;
+}
+
+/** The number of the Problem the Member had posted already, which a duplicate names. */
+export function postedBeforeIn(query: Query): number | null {
+  return numberIn(query[POSTED_BEFORE]);
+}
+
+/** The number of the Solution that already addresses the Problem it was proposed for. */
+export function addressingSolutionIn(query: Query): number | null {
+  return numberIn(query[ADDRESSING_SOLUTION]);
 }
 
 // How much of the Tag a refusal names a page shows: the API cuts it to 40 characters already, and

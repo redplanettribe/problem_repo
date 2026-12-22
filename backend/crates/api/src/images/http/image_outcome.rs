@@ -20,7 +20,10 @@ use domain::problems::{CapReached, PostKind, PostNumber};
 use super::outcome_codes::ImagePageError;
 use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 use crate::http::wait::wait_in_query;
-use crate::problems::{ProblemEditPageError, ProblemFormCode, problem_number_path, problem_path};
+use crate::problems::{
+    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
+    problem_number_path, problem_path,
+};
 use crate::solutions::{solution_number_path, solution_path};
 
 /// The page of the post an **Image** hangs from, at its address as stored.
@@ -43,30 +46,31 @@ impl PostPage {
         }
     }
 
-    /// The word the addresses and codes of this kind say an **Image** with.
-    const fn word(&self) -> &'static str {
-        match self.kind {
-            PostKind::Problem => "foto",
-            PostKind::Solution => "imagen",
-        }
-    }
-
     /// `<page>/foto`, or `<page>/imagen`: the form that adds an **Image** to the post.
     fn form(&self) -> String {
-        format!("{}/{}", self.path, self.word())
+        let word = match self.kind {
+            PostKind::Problem => "foto",
+            PostKind::Solution => "imagen",
+        };
+        format!("{}/{word}", self.path)
     }
 }
 
-/// The post's page, which says the **Image** was added: `aviso=foto-agregada`, or
-/// `aviso=imagen-agregada` for a **Solution**.
+/// The post's page, which says the **Image** was added.
 pub fn added(page: &PostPage) -> Response {
-    see_other(format!("{}?aviso={}-agregada", page.path, page.word()))
+    match page.kind {
+        PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageAdded),
+        // The page of a Solution has no set of codes yet, here and below (spec #388).
+        PostKind::Solution => see_other(format!("{}?aviso=imagen-agregada", page.path)),
+    }
 }
 
-/// The post's page, which says the **Image** was deleted: `aviso=foto-eliminada`, or
-/// `aviso=imagen-eliminada` for a **Solution**.
+/// The post's page, which says the **Image** was deleted.
 pub fn deleted(page: &PostPage) -> Response {
-    see_other(format!("{}?aviso={}-eliminada", page.path, page.word()))
+    match page.kind {
+        PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageDeleted),
+        PostKind::Solution => see_other(format!("{}?aviso=imagen-eliminada", page.path)),
+    }
 }
 
 /// As the edit route answers a **Blocked** **Member**: the edit page, which says they are
@@ -86,7 +90,13 @@ pub fn blocked(page: &PostPage) -> Response {
 /// As the edit route answers a **Hidden** post: its page, which says a **Hidden** one cannot be
 /// changed.
 pub fn hidden(page: &PostPage) -> Response {
-    see_other(format!("{}?error=edicion-oculto", page.path))
+    match page.kind {
+        PostKind::Problem => see_other_with_code(
+            &page.path,
+            ProblemPageError::Edit(HiddenPostCode::NotEditable),
+        ),
+        PostKind::Solution => see_other(format!("{}?error=edicion-oculto", page.path)),
+    }
 }
 
 /// As the edit route answers a number no post this **Member** posted has: `/problemas/<number>`

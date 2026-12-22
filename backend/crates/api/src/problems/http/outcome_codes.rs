@@ -7,6 +7,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
+use crate::solutions::{ProposingCode, WithdrawalCode};
 
 /// Why a post sent from `/publicar` was refused.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -45,6 +46,71 @@ pub enum ProblemEditPageError {
 
 impl OutcomeCode for ProblemEditPageError {
     const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why a form that leads to the page of a **Problem** was refused. The browser does not send the
+/// fragment, so every block of the page reads the same `error`: each has an enum of its own here.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum ProblemPageError {
+    /// A step of proposing a **Solution** was refused, which the block "Proponer una Solución"
+    /// says.
+    Proposing(ProposingCode),
+    /// The pill of the page was pressed, and its **Vote** neither cast nor withdrawn.
+    Vote(VoteCode),
+    /// "Quitar de este Problema" was pressed, and the **Solution** still addresses the **Problem**.
+    Withdrawal(WithdrawalCode),
+    /// What its poster sent would change a **Hidden** **Problem**.
+    Edit(HiddenPostCode),
+}
+
+impl OutcomeCode for ProblemPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// What was done just before the browser was sent to the page of a **Problem**. The Images, the
+/// Reports and the Solutions features send theirs too.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum ProblemPageNotice {
+    /// The **Member** posted the **Problem**, or the same one within the last 10 minutes.
+    #[serde(rename = "publicado")]
+    Posted,
+    /// Its poster saved the edit form, whether or not it changed anything.
+    #[serde(rename = "editado")]
+    Edited,
+    /// The site received a **Report** about it, stored or not, so that a script cannot tell which.
+    #[serde(rename = "reporte")]
+    Reported,
+    /// Its poster added an **Image**.
+    #[serde(rename = "foto-agregada")]
+    ImageAdded,
+    /// Its poster deleted an **Image**.
+    #[serde(rename = "foto-eliminada")]
+    ImageDeleted,
+    /// A **Member** posted a **Solution** for it, or the same one within the last 10 minutes.
+    #[serde(rename = "solucion-publicada")]
+    SolutionPosted,
+    /// A **Member** said that a **Solution** already on the site addresses it, or said the same
+    /// within the last 10 minutes.
+    #[serde(rename = "solucion-enlazada")]
+    SolutionAddresses,
+    /// The **Member** who said that a **Solution** addresses it undid that, or nobody said it any
+    /// more.
+    #[serde(rename = "solucion-desenlazada")]
+    SolutionWithdrawn,
+}
+
+impl OutcomeCode for ProblemPageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// Why a **Hidden** post was left as it was: a maintainer is reviewing it.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum HiddenPostCode {
+    /// Its poster sent an edit or an **Image** for it. Judged after whether they are **Blocked**,
+    /// and before what was sent.
+    #[serde(rename = "edicion-oculto")]
+    NotEditable,
 }
 
 /// Why a form sent from the home page was refused.

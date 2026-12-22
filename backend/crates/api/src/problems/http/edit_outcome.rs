@@ -12,9 +12,12 @@ use domain::problems::application::EditedProblem;
 use domain::problems::{CategoryError, ProblemError, TagCapReached, TagError};
 
 use super::address::problem_path;
-use super::outcome_codes::{ProblemEditPageError, ProblemFormCode, TagsCode};
+use super::outcome_codes::{
+    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
+    TagsCode,
+};
 use super::posting_outcome::{duplicate_in_query, tag_in_query, tag_wait_in_query};
-use crate::http::redirect::{see_other, with_code, with_parameter};
+use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 
 // Nobody logged in, and no Problem this Member posted, are answered as for a removal.
 pub use super::removal_outcome::{log_in_first, no_problem};
@@ -23,7 +26,7 @@ pub use super::removal_outcome::{log_in_first, no_problem};
 /// were saved: they were, or there was nothing to change.
 pub fn saved(problem: &EditedProblem) -> Response {
     let page = problem_path(problem.number, &problem.title);
-    see_other(format!("{page}?aviso=editado"))
+    see_other_with_code(&page, ProblemPageNotice::Edited)
 }
 
 /// The edit page of the **Problem** numbered `number` and titled `title` as stored, which says
@@ -73,7 +76,7 @@ pub fn tag_cap_reached(number: i64, title: &str, reached: TagCapReached) -> Resp
 /// The **Problem's** page, which says a **Hidden** **Problem** cannot be edited.
 pub fn hidden(number: i64, title: &str) -> Response {
     let page = problem_path(number, title);
-    see_other(format!("{page}?error=edicion-oculto"))
+    see_other_with_code(&page, ProblemPageError::Edit(HiddenPostCode::NotEditable))
 }
 
 /// `/problemas/<number>-<slug>/editar`, the edit page of the **Problem**, told `error`.

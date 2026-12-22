@@ -20,7 +20,8 @@
 //! The Members feature takes from here where a login on the way to proposing a **Solution**
 //! lands, and one on the way to a **Solution's** own page or to its block that says it addresses
 //! another **Problem**, and how many **Solutions** a **Member**
-//! posted, which the Problems feature takes too, with how many a **Problem** has.
+//! posted, which the Problems feature takes too, with how many a **Problem** has, and the outcome
+//! codes of proposing a **Solution** and of undoing it, which the set of a **Problem's** page nests.
 //! The Reports feature takes the read that finds a **Solution** among those anyone may see, and
 //! its address. The Images feature takes both too, for the pages its forms answer with, and
 //! whether an **Image** hangs from a **Solution** the reader sees; a removal deletes a
@@ -34,8 +35,8 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    addressing_block_path, proposing_block_path, public_page_routes, routes, solution_number_path,
-    solution_path, solution_routes,
+    ProposingCode, WithdrawalCode, addressing_block_path, proposing_block_path, public_page_routes,
+    routes, solution_number_path, solution_path, solution_routes,
 };
 pub use infrastructure::{
     HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number,

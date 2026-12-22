@@ -23,7 +23,10 @@ mod voting;
 
 pub use address::{post_number, problem_number_path, problem_path};
 pub use narrowed::Narrowed;
-pub use outcome_codes::{HomePageNotice, ProblemEditPageError, ProblemFormCode};
+pub use outcome_codes::{
+    HiddenPostCode, HomePageNotice, PostingCapCode, ProblemEditPageError, ProblemFormCode,
+    ProblemPageError, ProblemPageNotice,
+};
 pub use posting_outcome::{
     category_refusal_code, duplicate_in_query, posting_cap_code, problem_refusal_code,
     tag_cap_code, tag_refusal,

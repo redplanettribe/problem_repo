@@ -23,6 +23,7 @@ use super::edit_outcome;
 use super::narrowed::Narrowed;
 use super::outcome_codes::{
     HomePageError, HomePageNotice, PostListPageError, PostingPageError, ProblemEditPageError,
+    ProblemPageError, ProblemPageNotice,
 };
 use super::posting_outcome;
 use super::removal_outcome;
@@ -63,7 +64,9 @@ struct NamedSchemas;
     HomePageNotice,
     PostListPageError,
     PostingPageError,
-    ProblemEditPageError
+    ProblemEditPageError,
+    ProblemPageError,
+    ProblemPageNotice
 )))]
 struct OutcomeCodes;
 
@@ -571,8 +574,8 @@ async fn posting_state(
 /// travels as `etiqueta`, percent-encoded and cut to 40 characters, and the wait of a cap, rounded
 /// up, as `minutos` under an hour and `horas` otherwise, always `horas` for the one on new Tags.
 ///
-/// A Problem posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`; the
-/// one that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email
+/// A Problem posted is answered with its page, `/problemas/<number>-<slug>`, with an `aviso` of
+/// `ProblemPageNotice`; the one that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email
 /// changes nothing.
 #[utoipa::path(
     post,
@@ -585,7 +588,7 @@ async fn posting_state(
         (
             status = SEE_OTHER,
             description = "The Problem was posted, or the same one was moments before, and \
-                           `Location` is its page with `aviso=publicado`; or the post was \
+                           `Location` is its page with an `aviso`; or the post was \
                            refused and `Location` is the login page, the page that asks to \
                            accept the Privacy notice, or the form with an `error`.",
             headers(("Location" = String, description = "The page of the site to show next")),
@@ -739,7 +742,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
 /// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
 /// edit page. No Problem this Member posted has the number: `/problemas/<number>`, which shows the
 /// Problem if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its
-/// page with `error=edicion-oculto`. Every later one leads to the edit page: the text breaks a
+/// page with an `error` of `ProblemPageError`. Every later one leads to the edit page: the text breaks a
 /// rule; the Categories do, as those of a Problem posted before Categories existed, filed under
 /// none, until one is ticked; the Tags do; the Member posted another Problem with the same title
 /// and description; and last, the Tags the edit would create pass the cap on new ones.
@@ -749,7 +752,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
 ///
 /// Saved, or the form once cleaned is exactly what is stored, the Categories and Tags compared as
 /// sets and a Tag whatever its capitals or accents, which writes nothing and marks nothing: the
-/// Problem's page, its slug from the title now stored, with `aviso=editado`.
+/// Problem's page, its slug from the title now stored, with an `aviso` of `ProblemPageNotice`.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -762,7 +765,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         (
             status = SEE_OTHER,
             description = "The edit was saved, or changed nothing, and `Location` is the \
-                           Problem's page with `aviso=editado`; or it was refused and \
+                           Problem's page with an `aviso`; or it was refused and \
                            `Location` is the login page, the page that asks to accept the \
                            Privacy notice, the edit page with an `error`, the Problem's page \
                            with an `error`, or `/problemas/<number>`.",
@@ -929,8 +932,8 @@ async fn at_stored_title(
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
 /// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
 /// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
-/// pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError` and
-/// `PostListPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
+/// pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError`,
+/// `PostListPageError` and `ProblemPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
 /// to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page, and
 /// where a Blocked Member who pressed the pill on the Problem's own page is led too.
 #[utoipa::path(

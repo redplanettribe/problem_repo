@@ -13,7 +13,7 @@ use axum::response::Response;
 use domain::problems::{PostKind, PostNumber};
 
 use super::address::{problem_number_path, problem_path};
-use super::outcome_codes::{HomePageError, PostListPageError, VoteCode};
+use super::outcome_codes::{HomePageError, PostListPageError, ProblemPageError, VoteCode};
 use super::requests::VoteForm;
 use crate::http::redirect::{bare_code, percent_encoded, see_other, with_code};
 use crate::http::site_pages::HOME_PAGE;
@@ -171,10 +171,11 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String
             let page = on
                 .title
                 .map_or_else(|| number_path(post), |title| page_path(post, title));
-            // Built by hand until the pages of a Problem and of a Solution have sets (spec #388).
-            match refused {
-                Some(code) => format!("{page}?error={}", bare_code(code)),
-                None => page,
+            match (refused, post.kind) {
+                (Some(code), PostKind::Problem) => with_code(&page, ProblemPageError::Vote(code)),
+                // Built by hand until the page of a Solution has a set (spec #388).
+                (Some(code), PostKind::Solution) => format!("{page}?error={}", bare_code(code)),
+                (None, _) => page,
             }
         }
     }

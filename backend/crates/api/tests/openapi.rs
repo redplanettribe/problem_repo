@@ -1796,3 +1796,54 @@ fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
         ["motivo", "largo", "correo", "limite"]
     );
 }
+
+#[test]
+fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    let proposing = [
+        "bloqueado",
+        "repositorio-otro-sitio",
+        "limite-comprobaciones",
+        "repositorio-no-encontrado",
+        "repositorio-sin-respuesta",
+        "repositorio-vencido",
+        "ya-atiende",
+        "solucion-no-disponible",
+        "limite-enlazar-minuto",
+        "limite-enlazar-primer-dia",
+        "limite-enlazar-diario",
+        "limite-sitio",
+        "limite-minuto",
+        "limite-primer-dia",
+        "limite-diario",
+    ];
+    let other_blocks = [
+        "voto-bloqueado",
+        "desenlazar-no-disponible",
+        "desenlazar-ajena",
+        "desenlazar-ultima",
+        "edicion-oculto",
+    ];
+    assert_eq!(
+        set("ProblemPageError"),
+        [proposing.as_slice(), &other_blocks].concat()
+    );
+    assert_eq!(
+        set("ProblemPageNotice"),
+        [
+            "publicado",
+            "editado",
+            "reporte",
+            "foto-agregada",
+            "foto-eliminada",
+            "solucion-publicada",
+            "solucion-enlazada",
+            "solucion-desenlazada"
+        ]
+    );
+}

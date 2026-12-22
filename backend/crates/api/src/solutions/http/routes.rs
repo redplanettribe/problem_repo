@@ -94,27 +94,23 @@ fn number_in_path(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// in this order, and the first that fails answers. Nobody is logged in: `Location` is
 /// `/entrar?destino=solucion-para-<number>`, and logging in lands on the block. The Member's
 /// consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from here
-/// on but one returns to the block, `/problemas/<number>-<slug>?error=<code>#proponer`. The
-/// Member is Blocked: `bloqueado`. No Problem anyone can see has the number, as when it is
-/// Hidden, even to the Member who posted it: `Location` is `/problemas/<number>`, which renders
-/// the `404` page. What was typed is no address of a Repository on GitHub, GitLab.com or
-/// Codeberg, an SSH address included: `repositorio-otro-sitio`. The Member checked 20
-/// Repositories in the last 24 hours: `limite-comprobaciones`, with the wait until one more
-/// fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the
-/// check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
-/// a refusal before it counts for nothing, and so does a check that sends the host no request
-/// because its limit is spent. There is no public Repository there, a missing one and a private
-/// one alike: `repositorio-no-encontrado`. The host could not answer, or was sent no request:
-/// `repositorio-sin-respuesta`.
+/// on but one returns to the block, `/problemas/<number>-<slug>#proponer`, with an `error` of
+/// `ProposingCode`, which `ProblemPageError` nests, before the fragment. The Member is Blocked. No
+/// Problem anyone can see has the number, as when it is Hidden, even to the Member who posted it:
+/// `Location` is `/problemas/<number>`, which renders the `404` page. What was typed is no address
+/// of a Repository on a host the site asks. The Member used up the checks of the last 24 hours.
+/// Then the check is counted and the host asked, so it counts whatever the host answers, or if it
+/// cannot; a refusal before it counts for nothing, and so does a check that sends the host no
+/// request because its limit is spent. There is no public Repository there. The host could not
+/// answer, or was sent no request.
 ///
 /// Then what the Repository is on the site, by its host and the host's numeric id, so a renamed one
-/// is recognised by either name. It is a Hidden Solution: `solucion-no-disponible`, its poster told
-/// the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
-/// number. It is one that does not: the cap on saying that a Solution addresses a Problem,
-/// `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
-/// It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems
-/// are from the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
-/// `limite-diario`, each with its wait, so that the Member is told before writing the rest.
+/// is recognised by either name. It is a Hidden Solution. It is a Solution that already addresses
+/// this Problem, whose number travels as `solucion`. It is one that does not, and the cap on saying
+/// that a Solution addresses a Problem is reached. It is no Solution yet, and a cap on posting one
+/// is, counted from the Solutions as those on Problems are from the Problems, and apart from them,
+/// so that the Member is told before writing the rest. The wait of a cap, that of the checks
+/// included, travels rounded up, as `minutos` under an hour and `horas` otherwise.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
@@ -356,14 +352,13 @@ pub(super) async fn proposal_of(
 /// Privacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it
 /// was hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders
 /// the `404` page. The Member has no check of the Repository from the last hour that found it
-/// public: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No
-/// host is asked, and the Repository's path, licence and numeric id are the check's, whatever
+/// public: the block again, `/problemas/<number>-<slug>#proponer`, with an `error` of
+/// `ProposingCode`, which `ProblemPageError` nests, before the fragment. No host is asked, and the Repository's path, licence and numeric id are the check's, whatever
 /// the form sent.
 ///
 /// The Repository is a Solution already: if that one addresses this Problem, `Location` is the
-/// block with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with
-/// no `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told
-/// the same. Of two posts of one Repository at once, one is stored and the other answered so.
+/// block with an `error` and its number, as `solucion`; if it does not, the second step, with no
+/// `error`; if it is Hidden, the block with an `error`, its poster told the same. Of two posts of one Repository at once, one is stored and the other answered so.
 ///
 /// What was typed breaks a rule: `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
@@ -378,18 +373,14 @@ pub(super) async fn proposal_of(
 /// `etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).
 /// They are the Solution's own, whatever the Problem's.
 ///
-/// Then the caps, counted from every Solution stored in a rolling window, a Hidden one and the
-/// record of a Removed one included, and never from the Problems: the whole site has taken 60
-/// Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
-/// last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
-/// `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
-/// that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
-/// `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
+/// Then the caps on posting, counted from the Solutions and never from the Problems, the whole
+/// site's first: `Location` is the block with an `error` and the wait until one more fits, rounded
+/// up, as `minutos` under an hour and `horas` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
 /// the Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and
 /// Solutions together: the second step with `error=limite-etiquetas&horas=<n>`.
 ///
-/// A Solution posted is answered with the Problem's page,
-/// `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
+/// A Solution posted is answered with the Problem's page, `/problemas/<number>-<slug>`, with an
+/// `aviso` of `ProblemPageNotice`. So is the same Member posting the same
 /// Repository for the same Problem again within 10 minutes, which stores nothing more.
 #[utoipa::path(
     post,
@@ -403,7 +394,7 @@ pub(super) async fn proposal_of(
         (
             status = SEE_OTHER,
             description = "The Solution was posted, or the same one was moments before, and \
-                           `Location` is the Problem's page with `aviso=solucion-publicada`; or \
+                           `Location` is the Problem's page with an `aviso`; or \
                            it was refused and `Location` is the login page, the page that asks \
                            to accept the Privacy notice, the block on the Problem's page with an \
                            `error`, the second step, or `/problemas/<number>`.",
@@ -606,17 +597,15 @@ fn log_site_cap_filled(member_id: MemberId, number: i64, cap: PostingCap) {
 /// three are those of checking a Repository: nobody is logged in, the Member's consent is to an
 /// older Privacy notice, the Member is Blocked. No Problem anyone can see has the number:
 /// `Location` is `/problemas/<number>`, which renders the `404` page. The rest return to the
-/// block, `/problemas/<number>-<slug>?error=<code>#proponer`. No Solution anyone can see has the
-/// number, as when it is Hidden, its poster told the same: `solucion-no-disponible`. It already
-/// addresses the Problem: `ya-atiende&solucion=<n>`. Last, the Member's cap: they said it of one in
-/// the last minute, `limite-enlazar-minuto`; within 24 hours of consenting, of 5 in the last day,
-/// `limite-enlazar-primer-dia`; after that, of 10 in the last day, `limite-enlazar-diario`; each with
-/// the wait until one more fits, as `minutos=<n>` or `horas=<n>`. One undone since still counts;
-/// posting a Solution never does.
+/// block, `/problemas/<number>-<slug>#proponer`, with an `error` of `ProposingCode`, which
+/// `ProblemPageError` nests, before the fragment. No Solution anyone can see has the number, as
+/// when it is Hidden, its poster told the same. It already addresses the Problem: its number
+/// travels as `solucion`. Last, the Member's cap on saying it is reached: the wait until one more
+/// fits travels as `minutos` or `horas`.
 ///
 /// Who said it and when are stored, and who is never sent by any read. `Location` is the
-/// Problem's page, `/problemas/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same
-/// Member says the same again within 10 minutes, which stores nothing more.
+/// Problem's page, `/problemas/<number>-<slug>`, with an `aviso` of `ProblemPageNotice`, and so it
+/// is when the same Member says the same again within 10 minutes, which stores nothing more.
 #[utoipa::path(
     post,
     path = "/{number}/solutions/{solution}/address",
@@ -631,7 +620,7 @@ fn log_site_cap_filled(member_id: MemberId, number: i64, cap: PostingCap) {
         (
             status = SEE_OTHER,
             description = "The Solution addresses the Problem, or the Member said so moments before, and \
-                           `Location` is the Problem's page with `aviso=solucion-enlazada`; or it \
+                           `Location` is the Problem's page with an `aviso`; or it \
                            was refused and `Location` is the login page, the page that asks to \
                            accept the Privacy notice, the block on the Problem's page with an \
                            `error`, or `/problemas/<number>`.",
@@ -1040,13 +1029,12 @@ fn problem_and_solution_numbers(
 /// takes something off the site. Nobody is logged in: `Location` is
 /// `/entrar?destino=solucion-para-<number>`. No Problem anyone can see has the number, as when it is
 /// Hidden, even to the Member who posted it: it is `/problemas/<number>`, which renders the `404`
-/// page. The rest lead to the Problem's page, `/problemas/<number>-<slug>?error=<code>`. No
-/// Solution anyone can see has the number, as when it was Hidden or Removed since:
-/// `desenlazar-no-disponible`. Another Member said it, or one who left the site:
-/// `desenlazar-ajena`. It is the last Problem the Solution is said to address, Hidden ones counted:
-/// `desenlazar-ultima`.
+/// page. The rest lead to the Problem's page, `/problemas/<number>-<slug>`, with an `error` of
+/// `WithdrawalCode`, which `ProblemPageError` nests. No Solution anyone can see has the number, as
+/// when it was Hidden or Removed since. Another Member said it, or one who left the site. It is the
+/// last Problem the Solution is said to address.
 ///
-/// Undone, `Location` is `/problemas/<number>-<slug>?aviso=solucion-desenlazada`, and so it is when
+/// Undone, `Location` is the same page with an `aviso` of `ProblemPageNotice`, and so it is when
 /// nobody says any more that the Solution addresses the Problem. The statement still counts toward
 /// the cap on saying it.
 #[utoipa::path(
@@ -1063,7 +1051,7 @@ fn problem_and_solution_numbers(
         (
             status = SEE_OTHER,
             description = "The Solution is not said to address the Problem any more, and \
-                           `Location` is the Problem's page with `aviso=solucion-desenlazada`; or \
+                           `Location` is the Problem's page with an `aviso`; or \
                            it was refused and `Location` is the login page, the Problem's page \
                            with an `error`, or `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),

@@ -1,4 +1,5 @@
 import type { components, paths } from "../api-types";
+import { ADDRESSING_SOLUTION } from "../outcome-parameters";
 import { api } from "./client";
 import {
   type Category,
@@ -36,6 +37,16 @@ export type ProblemSolution = components["schemas"]["ProblemSolution"];
 export type ProposingState = components["schemas"]["ProposingState"];
 /** Why the Member asking may propose no Solution now: a block or a limit. */
 export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
+/** The outcome codes that refuse a step of proposing a Solution at the block of a Problem's page. */
+export type ProposingCode = components["schemas"]["ProposingCode"];
+/** Why the check of a Repository was refused, a group of codes it nests. */
+export type RepositoryCheckCode = components["schemas"]["RepositoryCheckCode"];
+/** Why the second step cannot go on, another, which the step's read answers too. */
+export type ProposalRefusal = components["schemas"]["ProposalRefusal"];
+/** The caps on saying that a Solution addresses a Problem, another. */
+export type StatementCapCode = components["schemas"]["StatementCapCode"];
+/** The outcome codes that refuse "Quitar de este Problema". */
+export type WithdrawalCode = components["schemas"]["WithdrawalCode"];
 /** What the second step of proposing a Solution shows, or why it cannot go on. */
 export type Proposal = components["schemas"]["Proposal"];
 /** Whether the Member asking may post a Solution that starts from its Repository, the wait until
@@ -122,14 +133,18 @@ export function withdrawStatementPath(
 
 /**
  * The block "Proponer una Solución" on a Problem's page, the first step, with the outcome code
- * it is to tell of, if any, as the API's own 303 writes it.
+ * it is to tell of, if any, and the number of the Solution that code is about, as the API's own 303
+ * writes them.
  */
 export function proposingBlockPath(
   problem: { number: number; slug: string },
-  outcome?: Record<string, string>,
+  outcome?: { error: ProposingCode; solution?: number },
 ): string {
-  const query = outcome ? `?${new URLSearchParams(outcome).toString()}` : "";
-  return `${problemPath(problem)}${query}#proponer`;
+  if (!outcome) return `${problemPath(problem)}#proponer`;
+  const { error, solution } = outcome;
+  const query = new URLSearchParams({ error });
+  if (solution !== undefined) query.set(ADDRESSING_SOLUTION, String(solution));
+  return `${problemPath(problem)}?${query.toString()}#proponer`;
 }
 
 /**

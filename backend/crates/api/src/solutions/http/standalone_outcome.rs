@@ -16,12 +16,11 @@ use domain::solutions::application::{
 
 use super::address::solution_path;
 use super::addressing_outcome;
-use super::proposing_outcome::{
-    NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, form_refusal_code, repository_in_query,
-};
+use super::outcome_codes::ProposalRefusal;
+use super::proposing_outcome::{check_refusal_code, form_refusal_code, repository_in_query};
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
-use crate::http::redirect::see_other;
+use crate::http::redirect::{bare_code, see_other};
 use crate::http::site_pages;
 use crate::problems::{duplicate_in_query, posting_cap_code, problem_refusal_code, tag_cap_code};
 
@@ -107,7 +106,7 @@ pub fn without_a_problem(
     typed: &TypedSolution,
 ) -> Response {
     checked.map_or_else(
-        || back_to_the_first_step(NO_USABLE_CHECK),
+        || back_to_the_first_step(&bare_code(ProposalRefusal::NoUsableCheck)),
         |repository| {
             let form = refused_form_path(repository, error, typed);
             see_other(format!("{form}{PROBLEM_SECTION}"))
@@ -122,8 +121,10 @@ pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response 
     let back_to_the_form =
         |repository, error: &str| see_other(refused_form_path(repository, error, typed));
     match refusal {
-        SolutionRefusal::NoUsableCheck => back_to_the_first_step(NO_USABLE_CHECK),
-        SolutionRefusal::Hidden => back_to_the_first_step(UNAVAILABLE),
+        SolutionRefusal::NoUsableCheck => {
+            back_to_the_first_step(&bare_code(ProposalRefusal::NoUsableCheck))
+        }
+        SolutionRefusal::Hidden => back_to_the_first_step(&bare_code(ProposalRefusal::Unavailable)),
         SolutionRefusal::CapReached(reached) => back_to_the_first_step(&posting_cap_code(*reached)),
         SolutionRefusal::Form { repository, error } => {
             back_to_the_form(repository, &form_refusal_code(error))

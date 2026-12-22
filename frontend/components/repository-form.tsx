@@ -1,15 +1,27 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { isKeyOf } from "@/lib/is-key-of";
+import type { ProposalRefusal, RepositoryCheckCode } from "@/lib/api/solutions";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
 
-// The outcome codes about the Repository whose address was sent, or about the Solution it is.
-const ERRORS = {
+/**
+ * What a page with the form shows for each code about the Repository whose address was sent, or
+ * about the Solution it is. `ya-atiende` is left to the page of the Problem it is about. The checks
+ * used up refuse every address, so the API's answer of now names them for as long as they are.
+ */
+export const REPOSITORY_ERRORS = {
   "repositorio-otro-sitio": "errors.otherHost",
+  "limite-comprobaciones": SHOWN_FROM_STATE,
   "repositorio-no-encontrado": "errors.notFound",
   "repositorio-sin-respuesta": "errors.noAnswer",
   "repositorio-vencido": "errors.lapsed",
   "solucion-no-disponible": "errors.unavailable",
-} as const;
+} as const satisfies OutcomeCopy<
+  RepositoryCheckCode | Exclude<ProposalRefusal, "ya-atiende">
+>;
 
 const HINT_ID = "repositorio-ayuda";
 const ERROR_ID = "repositorio-error";
@@ -19,7 +31,8 @@ export async function repositoryRefusalIn(
   code: string | string[] | undefined,
 ): Promise<string | null> {
   const t = await getTranslations("RepositoryForm");
-  return isKeyOf(ERRORS, code) ? t(ERRORS[code]) : null;
+  const { copy } = readOutcome(REPOSITORY_ERRORS, code);
+  return copy && t(copy);
 }
 
 /** The line that says why the address just sent was refused, above the field or a limit. */

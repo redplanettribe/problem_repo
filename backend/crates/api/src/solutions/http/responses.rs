@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::outcome_codes::ProposalRefusal;
 use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
@@ -32,7 +33,7 @@ pub struct ProposalResponse {
     /// Why there is nothing to confirm or fill in here, or null when there is.
     // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
-    pub refusal: Option<ProposalRefusalResponse>,
+    pub refusal: Option<ProposalRefusal>,
     /// The Repository, as its host described it to this Member; null on a refusal.
     #[schema(required = true)]
     pub repository: Option<RepositoryResponse>,
@@ -49,7 +50,7 @@ impl ProposalResponse {
     /// The Member has no usable check of the Repository.
     pub const fn lapsed() -> Self {
         Self {
-            refusal: Some(ProposalRefusalResponse::NoUsableCheck),
+            refusal: Some(ProposalRefusal::NoUsableCheck),
             repository: None,
             solution: None,
         }
@@ -61,10 +62,8 @@ impl ProposalResponse {
         solution: Option<ProposedSolutionReadModel>,
     ) -> Self {
         let refusal = match &solution {
-            Some(solution) if solution.hidden => Some(ProposalRefusalResponse::Hidden),
-            Some(solution) if solution.addresses_it => {
-                Some(ProposalRefusalResponse::AlreadyAddresses)
-            }
+            Some(solution) if solution.hidden => Some(ProposalRefusal::Unavailable),
+            Some(solution) if solution.addresses_it => Some(ProposalRefusal::AlreadyAddresses),
             _ => None,
         };
         Self {
@@ -132,24 +131,6 @@ impl From<ProposedSolutionReadModel> for ProposedSolutionResponse {
             excerpt: text::excerpt(&solution.description),
         }
     }
-}
-
-/// Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
-/// `error`.
-// Named `ProposalRefusal` in the API contract.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = ProposalRefusal)]
-pub enum ProposalRefusalResponse {
-    /// No check this Member made of the Repository in the last hour found it public.
-    #[serde(rename = "repositorio-vencido")]
-    NoUsableCheck,
-    /// The Repository is the Solution `solution`, which already addresses this Problem. The
-    /// page's address also takes its number, as `solucion`.
-    #[serde(rename = "ya-atiende")]
-    AlreadyAddresses,
-    /// The Repository is a Hidden Solution, its poster told the same.
-    #[serde(rename = "solucion-no-disponible")]
-    Hidden,
 }
 
 /// A public **Repository**, as its host described it when a **Member** checked it. Nothing is

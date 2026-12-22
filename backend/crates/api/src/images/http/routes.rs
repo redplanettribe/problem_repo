@@ -63,14 +63,14 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
 /// Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
 /// is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
 /// `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
-/// number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
-/// It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
+/// number: `/problemas/<number>`. The Problem is Hidden: its page with an `error` of
+/// `ProblemPageError`. It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
 /// Then the form with an `error` of `ImagePageError`: for the description; for the file, which is
 /// too heavy or cut short, is no picture the site reads, or finds too many being cleaned at once;
 /// and for a cap on uploads, which counts the Images added to Problems and to Solutions together
 /// and, when it is the Member's, is followed by the wait. An Image added marks the Problem edited
-/// and is answered with its page,
-/// `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
+/// and is answered with its page, `/problemas/<number>-<slug>`, with an `aviso` of
+/// `ProblemPageNotice`. The log line of an upload holds its
 /// outcome, the sizes in and out and the time the decode took, never the file's name nor the
 /// description.
 #[utoipa::path(
@@ -85,7 +85,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         (
             status = SEE_OTHER,
             description = "The Image was added, and `Location` is the Problem's page with \
-                           `aviso=foto-agregada`; or it was refused and `Location` is the login \
+                           an `aviso`; or it was refused and `Location` is the login \
                            page, the page that asks to accept the Privacy notice, the edit page \
                            or the Problem's page with an `error`, the form with or without an \
                            `error`, or `/problemas/<number>`.",
@@ -402,7 +402,7 @@ fn log_upload(
 /// whether the Problem is Hidden or not; there is no undo. The Image is gone from the
 /// Problem's read and both its addresses answer `404` at once, its two objects are deleted from
 /// the store, and the Problem is marked edited; it still counts toward the Member's uploads of
-/// the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+/// the day. Answers `/problemas/<number>-<slug>` with an `aviso` of `ProblemPageNotice`. Nobody is logged in:
 /// `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
 /// posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
 /// route answers a Problem that is not theirs.
@@ -420,7 +420,7 @@ fn log_upload(
         (
             status = SEE_OTHER,
             description = "The Image was deleted, and `Location` is the Problem's page with \
-                           `aviso=foto-eliminada`; or nothing changed and `Location` is the \
+                           an `aviso`; or nothing changed and `Location` is the \
                            login page or `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),

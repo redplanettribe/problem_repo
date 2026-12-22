@@ -40,6 +40,12 @@ export type CategoriesCode = components["schemas"]["CategoriesCode"];
 export type TagsCode = components["schemas"]["TagsCode"];
 export type PostingCapCode = components["schemas"]["PostingCapCode"];
 
+/** The outcome codes the API sends the browser to a Problem's page with, as `error` and `aviso`. */
+export type ProblemPageError = components["schemas"]["ProblemPageError"];
+export type ProblemPageNotice = components["schemas"]["ProblemPageNotice"];
+/** The code of what its poster sent for a Hidden post, which the page of either kind can receive. */
+export type HiddenPostCode = components["schemas"]["HiddenPostCode"];
+
 /** The outcome codes the API sends the browser to the home page with, as `error` and `aviso`. */
 export type HomePageError = components["schemas"]["HomePageError"];
 export type HomePageNotice = components["schemas"]["HomePageNotice"];

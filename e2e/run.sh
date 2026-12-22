@@ -3418,6 +3418,15 @@ expect_withdraw_unavailable
 look_within "${PROPOSING[@]}"
 expect_page 'name="repository"' "field for a Repository's address"
 [[ "${E2E_BODY}" != *aria-invalid* ]] || fail "${E2E_PAGE} marks the field invalid with nothing sent"
+pass
+
+check "a Problem's page shows one generic line at its top for an unknown error, and nothing for an unknown aviso or a code the API's answer of now contradicts"
+expect_unknown_refusal "${second_problem}?error=no-existe"
+for query in aviso=no-existe error=bloqueado 'error=limite-comprobaciones&horas=3'; do
+    open_page "${second_problem}?${query}"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${E2E_PAGE} shows a notice at its top"
+    [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows a refusal"
+done
 take_session_back
 pass
 

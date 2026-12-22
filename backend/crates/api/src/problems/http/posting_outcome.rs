@@ -13,9 +13,12 @@ use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, T
 
 use super::address::problem_path;
 use super::outcome_codes::{
-    CategoriesCode, PostingCapCode, PostingPageError, ProblemFormCode, ProblemTextCode, TagsCode,
+    CategoriesCode, PostingCapCode, PostingPageError, ProblemFormCode, ProblemPageNotice,
+    ProblemTextCode, TagsCode,
 };
-use crate::http::redirect::{bare_code, percent_encoded, see_other, with_code, with_parameter};
+use crate::http::redirect::{
+    bare_code, percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
+};
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
 
@@ -26,7 +29,7 @@ const POSTING_PAGE: &str = "/publicar";
 /// stored, or the one the Member posted moments before.
 pub fn posted(problem: &PostedProblem) -> Response {
     let page = problem_path(problem.number, &problem.title);
-    see_other(format!("{page}?aviso=publicado"))
+    see_other_with_code(&page, ProblemPageNotice::Posted)
 }
 
 /// To the login page, which then leads back to the form: nobody is logged in.

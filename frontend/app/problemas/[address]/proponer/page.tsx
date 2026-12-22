@@ -66,7 +66,7 @@ const stepAt = cache(
       redirect(
         proposingBlockPath(problem, {
           error: refusal ?? "repositorio-vencido",
-          ...(solution && { solucion: String(solution.number) }),
+          ...(solution && { solution: solution.number }),
         }),
       );
     }

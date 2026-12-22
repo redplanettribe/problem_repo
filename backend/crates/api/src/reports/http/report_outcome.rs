@@ -14,13 +14,17 @@ use domain::reports::ReportError;
 
 use super::outcome_codes::ReportPageError;
 use crate::http::redirect::{see_other, see_other_with_code};
-use crate::problems::problem_number_path;
+use crate::problems::{ProblemPageNotice, problem_number_path};
 use crate::solutions::solution_number_path;
 
 /// To the post's page, which thanks the person: the site received the **Report**, whether it
 /// was stored or not.
-pub fn received(page: &str) -> Response {
-    see_other(format!("{page}?aviso=reporte"))
+pub fn received(kind: PostKind, page: &str) -> Response {
+    match kind {
+        PostKind::Problem => see_other_with_code(page, ProblemPageNotice::Reported),
+        // The page of a Solution has no set of codes yet (spec #388).
+        PostKind::Solution => see_other(format!("{page}?aviso=reporte")),
+    }
 }
 
 /// Back to the **Report** form, naming the rule what was typed breaks.
