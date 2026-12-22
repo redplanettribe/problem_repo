@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The check on outcome codes written by hand in the api crate (spec #388, ADR 0028): the redirect
 # helper, http/redirect.rs, alone writes `error=` and `aviso=`, from the enum of the page's set, so
-# no page is sent a code its set does not list. It fails on either anywhere else in the source,
+# every code sent is one a set lists. It fails on either anywhere else in the source,
 # outside comments and `#[cfg(test)]` items, whose assertions keep the addresses written out.
 # It has no allowlist.
 # `just check-backend` runs it; its tests are tests/run.sh, against fixtures/outcome-codes/.
@@ -16,9 +16,10 @@ src="${1:-${here}/../crates/api/src}"
 [[ -d "${src}" ]] || { echo "outcome-code-check: no directory ${src}" >&2; exit 2; }
 
 # Prints `<line>:<text>` for each literal of one file. It leans on the format rustfmt gives, which
-# `just check-backend` holds: a comment follows a space or starts the line, and an item ends on a
-# line indented as its attribute is. A comment sign after a space inside a string is read as a
-# comment.
+# `just check-backend` holds: a comment follows a space or starts the line, an item with a
+# body ends on the line that closes it, indented as its attribute is, and one without ends at its
+# `;`, however deep a wrapped one leaves it. A comment sign after a space inside a string is read as
+# a comment.
 # shellcheck disable=SC2016 # awk's fields, not the shell's
 scan='
 function indentation(text) {
@@ -50,11 +51,20 @@ function code(text,    kept, end) {
     sub(/[ \t]+$/, "", line)
     if (line == "") next
     if (in_test) {
-        if (indentation(line) == test_indentation && line ~ /(^[ \t]*}|[;},]$)/) in_test = 0
+        if (indentation(line) != test_indentation) {
+            if (!in_body && line ~ /;$/) in_test = 0
+        } else if (line ~ /^[ \t]*\)\]$/) {
+            in_body = 0 # The end of an attribute over several lines; the item follows.
+        } else if (line ~ /[{(\[]$/) {
+            in_body = 1
+        } else if (in_body ? line ~ /^[ \t]*[})\]]/ : line ~ /[;},]$/) {
+            in_test = 0
+        }
         next
     }
     if (line ~ /^[ \t]*#\[cfg\(test\)\]$/) {
         in_test = 1
+        in_body = 0
         test_indentation = indentation(line)
         next
     }

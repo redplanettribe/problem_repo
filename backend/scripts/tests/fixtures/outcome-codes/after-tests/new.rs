@@ -18,3 +18,23 @@ mod tests {
 }
 
 const THIRD: &str = "/publicar?error=tercero";
+
+#[cfg(test)]
+const A_LONG_ADDRESS_THAT_THE_TESTS_COMPARE_WITH_THE_ONE_ANSWERED: &str =
+    "/publicar?error=prueba";
+
+const FOURTH: &str = "/publicar?error=cuarto";
+
+#[cfg(test)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a test names each"
+)]
+fn long_signature(
+    page: &str,
+) -> String {
+    let first = page.len();
+    format!("{page}?error=prueba{first}")
+}
+
+const FIFTH: &str = "/publicar?error=quinto";

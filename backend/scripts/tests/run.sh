@@ -105,7 +105,7 @@ for line in 1 2 4; do
     expect fail "a code beside a comment, after an address or an image/*, on line ${line}" \
         "new.rs:${line} writes an outcome code by hand" -- codes after-comments
 done
-for line in 4 12 20; do
+for line in 4 12 20 26 40; do
     expect fail "a code after an item of the tests, on line ${line}" \
         "new.rs:${line} writes an outcome code by hand" -- codes after-tests
 done

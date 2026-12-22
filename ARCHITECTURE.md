@@ -1905,7 +1905,7 @@ Never silence a check to get past it: move the code to where it belongs.
 
 The bans in `deny.toml` are a list, not an allowlist: a framework crate missing from it (`hyper`, `sqlx-core`) is caught in review and then added.
 The check on the tests' SQL sees `INSERT INTO`, `UPDATE ` and `DELETE FROM` in capitals, each on one line; a statement written any other way is caught in review.
-The check on outcome codes sees the two words with their `=`; an address that puts a parameter's name together from parts, `{name}={code}`, is caught in review.
+The check on outcome codes sees the two words with their `=`; an address that puts a parameter's name together from parts, `{name}={code}`, or code after a string that holds a space and then `/*` or `//`, which it takes for a comment, is caught in review.
 ESLint's import rule sees static imports by path; a dynamic `import()` of the raw client, or an API module re-exporting it, is caught in review.
 
 ## Clean Code
@@ -2135,7 +2135,8 @@ The codes a page can receive are stated once, in the API, and reach the site thr
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
-  Nothing else in the API writes `error=` or `aviso=`, so a page is never sent a code its set does not list; `just check-backend` fails on either word written by hand, except in a comment or a test, whose addresses stay written out so that a renamed code fails one.
+  Nothing else in the API writes `error=` or `aviso=`, so every code sent is a variant of a set; that the set is that page's is for review.
+  `just check-backend` fails on either word written by hand, except in a comment or a test, whose addresses stay written out so that a renamed code fails one.
 - **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion`, `problema` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs`, or `solutions/http/proposing_outcome.rs` and `addressing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.

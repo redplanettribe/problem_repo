@@ -81,10 +81,11 @@ export async function ProblemPicker({
   ]);
   const pickedIsFound =
     found?.items.some((problem) => problem.number === picked?.number) ?? false;
-  const { copy } = readOutcome(
-    PROBLEM_PICKER_ERRORS,
-    pickedIsGone && code !== BOTH ? UNAVAILABLE : code,
-  );
+  const { copy: refusal } = readOutcome(PROBLEM_PICKER_ERRORS, code);
+  const copy =
+    pickedIsGone && refusal !== PROBLEM_PICKER_ERRORS[BOTH]
+      ? PROBLEM_PICKER_ERRORS[UNAVAILABLE]
+      : refusal;
   const error = copy && t(copy);
   return (
     <>
