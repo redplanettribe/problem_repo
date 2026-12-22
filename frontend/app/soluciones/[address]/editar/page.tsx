@@ -17,6 +17,7 @@ import {
   solutionPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { refusedTagIn } from "@/lib/outcome-parameters";
 import { solutionAt } from "@/lib/solution-address";
 import {
   backInTheForm,
@@ -123,7 +124,7 @@ export default async function SolutionEditPage({
               ...filingValues(solution),
             })}
             error={error}
-            tag={query.etiqueta}
+            tag={refusedTagIn(query)}
           />
         </>
       )}

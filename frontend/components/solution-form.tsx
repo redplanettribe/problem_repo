@@ -83,7 +83,7 @@ export async function SolutionForm({
   textMissing?: boolean;
   problem?: ProblemAsked;
   error: string | string[] | undefined;
-  tag: string | string[] | undefined;
+  tag: string;
 }) {
   const [t, copy, filingRefused] = await Promise.all([
     getTranslations("SolutionForm"),

@@ -5,11 +5,9 @@ import {
   PROBLEM_SECTION_ID,
 } from "@/components/problem-picker";
 import {
-  CLOSED_ERRORS,
   DUPLICATE,
-  FIELD_ERRORS,
-  isClosedError,
-  isFieldError,
+  POSTING_CAP_ERRORS,
+  PROBLEM_TEXT_ERRORS,
 } from "@/components/problem-form/form-refused";
 import {
   DescriptionQuestion,
@@ -17,6 +15,7 @@ import {
   TitleQuestion,
 } from "@/components/problem-form/problem-questions";
 import { type Problem, problemPath } from "@/lib/api/problems";
+import { isKeyOf } from "@/lib/is-key-of";
 import {
   NEW_PROBLEM_FIELDS,
   PROBLEM_SEARCH,
@@ -65,7 +64,9 @@ export async function NewProblemFields({
     typeof error === "string" && error.startsWith(CODE_PREFIX)
       ? error.slice(CODE_PREFIX.length)
       : undefined;
-  const refused = isFieldError(code) ? FIELD_ERRORS[code] : undefined;
+  const refused = isKeyOf(PROBLEM_TEXT_ERRORS, code)
+    ? PROBLEM_TEXT_ERRORS[code]
+    : undefined;
   const question = (field: keyof ProblemText) => ({
     id: FIELD_IDS[field],
     name: NEW_PROBLEM_FIELDS[field],
@@ -76,7 +77,9 @@ export async function NewProblemFields({
   // A cap that refused the form may have passed since, by the API's answer of now.
   const cap =
     limit ??
-    (isClosedError("post", code) ? tPosting(CLOSED_ERRORS[code]) : null);
+    (isKeyOf(POSTING_CAP_ERRORS, code)
+      ? tPosting(POSTING_CAP_ERRORS[code])
+      : null);
   return (
     <>
       <p id={PROBLEM_SECTION_ID} className="proposal-label">

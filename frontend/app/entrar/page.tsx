@@ -9,6 +9,7 @@ import {
   loginAttempt,
   wasLoggingIn,
 } from "@/lib/api/members";
+import { waitIn } from "@/lib/outcome-parameters";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -21,11 +22,11 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// The minutes to wait the API put in the URL. A URL can be edited, so anything that is not a
-// whole number of minutes reads as one.
-function minutesToWait(value: string | string[] | undefined): number {
-  const minutes = typeof value === "string" ? Number.parseInt(value, 10) : NaN;
-  return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : 1;
+// The minutes to wait the API put in the URL, always minutes here. A URL can be edited, so one that
+// names none reads as one.
+function minutesToWait(query: Awaited<SearchParams>): number {
+  const wait = waitIn(query);
+  return wait !== null && "minutes" in wait ? wait.minutes : 1;
 }
 
 export default async function LoginPage({
@@ -63,7 +64,7 @@ export default async function LoginPage({
       error = t("errors.invalidEmail");
       break;
     case "limite":
-      error = t("errors.tooMany", { minutes: minutesToWait(query.minutos) });
+      error = t("errors.tooMany", { minutes: minutesToWait(query) });
       break;
     case "cerrado":
       error = t("errors.closed");

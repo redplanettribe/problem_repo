@@ -10,7 +10,6 @@ import {
   RepositoryRefused,
   repositoryRefusalIn,
 } from "@/components/repository-form";
-import type { Wait } from "@/lib/api/problems";
 import {
   checkRepositoryPath,
   logInToProposePath,
@@ -20,6 +19,7 @@ import {
   solutionPath,
 } from "@/lib/api/solutions";
 import { isKeyOf } from "@/lib/is-key-of";
+import { waitIn } from "@/lib/outcome-parameters";
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -38,19 +38,6 @@ const LIMIT_ERRORS = {
   "limite-enlazar-primer-dia": "statementsFirstDay",
   "limite-enlazar-diario": "statementsPerDay",
 } as const satisfies Record<string, Exclude<ProposingRefusal, "blocked">>;
-
-// The wait a refusal carries as `minutos` or `horas`; null when the address names none, as one
-// written by hand may not.
-function waitIn(query: Query): Wait | null {
-  const count = (value: unknown) =>
-    typeof value === "string" && /^[1-9]\d?$/.test(value)
-      ? Number(value)
-      : null;
-  const minutes = count(query.minutos);
-  if (minutes !== null) return { minutes };
-  const hours = count(query.horas);
-  return hours === null ? null : { hours };
-}
 
 // Why the address just sent was refused, or null when none was, or when the query string names
 // nothing the page can say.

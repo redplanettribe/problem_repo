@@ -21,6 +21,7 @@ import {
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
@@ -75,7 +76,7 @@ export default async function SolutionPostingFormPage({
   const typedProblem = typedProblemIn(query);
   const [picked, duplicate, limit] = await Promise.all([
     visibleProblem(asked.picked),
-    visibleProblem(postNumberIn(fieldIn(query, "numero"))),
+    visibleProblem(postedBeforeIn(query)),
     asked.writing ? problemLimit() : null,
   ]);
   const writing =
@@ -120,7 +121,7 @@ export default async function SolutionPostingFormPage({
           duplicate,
         }}
         error={query.error}
-        tag={query.etiqueta}
+        tag={refusedTagIn(query)}
       />
     </main>
   );

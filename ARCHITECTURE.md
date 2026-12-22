@@ -812,9 +812,10 @@ crates/api/src/
                            ListOrder, ListNarrowing, Narrowed and CategoryResponse, as
                            their posts and edits share PgTagRepository, claim_tags, classify, delete_unused_tags and
                            the codes of a refused Category or Tag (category_refusal_code,
-                           tag_refusal, tag_cap_code), as one posted with a new Problem shares
-                           earlier_post, judge_new_problem, store_problem, log_problem_posted
-                           and problem_refusal_code, and as their Votes share VoteForm,
+                           tag_refusal, tag_cap_code), strings until their pages have a set of
+                           outcome codes, as one posted with a new Problem shares
+                           earlier_post, judge_new_problem, store_problem, log_problem_posted,
+                           problem_refusal_code and duplicate_in_query, and as their Votes share VoteForm,
                            VoteAction, PillPressed, VoteFound and cast_failed; addressed_by and
                            addressed_by_each, the Problems a Solution addresses, and
                            lock_visible_problem; and PgProblemRepository and
@@ -859,13 +860,20 @@ crates/api/src/
       narrowed.rs          Narrowed, the Category and the Tag a list of either kind was asked to
                            be narrowed by, looked up, or the 404 of one no visible post of that
                            kind carries; the list of Solutions takes it too
-      posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
-                           outcome codes their query strings carry; and posting_cap_code(),
-                           which a Solution's refusal by a cap carries too, and
-                           refusal_code(), which a new Problem in a Solution's form shares
+      outcome_codes.rs     the sets of outcome codes the feature's pages can receive
+                           (PostingPageError, ProblemEditPageError), and the enums nested in
+                           them, which other pages' sets reuse: ProblemTextCode, CategoriesCode,
+                           TagsCode, the cap on new Tags included, and PostingCapCode; and
+                           ProblemFormCode, which posting and editing share
+      posting_outcome.rs   where the browser is sent after posting a Problem, with an outcome
+                           code and what travels beside it, which the edit form shares:
+                           tag_in_query(), duplicate_in_query() and tag_wait_in_query(); and the
+                           same codes as strings, for the forms of a Solution until their pages
+                           have a set: posting_cap_code(), problem_refusal_code(),
+                           category_refusal_code(), tag_refusal() and tag_cap_code()
       edit_outcome.rs      where the browser is sent after saving the edit form: the Problem's
                            page at its new address, the edit page at its address as stored with
-                           the posting form's outcome codes, the Problem's page when it is
+                           an outcome code, the Problem's page when it is
                            Hidden, the re-consent page, the login page or the bare number
       removal_outcome.rs   where the browser is sent after pressing "Sí, eliminar": the home page,
                            the login page or the bare number
@@ -1239,7 +1247,9 @@ crates/api/src/
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
                            the page, mostly in its *_outcome.rs; see_other_with_code() and
                            with_code(), the same page told an outcome code, which take only an
-                           OutcomeCode, the enum of a page's set; percent_encoded, for what a
+                           OutcomeCode, the enum of a page's set; with_parameter(), what
+                           travels beside a code; bare_code(), a code alone for the modules
+                           whose pages have no set yet; percent_encoded, for what a
                            person typed that travels back in its query string
     site_pages.rs          the pages every feature sends a browser to: the login page,
                            log_in_first(), which takes the LoginDestination to come back to, and
@@ -1251,8 +1261,8 @@ crates/api/src/
                            10 MiB; UPLOAD_BODY_MAX (12 MiB); and PictureCode, the outcome codes
                            of a file that was not kept
     wait.rs                WaitResponse, a cap's wait as the reads that say a cap is reached
-                           send it; and wait_in_query, the same wait as a refused form's 303
-                           carries it
+                           send it; and wait_in_query and minutes_in_query, the same wait as a
+                           refused form's 303 carries it
     posted_by.rs           PostedByResponse, Posted by as the reads of a Problem and of a
                            Solution send it
     picture.rs             StoredPicture, the answer of a stored picture whose row the route
@@ -1600,7 +1610,7 @@ frontend/
                            editing-blocked.tsx, what a Blocked Member reads in place of the edit
                            form of either; filing-fields.tsx, the fields of the Categories and
                            the Tags, for the forms of either, with the sentences of their
-                           refusals; solution-form.tsx, the fields of a Solution, which the
+                           refusals (FILING_ERRORS); solution-form.tsx, the fields of a Solution, which the
                            second step of either way in posts one with and the edit page edits
                            one with;
                            problem-section.tsx, the part of that form that
@@ -1655,7 +1665,8 @@ frontend/
                            (problem-questions.tsx), its guidance
                            column and its one summary of a refusal, which /publicar posts a
                            Problem with and the edit page edits one with; the summary serves
-                           a Solution's edit page too
+                           a Solution's edit page too, and form-refused.tsx holds the maps of
+                           outcome codes of both pages, POSTING_ERRORS and EDIT_ERRORS
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
@@ -1752,7 +1763,9 @@ frontend/
                            (consent.ts), whether a code of the query string is one a page knows
                            (is-key-of.ts), what a page shows for an outcome code: readOutcome(),
                            the one way to read one, OutcomeCopy, the type of a page's map, and
-                           SHOWN_FROM_STATE (outcome-code.ts), the Open Graph fields every page spreads into its own
+                           SHOWN_FROM_STATE (outcome-code.ts), what travels beside a code:
+                           waitIn(), the one reader of `minutos` and `horas`, postedBeforeIn() and
+                           refusedTagIn() (outcome-parameters.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
@@ -2050,14 +2063,16 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 
 An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
 `error` says what was sent was refused, `aviso` that what was asked for was done.
-The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page is the first one converted, and spec #388 converts the rest.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page and those that post and edit a **Problem** are converted, and spec #388 converts the rest.
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
-  A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`.
+  A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` and `PostingCapCode` (`problems/http/outcome_codes.rs`), which posting and editing a **Problem** share where they agree: `ProblemEditPageError` nests no `PostingCapCode`, since an edit fills no posting cap.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when a value such as the wait follows the code.
+- **What travels beside a code**, `minutos`, `horas`, `numero` or `etiqueta`, is not in the contract: each name is written once in the API, in `http/wait.rs` or `problems/http/posting_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
+  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`).
   A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as a block and the caps are.
   An `error` the page does not know shows `<UnknownRefusal>` at its top, and an unknown `aviso` nothing.
 
@@ -2090,7 +2105,7 @@ Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **P
 `PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
 Other features take the shape: a **Solution** takes `PostingCaps::POSTS`, counted apart from **Problems**, which `check_repository` and `check_standalone_repository` ask for a new **Repository** and `SolutionRepository::post` and `post_with_new_problem` ask again, the second with those on **Problems** too, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, counted from a log since undoing one deletes it, which `check_repository` asks for a **Repository** that is a **Solution** already, `addressing_state` for the block on a **Solution's** page, and `SolutionRepository::say_it_addresses` asks again, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
-`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` and `standalone_outcome.rs` take as `posting_cap_code`, with a `statement_cap_code` of its own that `addressing_outcome.rs` shares, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
+`posting_outcome.rs` answers a `CapReached` as a `PostingCapCode` with its `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` and `standalone_outcome.rs` take as `posting_cap_code`, with a `statement_cap_code` of its own that `addressing_outcome.rs` shares, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
 New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with the last post that carries them, and it counts both kinds of post: `claim_tags`, which the adapters of **Problems** and **Solutions** share, locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 
 **The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

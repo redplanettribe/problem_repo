@@ -459,39 +459,26 @@ export interface paths {
          * @description The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or
          *     cross-site request is a `303`. The title and the Place are stored trimmed, with each run of
          *     whitespace made one space; the description trimmed, with its line endings made `\n` and runs of
-         *     blank lines made one; a blank Place is no Place. The checks run in this order, and the first
-         *     that fails answers. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's
-         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked:
-         *     `/publicar?error=bloqueado`. What was typed breaks a rule: `/publicar?error=` `titulo` (blank
-         *     title), `titulo-largo` (over 120 characters), `descripcion` (blank description),
-         *     `descripcion-larga` (over 5,000 characters) or `lugar-largo` (Place over 80 characters). The
-         *     Categories ticked break a rule, a slug the list does not hold counting as not ticked:
-         *     `categoria` (none), `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with
-         *     another). The Tags break a rule, once split on commas, cleaned as the title is, empty ones
-         *     dropped and repeats that differ only in capitals or accents merged into the first:
-         *     `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
-         *     spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40
-         *     characters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or
-         *     merged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,
-         *     once each Tag a maintainer merged into another is read as that one). No Tags at all is no
-         *     refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
-         *     whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
-         *     another is stored as that one, silently, and creates nothing. The Member already posted a
-         *     Problem with the same title and description, as stored, that is still on the site, a Hidden one
-         *     included, and whatever its Place: within the last 10 minutes, the post is answered as a success
-         *     that leads to that Problem; before that, `Location` is
-         *     `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in
-         *     a rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour
-         *     or 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,
-         *     `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
-         *     `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries
-         *     the wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`
-         *     otherwise. Last, the Tags the post would create, those nobody has used, would take the Member
-         *     past 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was
-         *     removed: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a
-         *     Tag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,
-         *     `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed
-         *     to the Operator as a warning, and a failed email changes nothing.
+         *     blank lines made one; a blank Place is no Place. The Tags are split on commas and cleaned as the
+         *     title is, empty ones dropped and repeats that differ only in capitals or accents merged into the
+         *     first; no Tags at all is no refusal. A Tag nobody has used comes into being with the post; one
+         *     that exists is reused, whatever spelling was typed, and keeps the display form it has; one a
+         *     maintainer merged into another is stored as that one, silently, and creates nothing.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on any
+         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's consent is
+         *     to an older Privacy notice: it is `/privacidad/aceptar`. Every later one leads back to
+         *     `/publicar` with an `error` of `PostingPageError`: the Member is Blocked; the text breaks a
+         *     rule; the Categories do; the Tags do; the Member already posted the same Problem, whose number
+         *     travels as `numero`, unless it was within the last 10 minutes, when the post is answered as a
+         *     success that leads to that Problem; a posting cap is reached, the whole site's first; and last,
+         *     the Tags the post would create pass the cap on new ones. The first Tag out of shape or refused
+         *     travels as `etiqueta`, percent-encoded and cut to 40 characters, and the wait of a cap, rounded
+         *     up, as `minutos` under an hour and `horas` otherwise, always `horas` for the one on new Tags.
+         *
+         *     A Problem posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`; the
+         *     one that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email
+         *     changes nothing.
          */
         post: operations["postProblem"];
         delete?: never;
@@ -672,26 +659,24 @@ export interface paths {
          *     the Problem edited and moves its last change; a change to the Categories or the Tags alone is an
          *     edit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the
          *     last Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock
-         *     once it has Votes and no posting cap, and the last save wins. The checks run in this order, and
-         *     the first that fails answers; nothing is written on any refusal. Nobody is logged in: `Location`
-         *     is `/entrar?destino=problema-<number>`. The Member's consent is to an older Privacy notice: it
-         *     is `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
-         *     Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
-         *     anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-         *     `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's
-         *     `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
-         *     `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
-         *     `etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or
-         *     `etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories
-         *     existed is filed under none, so its edit is refused with `categoria` until one is ticked. The
-         *     Member posted another Problem with the same title and description, as stored, that is still on
-         *     the site, a Hidden one included, whatever its Place and however it is filed: the edit page with
-         *     `error=duplicado&numero=<number>`. The Tags the edit would create take the Member past 20 new
-         *     Tags in a day, as for posting: the edit page with `error=limite-etiquetas&horas=<n>`. Saved, or
-         *     the form once cleaned is exactly what is stored, the Categories and Tags compared as sets and a
-         *     Tag whatever its capitals or accents, which writes nothing and marks nothing: the Problem's
-         *     page, its slug from the title now stored, with `aviso=editado`.
+         *     once it has Votes and no posting cap, and the last save wins.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is written on any
+         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
+         *     edit page. No Problem this Member posted has the number: `/problemas/<number>`, which shows the
+         *     Problem if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its
+         *     page with `error=edicion-oculto`. Every later one leads to the edit page: the text breaks a
+         *     rule; the Categories do, as those of a Problem posted before Categories existed, filed under
+         *     none, until one is ticked; the Tags do; the Member posted another Problem with the same title
+         *     and description; and last, the Tags the edit would create pass the cap on new ones.
+         *
+         *     The edit page is `/problemas/<number>-<slug>/editar`, by the number and slug as stored, with an
+         *     `error` of `ProblemEditPageError` and, beside it, what travels with the same code of a post.
+         *
+         *     Saved, or the form once cleaned is exactly what is stored, the Categories and Tags compared as
+         *     sets and a Tag whatever its capitals or accents, which writes nothing and marks nothing: the
+         *     Problem's page, its slug from the title now stored, with `aviso=editado`.
          */
         post: operations["editProblem"];
         delete?: never;
@@ -1762,6 +1747,12 @@ export interface components {
          */
         AvatarSettingRefusal: "blocked" | "siteWide" | "perDay";
         /**
+         * @description The rule the **Categories** ticked for a post of either kind break. A slug the list does not
+         *     hold counts as not ticked.
+         * @enum {string}
+         */
+        CategoriesCode: "categoria" | "categorias-demasiadas" | "categoria-otro";
+        /**
          * @description A **Category**: one of the subjects maintainers define, which a Problem or a Solution is
          *     filed under.
          */
@@ -2111,6 +2102,15 @@ export interface components {
             usernameFolded: string;
         };
         /**
+         * @description The posting cap that refused a post of either kind, counted from every post of the kind stored
+         *     in a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits
+         *     travels with each.
+         * @enum {string}
+         */
+        PostingCapCode: "limite-sitio" | "limite-minuto" | "limite-primer-dia" | "limite-diario";
+        /** @description Why a post sent from `/publicar` was refused. */
+        PostingPageError: components["schemas"]["ProblemTextCode"] | components["schemas"]["CategoriesCode"] | components["schemas"]["TagsCode"] | components["schemas"]["ProblemFormCode"] | components["schemas"]["PostingCapCode"];
+        /**
          * @description Why a post would be refused now. A block is answered before any cap, as the post checks
          *     it first, and the whole site's cap before the Member's.
          * @enum {string}
@@ -2222,6 +2222,11 @@ export interface components {
             type: string;
         };
         /**
+         * @description Why an edit sent from the edit page of a **Problem** was refused. It nests what posting does
+         *     but the posting caps, since an edit counts toward none.
+         */
+        ProblemEditPageError: components["schemas"]["ProblemTextCode"] | components["schemas"]["CategoriesCode"] | components["schemas"]["TagsCode"] | components["schemas"]["ProblemFormCode"];
+        /**
          * @description What the form at `/publicar` posts, and the edit form of a **Problem**. A field the form
          *     leaves out is read as empty, so it is answered by the rule it then breaks.
          */
@@ -2247,6 +2252,11 @@ export interface components {
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
         };
+        /**
+         * @description Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.
+         * @enum {string}
+         */
+        ProblemFormCode: "bloqueado" | "duplicado";
         /** @description One page of the list, and what narrowed it. */
         ProblemList: components["schemas"]["Page_ProblemListItem"] & {
             category: components["schemas"]["Category"] | null;
@@ -2395,6 +2405,11 @@ export interface components {
              */
             votes: number;
         };
+        /**
+         * @description The rule the text of a **Problem** breaks, once cleaned.
+         * @enum {string}
+         */
+        ProblemTextCode: "titulo" | "titulo-largo" | "descripcion" | "descripcion-larga" | "lugar-largo";
         /** @description Why a form sent from `/perfil` was refused. */
         ProfilePageError: components["schemas"]["PictureCode"] | components["schemas"]["AvatarSettingCode"];
         /**
@@ -2865,6 +2880,11 @@ export interface components {
             /** @description Where to use it, as in `SolutionForm`. */
             where_to_use?: string;
         };
+        /**
+         * @description Why the **Tags** typed for a post of either kind were refused, its edit included.
+         * @enum {string}
+         */
+        TagsCode: "etiqueta-forma" | "etiqueta-no-disponible" | "etiquetas-demasiadas" | "limite-etiquetas";
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**

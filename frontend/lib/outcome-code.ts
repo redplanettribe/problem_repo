@@ -7,13 +7,17 @@ import { isKeyOf } from "./is-key-of";
 export const SHOWN_FROM_STATE = Symbol("shown from the API's state");
 
 /**
- * What a page shows for each outcome code of one of its sets: the key of its copy, or
- * SHOWN_FROM_STATE. Written `as const satisfies OutcomeCopy<Set>`, with the set's type from the
- * API contract, it fails the type check when a code is missing or is no longer in the set.
+ * What a page shows for each outcome code of one of its sets: its copy, or SHOWN_FROM_STATE. The
+ * copy is a key of the messages, or a `Shown` that says more, such as the field the code is about.
+ *
+ * Written `as const satisfies OutcomeCopy<Set>`, with the set's type from the API contract, it
+ * fails the type check when a code is missing or is no longer in the set. TypeScript does not look
+ * for the second in what is spread into a map, so a group of codes that pages share has a map of its
+ * own, checked against the group's type in the same way.
  */
-export type OutcomeCopy<Code extends string> = Record<
+export type OutcomeCopy<Code extends string, Shown = string> = Record<
   Code,
-  string | typeof SHOWN_FROM_STATE
+  Shown | typeof SHOWN_FROM_STATE
 >;
 
 /** What a page makes of the outcome code in its address. */
@@ -29,7 +33,7 @@ type ReadOutcome<Copy> = {
  * set. A page shows <UnknownRefusal> for an unknown `error`, and nothing for an unknown `aviso`:
  * the site never claims that something was done.
  */
-export function readOutcome<Copy extends OutcomeCopy<string>>(
+export function readOutcome<Copy extends OutcomeCopy<string, unknown>>(
   outcomes: Copy,
   value: string | string[] | undefined,
 ): ReadOutcome<Copy> {

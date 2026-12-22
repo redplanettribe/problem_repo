@@ -28,6 +28,18 @@ export type PostingState = components["schemas"]["PostingState"];
 /** A wait rounded up, in minutes under an hour and in hours otherwise. */
 export type Wait = components["schemas"]["Wait"];
 
+/** The outcome codes the API sends the browser back to /publicar with, as `error`. */
+export type PostingPageError = components["schemas"]["PostingPageError"];
+/** Those it sends the browser back to a Problem's edit page with, as `error`. */
+export type ProblemEditPageError =
+  components["schemas"]["ProblemEditPageError"];
+/** The groups of codes the two nest, which other pages can receive too. */
+export type ProblemTextCode = components["schemas"]["ProblemTextCode"];
+export type ProblemFormCode = components["schemas"]["ProblemFormCode"];
+export type CategoriesCode = components["schemas"]["CategoriesCode"];
+export type TagsCode = components["schemas"]["TagsCode"];
+export type PostingCapCode = components["schemas"]["PostingCapCode"];
+
 // Where the form at /publicar posts. The browser itself makes that request, to a path of the
 // site which Next forwards to the API (ADR 0003), so it is not a call made from here; typing it
 // as a path of the contract makes a renamed route a type error.

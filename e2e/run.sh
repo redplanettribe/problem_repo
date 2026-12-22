@@ -1235,6 +1235,21 @@ expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».'
 expect_page '>Las más usadas: sin respuesta, buses, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
 pass
 
+UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
+
+# Opens $1 and checks that it shows the generic refusal above its title, no other, and its form.
+expect_unknown_refusal() {
+    open_page "$1"
+    local above_heading="${E2E_BODY%%<h1>*}" shown="${E2E_BODY%%</footer>*}"
+    [[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "$1 shows no generic refusal above its title"
+    [[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "$1 shows a second refusal"
+}
+
+check "/publicar shows one generic line at its top for an unknown error, over the form"
+expect_unknown_refusal '/publicar?error=no-existe'
+read_form title
+pass
+
 check "a post with no Category ticked comes back to an empty form with \"Elige al menos una categoría.\""
 fill title "Prueba sin categoría ${run}"
 fill description "Una prueba automática del sitio: un problema sin categoría."
@@ -1879,6 +1894,11 @@ read_problem "${number}"
 expect_filed_under "movilidad seguridad" "\"buses\",\"${TAG}\""
 pass
 
+check "the edit page shows one generic line at its top for a posting cap, which never refuses an edit"
+expect_unknown_refusal "${edit_page}?error=limite-diario&horas=3"
+read_form title
+pass
+
 # The file of the Image the run adds: one of the seed's sample files, drawn for the repository.
 IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
 IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
@@ -2178,14 +2198,8 @@ avatar_row="${avatar_row%%name=\"file\"*}"
     fail "/perfil shows no \"No pudimos leer esa imagen.\" in the row \"Foto de perfil\" above the file control"
 pass
 
-UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
-
 check "/perfil shows one generic line at its top for an unknown error, none for a block shown from the Member's read, and nothing for an unknown aviso"
-open_page '/perfil?error=no-existe'
-above_heading="${E2E_BODY%%<h1>*}"
-[[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "/perfil shows no generic refusal above its title for an unknown error"
-shown="${E2E_BODY%%</footer>*}"
-[[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "/perfil shows a second refusal for an unknown error"
+expect_unknown_refusal '/perfil?error=no-existe'
 for query in error=bloqueado error=limite-sitio 'error=limite-diario&horas=24' aviso=no-existe; do
     open_page "/perfil?${query}"
     shown="${E2E_BODY#*</header>}"

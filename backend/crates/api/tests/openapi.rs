@@ -1711,3 +1711,40 @@ fn the_profile_pages_outcome_codes_are_in_the_contract() {
     );
     assert_eq!(set("ProfilePageNotice"), ["foto-guardada"]);
 }
+
+#[test]
+fn the_posting_and_edit_pages_share_their_codes_but_the_posting_caps() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let shared = [
+        "titulo",
+        "titulo-largo",
+        "descripcion",
+        "descripcion-larga",
+        "lugar-largo",
+        "categoria",
+        "categorias-demasiadas",
+        "categoria-otro",
+        "etiqueta-forma",
+        "etiqueta-no-disponible",
+        "etiquetas-demasiadas",
+        "limite-etiquetas",
+        "bloqueado",
+        "duplicado",
+    ];
+    let posting_caps = [
+        "limite-sitio",
+        "limite-minuto",
+        "limite-primer-dia",
+        "limite-diario",
+    ];
+
+    assert_eq!(set("ProblemEditPageError"), shared);
+    assert_eq!(
+        set("PostingPageError"),
+        [shared.as_slice(), &posting_caps].concat()
+    );
+}

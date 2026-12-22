@@ -48,10 +48,24 @@ pub fn see_other_with_code(page: &str, code: impl OutcomeCode) -> Response {
     see_other(with_code(page, code))
 }
 
+/// `code` alone, for an outcome module that still builds its addresses from strings because its
+/// page has no set yet: spec #388 converts the last of them, and this goes with it.
+pub fn bare_code(code: impl Serialize) -> String {
+    Bare(code).to_string()
+}
+
+/// `address`, which has a query string, with `parameter` after it when there is one.
+pub fn with_parameter(address: String, parameter: Option<String>) -> String {
+    match parameter {
+        Some(parameter) => format!("{address}&{parameter}"),
+        None => address,
+    }
+}
+
 /// A code as the contract spells it, without the quotes JSON puts around it.
 struct Bare<C>(C);
 
-impl<C: OutcomeCode> Display for Bare<C> {
+impl<C: Serialize> Display for Bare<C> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         self.0.serialize(formatter)
     }

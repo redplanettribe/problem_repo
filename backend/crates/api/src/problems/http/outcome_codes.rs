@@ -1,0 +1,183 @@
+//! The outcome codes the feature's pages of the site can receive, one enum per page and kind
+//! (ADR 0028), and the enums nested in them, which every page that can receive a group of codes
+//! shares. When a code is sent is said on its variant.
+
+use domain::problems::{CapReached, CategoryError, ProblemError, TagError};
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use crate::http::redirect::{OutcomeCode, OutcomeKind};
+
+/// Why a post sent from `/publicar` was refused.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum PostingPageError {
+    /// The title, the description or the **Place** breaks a rule.
+    Text(ProblemTextCode),
+    /// The choice of **Categories** breaks a rule.
+    Categories(CategoriesCode),
+    /// The **Tags** break a rule, or too many are new.
+    Tags(TagsCode),
+    /// The form breaks no rule, and may not be stored all the same.
+    Form(ProblemFormCode),
+    /// A posting cap is reached.
+    Cap(PostingCapCode),
+}
+
+impl OutcomeCode for PostingPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why an edit sent from the edit page of a **Problem** was refused. It nests what posting does
+/// but the posting caps, since an edit counts toward none.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum ProblemEditPageError {
+    /// The title, the description or the **Place** breaks a rule.
+    Text(ProblemTextCode),
+    /// The choice of **Categories** breaks a rule.
+    Categories(CategoriesCode),
+    /// The **Tags** break a rule, or too many are new.
+    Tags(TagsCode),
+    /// The form breaks no rule, and may not be stored all the same.
+    Form(ProblemFormCode),
+}
+
+impl OutcomeCode for ProblemEditPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// The rule the text of a **Problem** breaks, once cleaned.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum ProblemTextCode {
+    /// The title is blank.
+    #[serde(rename = "titulo")]
+    BlankTitle,
+    /// The title has over 120 characters.
+    #[serde(rename = "titulo-largo")]
+    TitleTooLong,
+    /// The description is blank.
+    #[serde(rename = "descripcion")]
+    BlankDescription,
+    /// The description has over 5,000 characters.
+    #[serde(rename = "descripcion-larga")]
+    DescriptionTooLong,
+    /// The **Place** has over 80 characters. A blank one is no **Place**, and no refusal.
+    #[serde(rename = "lugar-largo")]
+    PlaceTooLong,
+}
+
+impl From<ProblemError> for ProblemTextCode {
+    fn from(error: ProblemError) -> Self {
+        match error {
+            ProblemError::BlankTitle => Self::BlankTitle,
+            ProblemError::TitleTooLong => Self::TitleTooLong,
+            ProblemError::BlankDescription => Self::BlankDescription,
+            ProblemError::DescriptionTooLong => Self::DescriptionTooLong,
+            ProblemError::PlaceTooLong => Self::PlaceTooLong,
+        }
+    }
+}
+
+/// The rule the **Categories** ticked for a post of either kind break. A slug the list does not
+/// hold counts as not ticked.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum CategoriesCode {
+    /// None is ticked.
+    #[serde(rename = "categoria")]
+    NoneChosen,
+    /// More than three are.
+    #[serde(rename = "categorias-demasiadas")]
+    TooMany,
+    /// "Otro" is, with another.
+    #[serde(rename = "categoria-otro")]
+    OtherWithAnother,
+}
+
+impl From<CategoryError> for CategoriesCode {
+    fn from(error: CategoryError) -> Self {
+        match error {
+            CategoryError::NoneChosen => Self::NoneChosen,
+            CategoryError::TooMany => Self::TooMany,
+            CategoryError::OtherWithAnother => Self::OtherWithAnother,
+        }
+    }
+}
+
+/// Why the **Tags** typed for a post of either kind were refused, its edit included.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum TagsCode {
+    /// One is not 2 to 30 letters, digits, single spaces or hyphens, beginning and ending with a
+    /// letter or a digit. The first such **Tag** travels with the code.
+    #[serde(rename = "etiqueta-forma")]
+    OutOfShape,
+    /// A maintainer refused one, or merged it into one since refused. The first such **Tag**
+    /// travels with the code, and the person is not told why.
+    #[serde(rename = "etiqueta-no-disponible")]
+    Unavailable,
+    /// There are more than six, once each one a maintainer merged into another is read as that
+    /// one.
+    #[serde(rename = "etiquetas-demasiadas")]
+    TooMany,
+    /// Those nobody has used would take the **Member** past 20 new **Tags** in the last 24 hours,
+    /// on **Problems** and **Solutions** together, counting those since taken off or whose post
+    /// was **Removed**. The hours until they all fit travel with the code. Here and not among the
+    /// posting caps, since it refuses an edit too.
+    #[serde(rename = "limite-etiquetas")]
+    NewTagCap,
+}
+
+impl From<&TagError> for TagsCode {
+    fn from(error: &TagError) -> Self {
+        match error {
+            TagError::OutOfShape { .. } => Self::OutOfShape,
+            TagError::Unavailable { .. } => Self::Unavailable,
+            TagError::TooMany => Self::TooMany,
+        }
+    }
+}
+
+/// Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum ProblemFormCode {
+    /// The **Member** is **Blocked**.
+    #[serde(rename = "bloqueado")]
+    Blocked,
+    /// The **Member** posted another **Problem** with the same title and description, as stored,
+    /// that is still on the site, a **Hidden** one included, whatever its **Place**, its
+    /// **Categories** and its **Tags**. Its number travels with the code. A post that repeats one
+    /// of the last 10 minutes is answered as a success instead.
+    #[serde(rename = "duplicado")]
+    Duplicate,
+}
+
+/// The posting cap that refused a post of either kind, counted from every post of the kind stored
+/// in a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits
+/// travels with each.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum PostingCapCode {
+    /// The whole site took 60 in the last hour or 200 in the last day, which closes posting for
+    /// everyone.
+    #[serde(rename = "limite-sitio")]
+    SiteWide,
+    /// The **Member** posted one in the last minute.
+    #[serde(rename = "limite-minuto")]
+    PerMinute,
+    /// The **Member** consented within the last 24 hours, and posted 2 in the last day.
+    #[serde(rename = "limite-primer-dia")]
+    FirstDay,
+    /// The **Member** posted 5 in the last day.
+    #[serde(rename = "limite-diario")]
+    PerDay,
+}
+
+impl From<CapReached> for PostingCapCode {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWide,
+            CapReached::PerMinute(_) => Self::PerMinute,
+            CapReached::FirstDay(_) => Self::FirstDay,
+            CapReached::PerDay(_) => Self::PerDay,
+        }
+    }
+}

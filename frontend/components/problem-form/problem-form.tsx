@@ -1,22 +1,16 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
 import {
   CategoriesField,
-  filingRefusal,
+  filingSentence,
   TagsField,
 } from "@/components/filing-fields";
 import { problemPath } from "@/lib/api/problems";
 import {
-  BLOCKED,
-  CLOSED_ERRORS,
-  DUPLICATE,
-  FIELD_ERRORS,
   type FormPurpose,
   FormRefused,
   formCopy,
-  isClosedError,
-  isFieldError,
+  type ProblemRefusal,
 } from "./form-refused";
 import {
   DescriptionQuestion,
@@ -36,15 +30,6 @@ const FIELD_IDS = {
 } as const;
 
 type Field = keyof typeof FIELD_IDS;
-
-// The number of the Problem a duplicate leads to, when the API sent one the page can link to.
-function duplicateNumber(value: unknown): number | null {
-  return typeof value === "string" && /^[1-9]\d{0,15}$/.test(value)
-    ? Number(value)
-    : null;
-}
-
-type QueryValue = string | string[] | undefined;
 
 /**
  * What the five questions open with: empty to post, the Problem as stored to edit it, its
@@ -71,32 +56,29 @@ const EMPTY: FormValues = {
 // to the Problem's page or back here with why; it works without JavaScript. `required` and `maxlength` let the
 // browser stop a blank or long answer first; a browser counts some characters as two, so it
 // may stop a text slightly before the API would, never after. A refused form comes back with what it opened with, empty to post and as stored to edit, and
-// one summary at the top: nothing typed travels in the URL.
+// one summary at the top: nothing typed travels in the URL. `refusal` is why, null when nothing was
+// refused; `postedBefore` and `tag` are what travels with it, the number of the Problem a duplicate
+// leads to and the Tag refused.
 export async function ProblemForm({
   purpose,
   action,
   cancelHref,
   values = EMPTY,
-  error,
-  number,
+  refusal,
+  postedBefore,
   tag,
 }: {
   purpose: FormPurpose;
   action: string;
   cancelHref: string;
   values?: FormValues;
-  error: QueryValue;
-  number: QueryValue;
-  tag: QueryValue;
+  refusal: ProblemRefusal | null;
+  postedBefore: number | null;
+  tag: string;
 }) {
-  const [t, copy, filingRefused] = await Promise.all([
-    getTranslations("PostingPage"),
-    formCopy(purpose),
-    filingRefusal(error, tag),
-  ]);
-  const fieldError = isFieldError(error) ? FIELD_ERRORS[error] : undefined;
+  const copy = await formCopy(purpose);
   const invalidField: Field | undefined =
-    filingRefused?.field ?? fieldError?.field;
+    typeof refusal === "object" ? refusal?.field : undefined;
   const question = (field: "title" | "description" | "place") => ({
     id: FIELD_IDS[field],
     name: field,
@@ -104,43 +86,21 @@ export async function ProblemForm({
     invalid: invalidField === field,
   });
 
-  let reason: ReactNode = null;
-  if (fieldError) {
-    reason = (
-      <a href={`#${FIELD_IDS[fieldError.field]}`}>{t(fieldError.copy)}</a>
-    );
-  } else if (filingRefused) {
-    reason = (
-      <a href={`#${FIELD_IDS[filingRefused.field]}`}>
-        {filingRefused.sentence}
-      </a>
-    );
-  } else if (error === DUPLICATE) {
-    const earlier = duplicateNumber(number);
-    reason = (
-      <>
-        {t("refused.duplicate")}
-        {earlier !== null && (
-          <>
-            {" "}
-            {/* The bare number: the Problem's page answers 308 to its address with the slug. */}
-            <Link href={problemPath({ number: earlier, slug: "" })}>
-              {t("refused.seeDuplicate")}
-            </Link>
-          </>
-        )}
-      </>
-    );
-  } else if (isClosedError(purpose, error)) {
-    // The block or the cap that refused the form has passed since: the form is back, and the
-    // Member is told their text was not saved rather than shown a bare form.
-    reason = error === BLOCKED ? copy.blockLifted : t(CLOSED_ERRORS[error]);
-  }
-
   return (
     <form className="posting-form" method="post" action={action}>
-      {reason && (
-        <FormRefused purpose={purpose} reason={reason} formBelow="stored" />
+      {refusal !== null && (
+        <FormRefused
+          purpose={purpose}
+          reason={
+            <Reason
+              refusal={refusal}
+              blockLifted={copy.blockLifted}
+              postedBefore={postedBefore}
+              tag={tag}
+            />
+          }
+          formBelow="stored"
+        />
       )}
       <ol className="posting-questions">
         <li>
@@ -173,5 +133,42 @@ export async function ProblemForm({
         <Link href={cancelHref}>{copy.cancel}</Link>
       </div>
     </form>
+  );
+}
+
+// Why the form was refused, over the form: a rule links to the field that breaks it. A block or a
+// cap has passed since, or its sentence would be in the form's place, so the Member is told that
+// their text was not saved rather than shown a bare form.
+async function Reason({
+  refusal,
+  blockLifted,
+  postedBefore,
+  tag,
+}: {
+  refusal: ProblemRefusal;
+  blockLifted: string;
+  postedBefore: number | null;
+  tag: string;
+}) {
+  const t = await getTranslations("PostingPage");
+  if (typeof refusal === "object") {
+    const sentence =
+      refusal.field === "categories" || refusal.field === "tags"
+        ? await filingSentence(refusal, tag)
+        : t(refusal.copy);
+    return <a href={`#${FIELD_IDS[refusal.field]}`}>{sentence}</a>;
+  }
+  if (refusal === "refused.blockLifted") return blockLifted;
+  if (refusal !== "refused.duplicate" || postedBefore === null) {
+    return t(refusal);
+  }
+  return (
+    <>
+      {t(refusal)}{" "}
+      {/* The bare number: the Problem's page answers 308 to its address with the slug. */}
+      <Link href={problemPath({ number: postedBefore, slug: "" })}>
+        {t("refused.seeDuplicate")}
+      </Link>
+    </>
   );
 }

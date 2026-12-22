@@ -1372,7 +1372,7 @@
           "problems"
         ],
         "summary": "A logged-in Member posts a Problem, which appears on the site at once, then the browser is\nsent to its page.",
-        "description": "The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or\ncross-site request is a `303`. The title and the Place are stored trimmed, with each run of\nwhitespace made one space; the description trimmed, with its line endings made `\\n` and runs of\nblank lines made one; a blank Place is no Place. The checks run in this order, and the first\nthat fails answers. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked:\n`/publicar?error=bloqueado`. What was typed breaks a rule: `/publicar?error=` `titulo` (blank\ntitle), `titulo-largo` (over 120 characters), `descripcion` (blank description),\n`descripcion-larga` (over 5,000 characters) or `lugar-largo` (Place over 80 characters). The\nCategories ticked break a rule, a slug the list does not hold counting as not ticked:\n`categoria` (none), `categorias-demasiadas` (more than three) or `categoria-otro` (\"otro\" with\nanother). The Tags break a rule, once split on commas, cleaned as the title is, empty ones\ndropped and repeats that differ only in capitals or accents merged into the first:\n`etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single\nspaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40\ncharacters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or\nmerged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,\nonce each Tag a maintainer merged into another is read as that one). No Tags at all is no\nrefusal. A Tag nobody has used comes into being with the post; one that exists is reused,\nwhatever spelling was typed, and keeps the display form it has; one a maintainer merged into\nanother is stored as that one, silently, and creates nothing. The Member already posted a\nProblem with the same title and description, as stored, that is still on the site, a Hidden one\nincluded, and whatever its Place: within the last 10 minutes, the post is answered as a success\nthat leads to that Problem; before that, `Location` is\n`/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in\na rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour\nor 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,\n`error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,\n`error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries\nthe wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`\notherwise. Last, the Tags the post would create, those nobody has used, would take the Member\npast 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was\nremoved: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a\nTag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,\n`/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed\nto the Operator as a warning, and a failed email changes nothing.",
+        "description": "The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or\ncross-site request is a `303`. The title and the Place are stored trimmed, with each run of\nwhitespace made one space; the description trimmed, with its line endings made `\\n` and runs of\nblank lines made one; a blank Place is no Place. The Tags are split on commas and cleaned as the\ntitle is, empty ones dropped and repeats that differ only in capitals or accents merged into the\nfirst; no Tags at all is no refusal. A Tag nobody has used comes into being with the post; one\nthat exists is reused, whatever spelling was typed, and keeps the display form it has; one a\nmaintainer merged into another is stored as that one, silently, and creates nothing.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on any\nrefusal. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's consent is\nto an older Privacy notice: it is `/privacidad/aceptar`. Every later one leads back to\n`/publicar` with an `error` of `PostingPageError`: the Member is Blocked; the text breaks a\nrule; the Categories do; the Tags do; the Member already posted the same Problem, whose number\ntravels as `numero`, unless it was within the last 10 minutes, when the post is answered as a\nsuccess that leads to that Problem; a posting cap is reached, the whole site's first; and last,\nthe Tags the post would create pass the cap on new ones. The first Tag out of shape or refused\ntravels as `etiqueta`, percent-encoded and cut to 40 characters, and the wait of a cap, rounded\nup, as `minutos` under an hour and `horas` otherwise, always `horas` for the one on new Tags.\n\nA Problem posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`; the\none that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email\nchanges nothing.",
         "operationId": "postProblem",
         "requestBody": {
           "content": {
@@ -1728,7 +1728,7 @@
           "problems"
         ],
         "summary": "The logged-in Member edits the title, description, Place, Categories and Tags of a Problem\nthey posted, then the browser is sent back to its page.",
-        "description": "The edit form is a plain HTML form that posts the posting form's fields here, `category` once\nper box ticked, so every answer but a malformed or cross-site request, or a number that is not\none, is a `303`. What was sent is cleaned and held to the rules posting holds it to. A saved\nedit overwrites the text, how the Problem is filed and its Tags, keeps no earlier version, marks\nthe Problem edited and moves its last change; a change to the Categories or the Tags alone is an\nedit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the\nlast Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock\nonce it has Votes and no posting cap, and the last save wins. The checks run in this order, and\nthe first that fails answers; nothing is written on any refusal. Nobody is logged in: `Location`\nis `/entrar?destino=problema-<number>`. The Member's consent is to an older Privacy notice: it\nis `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No\nProblem this Member posted has the number: `/problemas/<number>`, which shows the Problem if\nanyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with\n`error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's\n`error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,\n`descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,\n`etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or\n`etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories\nexisted is filed under none, so its edit is refused with `categoria` until one is ticked. The\nMember posted another Problem with the same title and description, as stored, that is still on\nthe site, a Hidden one included, whatever its Place and however it is filed: the edit page with\n`error=duplicado&numero=<number>`. The Tags the edit would create take the Member past 20 new\nTags in a day, as for posting: the edit page with `error=limite-etiquetas&horas=<n>`. Saved, or\nthe form once cleaned is exactly what is stored, the Categories and Tags compared as sets and a\nTag whatever its capitals or accents, which writes nothing and marks nothing: the Problem's\npage, its slug from the title now stored, with `aviso=editado`.",
+        "description": "The edit form is a plain HTML form that posts the posting form's fields here, `category` once\nper box ticked, so every answer but a malformed or cross-site request, or a number that is not\none, is a `303`. What was sent is cleaned and held to the rules posting holds it to. A saved\nedit overwrites the text, how the Problem is filed and its Tags, keeps no earlier version, marks\nthe Problem edited and moves its last change; a change to the Categories or the Tags alone is an\nedit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the\nlast Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock\nonce it has Votes and no posting cap, and the last save wins.\n\nThe checks run in this order, and the first that fails answers; nothing is written on any\nrefusal. Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the\nedit page. No Problem this Member posted has the number: `/problemas/<number>`, which shows the\nProblem if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its\npage with `error=edicion-oculto`. Every later one leads to the edit page: the text breaks a\nrule; the Categories do, as those of a Problem posted before Categories existed, filed under\nnone, until one is ticked; the Tags do; the Member posted another Problem with the same title\nand description; and last, the Tags the edit would create pass the cap on new ones.\n\nThe edit page is `/problemas/<number>-<slug>/editar`, by the number and slug as stored, with an\n`error` of `ProblemEditPageError` and, beside it, what travels with the same code of a post.\n\nSaved, or the form once cleaned is exactly what is stored, the Categories and Tags compared as\nsets and a Tag whatever its capitals or accents, which writes nothing and marks nothing: the\nProblem's page, its slug from the title now stored, with `aviso=editado`.",
         "operationId": "editProblem",
         "parameters": [
           {
@@ -4236,6 +4236,15 @@
           "perDay"
         ]
       },
+      "CategoriesCode": {
+        "type": "string",
+        "description": "The rule the **Categories** ticked for a post of either kind break. A slug the list does not\nhold counts as not ticked.",
+        "enum": [
+          "categoria",
+          "categorias-demasiadas",
+          "categoria-otro"
+        ]
+      },
       "Category": {
         "type": "object",
         "description": "A **Category**: one of the subjects maintainers define, which a Problem or a Solution is\nfiled under.",
@@ -4863,6 +4872,41 @@
           }
         }
       },
+      "PostingCapCode": {
+        "type": "string",
+        "description": "The posting cap that refused a post of either kind, counted from every post of the kind stored\nin a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits\ntravels with each.",
+        "enum": [
+          "limite-sitio",
+          "limite-minuto",
+          "limite-primer-dia",
+          "limite-diario"
+        ]
+      },
+      "PostingPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProblemTextCode",
+            "description": "The title, the description or the **Place** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/CategoriesCode",
+            "description": "The choice of **Categories** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/TagsCode",
+            "description": "The **Tags** break a rule, or too many are new."
+          },
+          {
+            "$ref": "#/components/schemas/ProblemFormCode",
+            "description": "The form breaks no rule, and may not be stored all the same."
+          },
+          {
+            "$ref": "#/components/schemas/PostingCapCode",
+            "description": "A posting cap is reached."
+          }
+        ],
+        "description": "Why a post sent from `/publicar` was refused."
+      },
       "PostingRefusal": {
         "type": "string",
         "description": "Why a post would be refused now. A block is answered before any cap, as the post checks\nit first, and the whole site's cap before the Member's.",
@@ -5080,6 +5124,27 @@
           }
         }
       },
+      "ProblemEditPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ProblemTextCode",
+            "description": "The title, the description or the **Place** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/CategoriesCode",
+            "description": "The choice of **Categories** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/TagsCode",
+            "description": "The **Tags** break a rule, or too many are new."
+          },
+          {
+            "$ref": "#/components/schemas/ProblemFormCode",
+            "description": "The form breaks no rule, and may not be stored all the same."
+          }
+        ],
+        "description": "Why an edit sent from the edit page of a **Problem** was refused. It nests what posting does\nbut the posting caps, since an edit counts toward none."
+      },
       "ProblemForm": {
         "type": "object",
         "description": "What the form at `/publicar` posts, and the edit form of a **Problem**. A field the form\nleaves out is read as empty, so it is answered by the rule it then breaks.",
@@ -5108,6 +5173,14 @@
             "description": "\"¿Cuál es el Problema?\": required, at most 120 characters once cleaned."
           }
         }
+      },
+      "ProblemFormCode": {
+        "type": "string",
+        "description": "Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.",
+        "enum": [
+          "bloqueado",
+          "duplicado"
+        ]
       },
       "ProblemList": {
         "allOf": [
@@ -5373,6 +5446,17 @@
             "minimum": 0
           }
         }
+      },
+      "ProblemTextCode": {
+        "type": "string",
+        "description": "The rule the text of a **Problem** breaks, once cleaned.",
+        "enum": [
+          "titulo",
+          "titulo-largo",
+          "descripcion",
+          "descripcion-larga",
+          "lugar-largo"
+        ]
       },
       "ProfilePageError": {
         "oneOf": [
@@ -6157,6 +6241,16 @@
             "description": "Where to use it, as in `SolutionForm`."
           }
         }
+      },
+      "TagsCode": {
+        "type": "string",
+        "description": "Why the **Tags** typed for a post of either kind were refused, its edit included.",
+        "enum": [
+          "etiqueta-forma",
+          "etiqueta-no-disponible",
+          "etiquetas-demasiadas",
+          "limite-etiquetas"
+        ]
       },
       "TypedLoginCodeForm": {
         "type": "object",

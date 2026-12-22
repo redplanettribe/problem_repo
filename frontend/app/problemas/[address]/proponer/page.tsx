@@ -19,6 +19,7 @@ import {
   repositoryUrl,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
 import {
   backInTheForm,
@@ -144,7 +145,7 @@ export default async function ProposalPage({
           }
           textMissing={isTextMissing(query)}
           error={query.error}
-          tag={query.etiqueta}
+          tag={refusedTagIn(query)}
         />
       ) : (
         <ExistingSolution problem={problem} solution={solution} />

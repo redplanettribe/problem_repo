@@ -20,6 +20,7 @@ use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cook
 use super::session_cookie::{cleared_session_cookie, session_cookie};
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::site_pages::{self, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
+use crate::http::wait::minutes_in_query;
 use crate::members::infrastructure::{LoginToken, SessionToken};
 use crate::problems::problem_number_path;
 use crate::solutions::{addressing_block_path, proposing_block_path, solution_number_path};
@@ -62,7 +63,10 @@ pub fn invalid_address(destination: Option<LoginDestination>) -> Response {
 /// in whole minutes, rounded up. The form passes `destination` on again.
 pub fn too_many(wait: Duration, destination: Option<LoginDestination>) -> Response {
     let minutes = ((wait.whole_seconds() + 59) / 60).max(1);
-    back_to_login_page(&format!("limite&minutos={minutes}"), destination)
+    back_to_login_page(
+        &format!("limite&{}", minutes_in_query(minutes)),
+        destination,
+    )
 }
 
 /// Back to the form: no code can be sent right now, to anyone. The form passes `destination`

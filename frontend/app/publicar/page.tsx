@@ -3,13 +3,16 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import {
   FormRefused,
-  wasRefused,
+  POSTING_ERRORS,
 } from "@/components/problem-form/form-refused";
 import { PostingGuidance } from "@/components/problem-form/posting-guidance";
 import { ProblemForm } from "@/components/problem-form/problem-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import { POST_PROBLEM_PATH, readPostingState } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { listPath } from "@/lib/list-address";
+import { readOutcome } from "@/lib/outcome-code";
+import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { PostingClosed } from "./_components/posting-closed";
 
 // Where a person who is not logged in is sent: the login page, told to come back here once
@@ -40,9 +43,11 @@ export default async function PostingPage({
     searchParams,
     getTranslations("PostingPage"),
   ]);
+  const refusal = readOutcome(POSTING_ERRORS, query.error);
 
   return (
     <main className="page posting-page">
+      {refusal.unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
         <p>{t("lead")}</p>
@@ -57,17 +62,15 @@ export default async function PostingPage({
               purpose="post"
               action={POST_PROBLEM_PATH}
               cancelHref={listPath()}
-              error={query.error}
-              number={query.numero}
-              tag={query.etiqueta}
+              refusal={refusal.copy}
+              postedBefore={postedBeforeIn(query)}
+              tag={refusedTagIn(query)}
             />
           ) : (
             <>
               {/* A post refused on its way here may have lost a text; a page merely
                   requested had none. */}
-              {wasRefused("post", query.error) && (
-                <FormRefused purpose="post" />
-              )}
+              {refusal.copy !== null && <FormRefused purpose="post" />}
               <PostingClosed refusal={state.refusal} wait={state.wait} />
             </>
           )}

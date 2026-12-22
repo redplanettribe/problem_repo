@@ -1,12 +1,20 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { describedBy, FieldError } from "@/components/field-error";
-import { listCategories, listPopularTags } from "@/lib/api/problems";
+import {
+  type CategoriesCode,
+  listCategories,
+  listPopularTags,
+  type TagsCode,
+} from "@/lib/api/problems";
 import { isKeyOf } from "@/lib/is-key-of";
+import type { OutcomeCopy } from "@/lib/outcome-code";
 
-// The codes the API refuses the Categories or the Tags of either kind of post with, and the field
-// each is about. The two that name the first Tag refused come with `etiqueta=<tag>` beside them.
-const FILING_ERRORS = {
+/**
+ * What the forms of either kind of post show for each code that refuses the Categories or the Tags:
+ * the sentence, and the field it is about.
+ */
+export const FILING_ERRORS = {
   categoria: { copy: "refused.noCategory", field: "categories" },
   "categorias-demasiadas": {
     copy: "refused.tooManyCategories",
@@ -17,9 +25,10 @@ const FILING_ERRORS = {
   "limite-etiquetas": { copy: "refused.tagCap", field: "tags" },
   "etiqueta-forma": { copy: "refused.tagShape", field: "tags" },
   "etiqueta-no-disponible": { copy: "refused.tagUnavailable", field: "tags" },
-} as const;
+} as const satisfies OutcomeCopy<CategoriesCode | TagsCode, FieldRefusal>;
 
-type FilingField = (typeof FILING_ERRORS)[keyof typeof FILING_ERRORS]["field"];
+type FieldRefusal = { copy: string; field: "categories" | "tags" };
+type FilingRefusal = (typeof FILING_ERRORS)[keyof typeof FILING_ERRORS];
 
 /** Whether a code of the query string names a rule the Categories or the Tags broke. */
 export function isFilingError(
@@ -28,30 +37,29 @@ export function isFilingError(
   return isKeyOf(FILING_ERRORS, code);
 }
 
-// How much of the Tag a refusal names the page shows: the API cuts it to 40 characters
-// already, and a link written by hand gets no more.
-const NAMED_TAG_CHARACTERS = 40;
-
-// The Tag a refusal names, as the API sent it: the first, should a link repeat it.
-function namedTag(value: string | string[] | undefined): string {
-  const tag = Array.isArray(value) ? value[0] : value;
-  return Array.from(tag ?? "")
-    .slice(0, NAMED_TAG_CHARACTERS)
-    .join("");
+/** The sentence that says why the filing was refused, naming `tag` where it is about one. */
+export async function filingSentence(
+  { copy }: FilingRefusal,
+  tag: string,
+): Promise<string> {
+  const t = await getTranslations("FilingFields");
+  return t(copy, { tag });
 }
 
 /**
- * The field the refusal `code` is about and the sentence that says why, naming the Tag in the
- * query's `tag` where it is about one; null for any code that is not about the filing.
+ * The field the refusal `code` is about and the sentence that says why, naming `tag` where it is
+ * about one; null for any code that is not about the filing.
  */
 export async function filingRefusal(
   code: unknown,
-  tag: string | string[] | undefined,
-): Promise<{ field: FilingField; sentence: string } | null> {
+  tag: string,
+): Promise<{ field: FilingRefusal["field"]; sentence: string } | null> {
   if (!isFilingError(code)) return null;
-  const { copy, field } = FILING_ERRORS[code];
-  const t = await getTranslations("FilingFields");
-  return { field, sentence: t(copy, { tag: namedTag(tag) }) };
+  const refusal = FILING_ERRORS[code];
+  return {
+    field: refusal.field,
+    sentence: await filingSentence(refusal, tag),
+  };
 }
 
 // What the two fields are given. `id` is the field's, which its hint, its boxes and the rest build

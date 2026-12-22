@@ -23,7 +23,7 @@ use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::see_other;
 use crate::http::site_pages;
-use crate::problems::{posting_cap_code, problem_refusal_code, tag_cap_code};
+use crate::problems::{duplicate_in_query, posting_cap_code, problem_refusal_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
 pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
@@ -88,7 +88,9 @@ pub fn new_problem_refused(
     let error = match refusal {
         NewProblemRefusal::AnotherChosen => "problema-doble".to_owned(),
         NewProblemRefusal::Text(error) => format!("problema-{}", problem_refusal_code(error)),
-        NewProblemRefusal::Duplicate(number) => format!("problema-duplicado&numero={number}"),
+        NewProblemRefusal::Duplicate(number) => {
+            format!("problema-duplicado&{}", duplicate_in_query(number))
+        }
         NewProblemRefusal::CapReached(reached) => {
             format!("problema-{}", posting_cap_code(reached))
         }

@@ -168,7 +168,7 @@ pub fn not_posted(
 pub fn form_refusal_code(error: &SolutionFormError) -> String {
     match error {
         SolutionFormError::Text(error) => text_refusal_code(*error).to_owned(),
-        SolutionFormError::Categories(error) => category_refusal_code(*error).to_owned(),
+        SolutionFormError::Categories(error) => category_refusal_code(*error),
         SolutionFormError::Tags(error) => tag_refusal(error),
     }
 }
