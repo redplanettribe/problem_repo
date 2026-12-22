@@ -2975,11 +2975,16 @@ expect_new_problem_typed
 file_under "salud comunidad" "turnos, Filas"
 pass
 
-# The form always says which part it shows, so only a request made by hand has both.
+# Posts the form read last without the part it shows, which the form always says, so only a request made
+# by hand does this.
+press_naming_no_part() {
+    form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
+    E2E_FORM_VALUES[E2E_FIELD]=""
+    press
+}
+
 check "a request with a Problem picked and a new one that does not say which it shows comes back asking for one of the two, with both as sent"
-form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
-E2E_FORM_VALUES[E2E_FIELD]=""
-press
+press_naming_no_part
 expect_location '&error=problema-doble&.*#problema$'
 follow
 expect_page 'role="alert">Elige un Problema del sitio o escribe uno nuevo, no los dos.</p>' 'sentence that only one Problem may be named'
@@ -3038,17 +3043,14 @@ open_refused_form() {
     expect_field problem_description Descrito
 }
 
-# The form always says which part it shows, so only a request made by hand does not.
-check "a new Problem refused in a request that does not say which part it shows comes back with its fields open, what was typed and its sentence, whatever the refusal"
+check "a new Problem refused in a request that does not say which part it shows comes back with its fields open, what was typed and its sentence"
 open_standalone_form
 fill name "${typed_name}"
 fill description "${typed_description}"
 file_under "salud comunidad" "turnos, Filas"
 switch_problem_section "No encuentro el Problema"
 fill problem_description "${new_description}"
-form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
-E2E_FORM_VALUES[E2E_FIELD]=""
-press
+press_naming_no_part
 expect_location '&error=problema-titulo&.*#problema$'
 [[ "${E2E_LOCATION}" != *problem_section* ]] || fail "the refusal says which part to show: ${E2E_LOCATION}"
 follow
@@ -3059,10 +3061,15 @@ expect_field name "${typed_name}"
 expect_field problem_description "${new_description}"
 expect_filing "salud comunidad" "turnos, Filas"
 [[ "$(count_new_posts)" == 0 ]] || fail "a refused Problem or its Solution was posted"
+pass
+
+check "every other refusal of a new Problem, with no part named, opens its fields and shows its sentence, or the Problem it repeats"
 while IFS='|' read -r code sentence; do
     open_refused_form "${code}"
     expect_new_problem_fields
     expect_page "${sentence}</p>" "sentence of ${code}"
+    [[ "${code}" != problema-duplicado* ]] ||
+        expect_page 'href="/problemas/9-parque-sin-bancas-ni-sombra">Parque sin bancas ni sombra</a>' 'link to the Problem 9'
 done <<'CODES'
 problema-titulo-largo|role="alert">El título tiene más de 120 caracteres.
 problema-descripcion|role="alert">Cuenta el Problema con detalle.
@@ -3150,6 +3157,11 @@ expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar o
 read_form where_to_use
 expect_new_problem_typed
 [[ "$(count_new_posts)" == 0 ]] || fail "a Problem past the limit or its Solution was posted"
+# A description too long for the address does not come back, and its refusal is said beside the limit.
+open_page "/publicar/solucion/formulario?repositorio=$(url_encode "https://${STANDALONE_REPOSITORY}")&error=problema-descripcion-larga&incompleto=1"
+expect_new_problem_fields
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas.</p>' 'limit of the day with its wait'
+expect_page 'role="alert">La descripción tiene más de 5000 caracteres.</p>' 'sentence that the description is too long'
 forget_what_tendera_posted problem
 browse_as other
 pass

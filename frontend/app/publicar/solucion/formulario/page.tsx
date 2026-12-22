@@ -67,10 +67,11 @@ export async function generateMetadata(): Promise<Metadata> {
 // here with what was typed in the query string, under the names of the fields, and the Categories
 // and the Tags are filled in from the Problem picked. A new one is written here too, opened and
 // closed by the same GET; a Member at their cap on Problems is told so in place of its fields, or
-// above them once they typed in them or the API refused what they typed. Whatever leaves
-// nothing to do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden Solution, to the first step, which
-// says so; a Repository that became a Solution since, to its page; and a block or a posting cap,
-// to the first step, which reads it from the API. Checks used up do not: the one made serves.
+// above them once they typed in them or the API refused what they typed. Whatever leaves nothing to
+// do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden
+// Solution, to the first step, which says so; a Repository that became a Solution since, to its
+// page; and a block or a posting cap, to the first step, which reads it from the API. Checks used
+// up do not: the one made serves.
 export default async function SolutionPostingFormPage({
   searchParams,
 }: PageProps<"/publicar/solucion/formulario">) {
