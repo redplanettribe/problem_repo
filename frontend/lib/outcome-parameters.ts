@@ -28,10 +28,10 @@ export function waitIn(query: Query): Wait | null {
 }
 
 // The number of a post, or null when the address names none.
-function numberIn(number: string | string[] | undefined): number | null {
+function numberIn(value: string | string[] | undefined): number | null {
   // A number alone, not the segment of an address, which may go on after a hyphen.
-  return typeof number === "string" && !number.includes("-")
-    ? postNumberIn(number)
+  return typeof value === "string" && !value.includes("-")
+    ? postNumberIn(value)
     : null;
 }
 

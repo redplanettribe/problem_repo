@@ -1102,7 +1102,7 @@ crates/api/src/
                            with a new Problem, or that of the one the Repository already
                            is, at its block `#otro-problema`; and on a refusal the login page,
                            the re-consent page, or /publicar/solucion or the form with an
-                           `error`, in the codes of proposing_outcome.rs, the form with what was
+                           `error`, in the codes of outcome_codes.rs, the form with what was
                            typed too, and at `#problema` when the Problem is what is wrong, a
                            new one's codes being those of posting_outcome.rs after `problema-`
       typed_in_query.rs    what was typed in any form of a Solution, carried back to it by a
@@ -1166,7 +1166,7 @@ crates/api/src/
       addressing_outcome.rs  where the browser is sent after saying on a Solution's page that it
                            addresses another Problem: that page with
                            `aviso=solucion-enlazada`, its block `#otro-problema` with an
-                           `error` in the codes of proposing_outcome.rs (`ya-atiende` carries
+                           `error` in the codes of outcome_codes.rs (`ya-atiende` carries
                            the Problem's number) or its own two about the Problem, which
                            standalone_outcome.rs shares, `/soluciones/<number>`, or the login or
                            re-consent page; and the block's address

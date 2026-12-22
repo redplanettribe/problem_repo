@@ -108,8 +108,7 @@ fn number_in_path(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// is recognised by either name. It is a Hidden Solution. It is a Solution that already addresses
 /// this Problem, whose number travels as `solucion`. It is one that does not, and the cap on saying
 /// that a Solution addresses a Problem is reached. It is no Solution yet, and a cap on posting one
-/// is, counted from the Solutions as those on Problems are from the Problems, and apart from them,
-/// so that the Member is told before writing the rest. The wait of a cap, that of the checks
+/// is, the whole site's first, counted from the Solutions and apart from those on Problems, so that the Member is told before writing the rest. The wait of a cap, that of the checks
 /// included, travels rounded up, as `minutos` under an hour and `horas` otherwise.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the second step,
@@ -255,14 +254,14 @@ async fn blocked(state: &AppState, number: i64) -> Result<Response, AppError> {
 /// host described it to this Member in the first step.
 ///
 /// It never asks a host. The check must be this Member's own, less than an hour old, and have
-/// found the Repository public; otherwise `repository` is null and `refusal` is
-/// `repositorio-vencido`, which sends the Member back to the first step. A renamed Repository is
-/// found by either path.
+/// found the Repository public; otherwise `repository` is null and `refusal` is a code of
+/// `ProposalRefusal`, which sends the Member back to the first step. A renamed Repository is found
+/// by either path.
 ///
 /// When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
 /// that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
-/// place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
-/// `solucion-no-disponible`, with no `solution`.
+/// place of the form. If it already does, `refusal` says so, and if it is Hidden, `refusal` says
+/// that it is not available, with no `solution`.
 ///
 /// A Hidden Problem is a `404`, to the Member who posted it too, since nobody may propose a
 /// Solution for it.

@@ -53,7 +53,8 @@ const LIMIT_ERRORS = {
 /**
  * What the block shows for each code that refuses a step of proposing, which the page's map spreads.
  * A block, as the checks used up, refuses every address, so the API's answer of now names it for as
- * long as it holds.
+ * long as it holds. The copy of each group is a key of its own messages, so the block reads the code
+ * against the group, and the page only asks this map whether it knows the code.
  */
 export const PROPOSING_ERRORS = {
   ...REPOSITORY_ERRORS,

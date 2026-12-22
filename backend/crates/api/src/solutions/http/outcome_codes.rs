@@ -54,8 +54,8 @@ pub enum RepositoryCheckCode {
     HostCouldNotAnswer,
 }
 
-/// Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
-/// `error`.
+/// Why the second step of posting a **Solution** cannot go on: what its read answers, and the code
+/// the page of the first step takes as its `error`.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum ProposalRefusal {
     /// No check this **Member** made of the **Repository** in the last hour found it public.
