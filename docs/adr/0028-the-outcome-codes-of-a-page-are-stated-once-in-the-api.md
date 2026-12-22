@@ -24,4 +24,4 @@ Decided 2026-12-22, with spec #388.
 - An `error` the page does not know, as while a deploy is in progress, shows one generic line at the top of the page.
   An unknown `aviso` shows nothing, since the site never claims that something was done.
 - What travels beside a code, such as the wait, is not in the contract: the router tests and the end-to-end run hold it.
-- The pages were converted one at a time under spec #388, and no outcome module builds a code from a string any more.
+- The pages were converted one at a time under spec #388, and no outcome module builds a code from a string any more; `just check-backend` fails on an `error=` or `aviso=` written by hand in the API.

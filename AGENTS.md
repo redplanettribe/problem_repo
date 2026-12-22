@@ -43,7 +43,7 @@ Run everything from the repository root.
 | Package | Command | What it runs |
 |---|---|---|
 | everything | `just check` | Every check CI runs; it must pass before you finish |
-| `backend/` | `just check-backend` | The check on write SQL in the `api` tests and its own tests, the database server's locale check, `cargo fmt --check`, clippy with `-D warnings`, `cargo test`, the `.sqlx/` offline data check, `cargo deny`, squawk on new migrations |
+| `backend/` | `just check-backend` | The check on write SQL in the `api` tests, the check on outcome codes written by hand in the `api` source, the tests of both, the database server's locale check, `cargo fmt --check`, clippy with `-D warnings`, `cargo test`, the `.sqlx/` offline data check, `cargo deny`, squawk on new migrations |
 | `frontend/` | `just check-frontend` | The generated API types check, the no Route Handlers / Server Functions check, ESLint, Prettier, `tsc`, `next build` |
 | `infra/` | `just check-infra` | `terraform fmt`, `validate` and `terraform test` on every root against mocked providers, no credentials needed; shellcheck and the tests of `infra/`'s scripts |
 | `.github/` | `just check-workflows` | actionlint, zizmor, the Renovate config, the issue forms, shellcheck and the scripts' tests |

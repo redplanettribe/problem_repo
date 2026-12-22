@@ -54,7 +54,8 @@ const LIMIT_ERRORS = {
  * What the block shows for each code that refuses a step of proposing, which the page's map spreads.
  * A block, as the checks used up, refuses every address, so the API's answer of now names it for as
  * long as it holds. The copy of each group is a key of its own messages, so the block reads the code
- * against the group, and the page only asks this map whether it knows the code.
+ * against the group; against this map it reads only `ya-atiende`, which has no group, and the page
+ * whether the code is known.
  */
 export const PROPOSING_ERRORS = {
   ...REPOSITORY_ERRORS,
@@ -69,14 +70,16 @@ async function refusalIn(
   query: Query,
   solutions: ProblemSolution[],
 ): Promise<ReactNode> {
-  const { error } = query;
-  if (error !== ALREADY_ADDRESSES) return repositoryRefusalIn(error);
+  const { copy } = readOutcome(PROPOSING_ERRORS, query.error);
+  if (copy !== PROPOSING_ERRORS[ALREADY_ADDRESSES]) {
+    return repositoryRefusalIn(query.error);
+  }
   // One that no longer addresses it, or is Hidden by now, is not on the page to be named.
   const addressing = addressingSolutionIn(query);
   const already = solutions.find(({ number }) => number === addressing);
   if (!already) return null;
   const t = await getTranslations("ProposingBlock");
-  return t.rich(PROPOSING_ERRORS[ALREADY_ADDRESSES], {
+  return t.rich(copy, {
     name: already.name,
     solution: (chunks: ReactNode) => (
       <Link href={solutionPath(already)}>{chunks}</Link>
