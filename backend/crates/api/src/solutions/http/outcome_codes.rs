@@ -1,15 +1,16 @@
-//! The outcome codes a **Solution's** page can receive, one enum per kind (ADR 0028), and the
-//! groups of codes that forms about a **Solution** are refused with, which the sets of the pages
-//! that receive them nest: this one's, and that of a **Problem's** page, which is in the Problems
-//! feature. When a code is sent is said on its variant.
+//! The outcome codes the feature's pages of the site can receive, one enum per page and kind (ADR
+//! 0028): a **Solution's** page, its edit page and the second step of proposing one. And the groups
+//! of codes that forms about a **Solution** are refused with, which the sets of the pages that
+//! receive them nest: these, and that of a **Problem's** page, which is in the Problems feature.
+//! When a code is sent is said on its variant.
 
 use domain::problems::CapReached;
-use domain::solutions::WithdrawalRefusal;
+use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
-use crate::problems::{HiddenPostCode, PostingCapCode, VoteCode};
+use crate::problems::{CategoriesCode, HiddenPostCode, PostingCapCode, TagsCode, VoteCode};
 
 /// Why a form that leads to the page of a **Solution** was refused. The browser does not send the
 /// fragment, so every block of the page reads the same `error`: each has an enum of its own here.
@@ -60,6 +61,102 @@ pub enum SolutionPageNotice {
 
 impl OutcomeCode for SolutionPageNotice {
     const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.
+/// Whatever leaves nothing to fill in there leads to the **Problem's** page, with a
+/// [`ProposingCode`].
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum ProposalPageError {
+    /// What was typed or ticked was refused.
+    Fields(SolutionFieldsCode),
+}
+
+impl OutcomeCode for ProposalPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why an edit sent from the edit page of a **Solution** was refused. The Images feature sends one
+/// too. No cap on posting is here, since an edit counts toward none.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum SolutionEditPageError {
+    /// What was typed or ticked was refused, by the rules of posting.
+    Fields(SolutionFieldsCode),
+    /// The **Member** may not edit at all.
+    Form(SolutionFormCode),
+}
+
+impl OutcomeCode for SolutionEditPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why what a form of a **Solution** holds was refused, posting one or editing it.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum SolutionFieldsCode {
+    /// The name, the description or **Where to use it** breaks a rule.
+    Text(SolutionTextCode),
+    /// The choice of **Categories** breaks a rule.
+    Categories(CategoriesCode),
+    /// The **Tags** break a rule, or too many are new.
+    Tags(TagsCode),
+}
+
+/// The rule the text of a **Solution** breaks, once cleaned.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum SolutionTextCode {
+    /// The name is blank.
+    #[serde(rename = "nombre")]
+    BlankName,
+    /// The name has over 120 characters.
+    #[serde(rename = "nombre-largo")]
+    NameTooLong,
+    /// The description is blank.
+    #[serde(rename = "descripcion")]
+    BlankDescription,
+    /// The description has over 5,000 characters.
+    #[serde(rename = "descripcion-larga")]
+    DescriptionTooLong,
+    /// **Where to use it** holds a space or a control character. A blank one is none, and no
+    /// refusal.
+    #[serde(rename = "uso-espacios")]
+    WhereToUseSpaces,
+    /// **Where to use it** has a scheme other than `https`. One with no scheme is read as `https`.
+    #[serde(rename = "uso-https")]
+    WhereToUseNotHttps,
+    /// **Where to use it** has a user name, with a password or not, before its host.
+    #[serde(rename = "uso-credenciales")]
+    WhereToUseCredentials,
+    /// The host of **Where to use it** is an IP address.
+    #[serde(rename = "uso-ip")]
+    WhereToUseIpAddress,
+    /// The host of **Where to use it** is no domain name with a dot, or what follows it is no port.
+    #[serde(rename = "uso-dominio")]
+    WhereToUseNotADomainName,
+    /// **Where to use it** has over 200 characters, its scheme included.
+    #[serde(rename = "uso-largo")]
+    WhereToUseTooLong,
+}
+
+impl From<SolutionError> for SolutionTextCode {
+    fn from(error: SolutionError) -> Self {
+        match error {
+            SolutionError::BlankName => Self::BlankName,
+            SolutionError::NameTooLong => Self::NameTooLong,
+            SolutionError::BlankDescription => Self::BlankDescription,
+            SolutionError::DescriptionTooLong => Self::DescriptionTooLong,
+            SolutionError::WhereToUse(error) => match error {
+                WhereToUseError::SpaceOrControlCharacter => Self::WhereToUseSpaces,
+                WhereToUseError::NotHttps => Self::WhereToUseNotHttps,
+                WhereToUseError::Credentials => Self::WhereToUseCredentials,
+                WhereToUseError::IpAddress => Self::WhereToUseIpAddress,
+                WhereToUseError::NotADomainName => Self::WhereToUseNotADomainName,
+                WhereToUseError::TooLong => Self::WhereToUseTooLong,
+            },
+        }
+    }
 }
 
 /// Why the block "¿Atiende otro Problema?" of a **Solution's** page sent back the **Problem** picked.
@@ -123,7 +220,8 @@ pub enum ProposingCode {
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum SolutionFormCode {
     /// The **Member** is **Blocked**, judged before what they sent, but for a form of a
-    /// **Solution's** page that names no **Problem**, which is refused for that first.
+    /// **Solution's** page that names no **Problem**, which is refused for that first. An **Image**
+    /// they send for a **Solution** of theirs is refused with it too, on the edit page.
     #[serde(rename = "bloqueado")]
     Blocked,
 }

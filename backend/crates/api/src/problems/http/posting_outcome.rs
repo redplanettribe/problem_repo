@@ -13,8 +13,7 @@ use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, T
 
 use super::address::problem_path;
 use super::outcome_codes::{
-    CategoriesCode, PostingCapCode, PostingPageError, ProblemFormCode, ProblemPageNotice,
-    ProblemTextCode, TagsCode,
+    PostingCapCode, PostingPageError, ProblemFormCode, ProblemPageNotice, ProblemTextCode, TagsCode,
 };
 use crate::http::redirect::{
     bare_code, percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
@@ -113,34 +112,18 @@ pub fn tag_wait_in_query(reached: TagCapReached) -> String {
     wait_in_query(Wait::Hours(reached.hours()))
 }
 
-// What the forms of a Solution, whose pages have no set yet, take as strings (spec #388).
+// What posting a Solution from its Repository, whose pages have no set yet, takes as strings (spec
+// #388).
 
 /// The code that names the rule the text of a **Problem** breaks.
 pub fn problem_refusal_code(error: ProblemError) -> String {
     bare_code(ProblemTextCode::from(error))
 }
 
-/// The code that names the rule the choice of **Categories** breaks.
-pub fn category_refusal_code(error: CategoryError) -> String {
-    bare_code(CategoriesCode::from(error))
-}
-
-/// The code that names the rule the **Tags** break, with the first **Tag** out of shape or
-/// refused.
-pub fn tag_refusal(error: &TagError) -> String {
-    with_parameter(bare_code(TagsCode::from(error)), tag_in_query(error))
-}
-
 /// The code of a refusal by a posting cap, with its wait.
 pub fn posting_cap_code(reached: CapReached) -> String {
     let code = bare_code(PostingCapCode::from(reached));
     format!("{code}&{}", wait_in_query(reached.wait()))
-}
-
-/// The code of a refusal by the cap on new **Tags**, with the wait.
-pub fn tag_cap_code(reached: TagCapReached) -> String {
-    let code = bare_code(TagsCode::NewTagCap);
-    format!("{code}&{}", tag_wait_in_query(reached))
 }
 
 #[cfg(test)]

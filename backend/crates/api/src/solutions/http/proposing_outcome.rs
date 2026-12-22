@@ -5,7 +5,7 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! names why with a code of [`ProposingCode`] and returns to the block, or, for what was typed in
-//! the second step, to that step with a code of its own, the checked address and what was typed
+//! the second step, to that step with a code of [`ProposalPageError`], the checked address and what was typed
 //! (`typed_in_query.rs`); undoing it is refused at the top of the page, with a [`WithdrawalCode`].
 //! The page picks the Spanish copy. The code of a cap carries its wait, and that of a **Solution**
 //! that already addresses the **Problem** its number.
@@ -13,27 +13,25 @@
 use axum::response::Response;
 use domain::members::{DestinationNumber, LoginDestination};
 use domain::problems::{CapReached, Wait};
+use domain::solutions::WithdrawalRefusal;
 use domain::solutions::application::{
-    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionFormError,
-    SolutionRefusal, StatementRefusal,
+    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
+    StatementRefusal,
 };
-use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
 use super::outcome_codes::{
-    ProposalRefusal, ProposingCode, RepositoryCheckCode, SolutionFormCode, WithdrawalCode,
+    ProposalPageError, ProposalRefusal, ProposingCode, RepositoryCheckCode, SolutionFormCode,
+    WithdrawalCode,
 };
+use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
-use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{
     OutcomeCode, bare_code, percent_encoded, see_other, see_other_with_code, with_code,
     with_parameter,
 };
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
-use crate::problems::{
-    ProblemPageError, ProblemPageNotice, category_refusal_code, problem_number_path, problem_path,
-    tag_cap_code, tag_refusal,
-};
+use crate::problems::{ProblemPageError, ProblemPageNotice, problem_number_path, problem_path};
 
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
@@ -191,9 +189,9 @@ pub fn not_posted(
     typed: &TypedSolution,
 ) -> Response {
     let to_the_block = |refused| back_to_the_block(problem.number, &problem.title, refused);
-    let to_the_form = |repository, error: &str| {
-        let form = format!("{}&error={error}", second_step_path(problem, repository));
-        see_other(with_what_was_typed(form, typed))
+    let to_the_form = |repository, refused: RefusedFields| {
+        let form = second_step_path(problem, repository);
+        refused.sent_back(&form, ProposalPageError::Fields, typed)
     };
     match refusal {
         SolutionRefusal::NoUsableCheck => {
@@ -205,44 +203,16 @@ pub fn not_posted(
         SolutionRefusal::Hidden => to_the_block(Refused::proposal(ProposalRefusal::Unavailable)),
         SolutionRefusal::CapReached(reached) => to_the_block(Refused::posting_cap(*reached)),
         SolutionRefusal::Form { repository, error } => {
-            to_the_form(repository, &form_refusal_code(error))
+            to_the_form(repository, error.as_ref().into())
         }
         SolutionRefusal::TagCapReached {
             repository,
             reached,
-        } => to_the_form(repository, &tag_cap_code(*reached)),
+        } => to_the_form(repository, (*reached).into()),
         // The second step is where an existing Solution may be said to address the Problem.
         SolutionRefusal::AlreadyASolution { repository, .. } => {
             see_other(second_step_path(problem, repository))
         }
-    }
-}
-
-/// The code that names the rule what was typed or ticked in the form breaks: of the text, or, with
-/// the codes of a **Problem's** form, of the **Categories** or the **Tags**, naming the first Tag to
-/// change.
-pub fn form_refusal_code(error: &SolutionFormError) -> String {
-    match error {
-        SolutionFormError::Text(error) => text_refusal_code(*error).to_owned(),
-        SolutionFormError::Categories(error) => category_refusal_code(*error),
-        SolutionFormError::Tags(error) => tag_refusal(error),
-    }
-}
-
-const fn text_refusal_code(error: SolutionError) -> &'static str {
-    match error {
-        SolutionError::BlankName => "nombre",
-        SolutionError::NameTooLong => "nombre-largo",
-        SolutionError::BlankDescription => "descripcion",
-        SolutionError::DescriptionTooLong => "descripcion-larga",
-        SolutionError::WhereToUse(error) => match error {
-            WhereToUseError::SpaceOrControlCharacter => "uso-espacios",
-            WhereToUseError::NotHttps => "uso-https",
-            WhereToUseError::Credentials => "uso-credenciales",
-            WhereToUseError::IpAddress => "uso-ip",
-            WhereToUseError::NotADomainName => "uso-dominio",
-            WhereToUseError::TooLong => "uso-largo",
-        },
     }
 }
 
@@ -277,7 +247,8 @@ fn back_to_the_block(number: i64, title: &str, refused: Refused) -> Response {
     see_other(format!("{address}{PROPOSING_BLOCK}"))
 }
 
-// What the pages of a Solution's forms that have no set yet take as strings (spec #388).
+// What the first step that starts from a Repository, whose page has no set yet, takes as a string
+// (spec #388).
 
 /// The code of a refusal of the first step, with what travels beside it.
 pub fn check_refusal_code(refusal: CheckRefusal) -> String {

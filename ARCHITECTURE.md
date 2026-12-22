@@ -817,9 +817,8 @@ crates/api/src/
                            SIMILAR_PROBLEMS_MAX, as their list shares ListOrderParams,
                            ListOrder, ListNarrowing, Narrowed and CategoryResponse, as
                            their posts and edits share PgTagRepository, claim_tags, classify, delete_unused_tags and
-                           the codes of a refused Category or Tag (category_refusal_code,
-                           tag_refusal, tag_cap_code), strings until their pages have a set of
-                           outcome codes, as one posted with a new Problem shares
+                           what travels beside the code of a refused Tag (tag_in_query,
+                           tag_wait_in_query), as one posted with a new Problem shares
                            earlier_post, judge_new_problem, store_problem, log_problem_posted,
                            problem_refusal_code and duplicate_in_query, and as their Votes share VoteForm,
                            VoteAction, PillPressed, VoteFound and cast_failed; addressed_by and
@@ -832,7 +831,8 @@ crates/api/src/
                            Solutions features send too, ProblemPageError and ProblemPageNotice,
                            which the Images, the Reports and the Solutions features do, with
                            HiddenPostCode and VoteCode, which a Solution's page receives too,
-                           PostingCapCode, which the Solutions' codes nest, and
+                           PostingCapCode, CategoriesCode and TagsCode, which the Solutions'
+                           codes nest, and
                            ProblemEditPageError with ProblemFormCode, for a Blocked Member's
                            Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
@@ -887,9 +887,9 @@ crates/api/src/
       posting_outcome.rs   where the browser is sent after posting a Problem, with an outcome
                            code and what travels beside it, which the edit form shares:
                            tag_in_query(), duplicate_in_query() and tag_wait_in_query(); and the
-                           same codes as strings, for the forms of a Solution until their pages
-                           have a set: posting_cap_code(), problem_refusal_code(),
-                           category_refusal_code(), tag_refusal() and tag_cap_code()
+                           same codes as strings, for posting a Solution from its Repository
+                           until its pages have a set: posting_cap_code() and
+                           problem_refusal_code()
       edit_outcome.rs      where the browser is sent after saving the edit form: the Problem's
                            page at its new address, the edit page at its address as stored with
                            an outcome code, the Problem's page when it is
@@ -1049,7 +1049,8 @@ crates/api/src/
                            for the read of their Problems and their own; of the outcome codes,
                            ProposingCode and WithdrawalCode, which a Problem's page nests, and
                            SolutionPageError and SolutionPageNotice, for the features whose
-                           forms lead to a Solution's page; clean_up(); and, for
+                           forms lead to a Solution's page, and SolutionEditPageError with
+                           SolutionFormCode, for a Blocked Member's Image; clean_up(); and, for
                            `server`, the commands of operator.rs
     cleanup.rs             clean_up(), which deletes the old checks of Repositories and the old
                            log of statements, and lets the records of Removed Solutions forget
@@ -1119,15 +1120,24 @@ crates/api/src/
                            the site; and its unit tests
       edit_outcome.rs      where the browser is sent after saving a Solution's edit form, as a
                            Problem's edit_outcome.rs does: its page at its new address, the edit
-                           page at its address as stored with an `error` and what was typed, its
-                           page with a HiddenPostCode, `/soluciones/<number>`, or the login or
+                           page at its address as stored with a SolutionEditPageError and what
+                           was typed, its page with a HiddenPostCode, `/soluciones/<number>`, or the login or
                            re-consent page
-      outcome_codes.rs     the sets of outcome codes a Solution's page can receive,
-                           SolutionPageError, which nests an enum per block of the page and
-                           which the Images and the Problems features send too, and
+      refused_fields.rs    RefusedFields, the code of the rule or of the cap on new Tags that
+                           refused what a form of a Solution holds, with what travels beside
+                           it, and the way back to the form with what was typed; as a string
+                           for standalone_outcome.rs, until its form's page has a set
+      outcome_codes.rs     the sets of outcome codes the feature's pages can receive:
+                           SolutionPageError, which nests an enum per block of a Solution's page
+                           and which the Images and the Problems features send too, and
                            SolutionPageNotice, which the Images and the Reports features do;
+                           ProposalPageError, of the second step of proposing one; and
+                           SolutionEditPageError, of its edit page, which the Images feature
+                           sends too;
                            and the groups that forms about a Solution are refused
-                           with: ProposingCode, all those of the block "Proponer una Solución",
+                           with: SolutionFieldsCode, what the second step and an edit share,
+                           which nests SolutionTextCode, Where to use it included, and the
+                           Problems feature's CategoriesCode and TagsCode; ProposingCode, all those of the block "Proponer una Solución",
                            which nests SolutionFormCode, a block, RepositoryCheckCode,
                            ProposalRefusal, which the second step's read answers too,
                            StatementCapCode and the Problems feature's PostingCapCode;
@@ -1187,10 +1197,9 @@ crates/api/src/
                            on a refusal of a step the login page, the re-consent page, the
                            block `#proponer` of the Problem's page with a ProposingCode (a
                            cap's carries its wait, `ya-atiende` the Solution's number), or the
-                           second step with the code of the rule the form breaks or of the cap
-                           on new Tags, those of a Problem's form for its Categories and Tags;
-                           and, as strings until the pages of a Solution's forms have sets,
-                           check_refusal_code() and form_refusal_code()
+                           second step with a ProposalPageError and what was typed;
+                           and, as a string until /publicar/solucion has a set,
+                           check_refusal_code()
     infrastructure/
       check_repository.rs  PgRepositoryCheckRepository, the sqlx implementation of
                            RepositoryCheckRepository: a check locks its Member's row, so two at
@@ -1652,7 +1661,8 @@ frontend/
                            the Tags, for the forms of either, with the sentences of their
                            refusals (FILING_ERRORS); solution-form.tsx, the fields of a Solution, which the
                            second step of either way in posts one with and the edit page edits
-                           one with;
+                           one with, and the maps of outcome codes of the second step and of
+                           the edit page, PROPOSAL_ERRORS and SOLUTION_EDIT_ERRORS;
                            problem-section.tsx, the part of that form that
                            asks for the Problem when it starts from no Problem's page, which
                            shows one of two and keeps what the other holds in hidden fields:
@@ -2109,12 +2119,13 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 
 An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
 `error` says what was sent was refused, `aviso` that what was asked for was done.
-The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the login, code, **Username** and consent pages, the home page, both lists, a **Problem's** page and a **Solution's**, the pages that post and edit one, and the forms that add an **Image** and send a **Report** are converted, and spec #388 converts the rest.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the login, code, **Username** and consent pages, the home page, both lists, a **Problem's** page and a **Solution's**, the pages that post and edit a **Problem**, the second step of proposing a **Solution** and its edit page, and the forms that add an **Image** and send a **Report** are converted, and spec #388 converts the rest.
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
   A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
+  `ProposalPageError` and `SolutionEditPageError` both nest `SolutionFieldsCode`, all that the fields of a **Solution's** form are refused with, `SolutionTextCode`, `CategoriesCode` and `TagsCode`; only the edit page's nests `SolutionFormCode`, since a **Blocked** **Member** who posts is led to the **Problem's** page.
   A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`, and `SolutionPageError` nests `AddressingCode`, `VoteCode` and `HiddenPostCode`.
-  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`), beside `SolutionPageError` and `SolutionPageNotice`, which the Images, the Reports and, for a refused **Vote**, the Problems features send.
+  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`), beside `SolutionPageError` and `SolutionPageNotice`, which the Images, the Reports and, for a refused **Vote**, the Problems features send, and `SolutionEditPageError`, which the Images feature sends for a **Blocked** **Member**.
   The two lists are one page over two kinds of post, so they share `PostListPageError`; so are the two forms that add an **Image**, with `ImagePageError`, and the two that send a **Report**, with `ReportPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
@@ -2122,7 +2133,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
 - **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion`, `problema` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs`, or `solutions/http/proposing_outcome.rs` and `addressing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
-  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`).
+  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`SOLUTION_TEXT_ERRORS`, `FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`).
   Each block of a **Problem's** page, or of a **Solution's**, reads the code against its own part of the map, and the page against the whole, so that it alone tells an unknown code, once.
   A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps, the form that adds an **Image** the caps, and the block of a **Solution's** page that says it addresses another **Problem** a block and the caps on that.
   The code page shows a code only where its map says it belongs, over the form or in its place, by whether the browser has a login attempt.

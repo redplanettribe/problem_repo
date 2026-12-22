@@ -17,12 +17,13 @@ use domain::solutions::application::{
 use super::address::solution_path;
 use super::addressing_outcome;
 use super::outcome_codes::{ProblemChoiceCode, ProposalRefusal, SolutionPageNotice};
-use super::proposing_outcome::{check_refusal_code, form_refusal_code, repository_in_query};
+use super::proposing_outcome::{check_refusal_code, repository_in_query};
+use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{bare_code, see_other, see_other_with_code};
 use crate::http::site_pages;
-use crate::problems::{duplicate_in_query, posting_cap_code, problem_refusal_code, tag_cap_code};
+use crate::problems::{duplicate_in_query, posting_cap_code, problem_refusal_code};
 
 /// The page of the first step, which asks for the address of the **Repository**.
 const FIRST_STEP: &str = "/publicar/solucion";
@@ -128,8 +129,9 @@ fn without_a_problem(
 /// wrong; to the **Solution** the **Repository** already is, whether or not it addresses the **Problem**;
 /// or to the first step, naming why.
 pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response {
-    let back_to_the_form =
-        |repository, error: &str| see_other(refused_form_path(repository, error, typed));
+    let back_to_the_form = |repository, refused: RefusedFields| {
+        see_other(refused_form_path(repository, &refused.in_a_string(), typed))
+    };
     match refusal {
         SolutionRefusal::NoUsableCheck => {
             back_to_the_first_step(&bare_code(ProposalRefusal::NoUsableCheck))
@@ -137,12 +139,12 @@ pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response 
         SolutionRefusal::Hidden => back_to_the_first_step(&bare_code(ProposalRefusal::Unavailable)),
         SolutionRefusal::CapReached(reached) => back_to_the_first_step(&posting_cap_code(*reached)),
         SolutionRefusal::Form { repository, error } => {
-            back_to_the_form(repository, &form_refusal_code(error))
+            back_to_the_form(repository, error.as_ref().into())
         }
         SolutionRefusal::TagCapReached {
             repository,
             reached,
-        } => back_to_the_form(repository, &tag_cap_code(*reached)),
+        } => back_to_the_form(repository, (*reached).into()),
         SolutionRefusal::AlreadyAddresses(solution) => already_a_solution(solution),
         SolutionRefusal::AlreadyASolution { solution, .. } => already_a_solution(solution),
     }

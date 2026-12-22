@@ -136,7 +136,7 @@ async fn add_image(
 /// count the Images a Member adds to Problems and to Solutions together. Only the pages differ.
 /// Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent
 /// is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-/// `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
+/// `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`. No Solution this Member posted has the
 /// number: `/soluciones/<number>`. The Solution is Hidden: its page with an
 /// `error` of `SolutionPageError`. It already holds three Images: the form,
 /// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an

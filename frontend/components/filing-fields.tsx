@@ -7,7 +7,6 @@ import {
   listPopularTags,
   type TagsCode,
 } from "@/lib/api/problems";
-import { isKeyOf } from "@/lib/is-key-of";
 import type { OutcomeCopy } from "@/lib/outcome-code";
 
 /**
@@ -30,13 +29,6 @@ export const FILING_ERRORS = {
 type FieldRefusal = { copy: string; field: "categories" | "tags" };
 type FilingRefusal = (typeof FILING_ERRORS)[keyof typeof FILING_ERRORS];
 
-/** Whether a code of the query string names a rule the Categories or the Tags broke. */
-export function isFilingError(
-  code: unknown,
-): code is keyof typeof FILING_ERRORS {
-  return isKeyOf(FILING_ERRORS, code);
-}
-
 /** The sentence that says why the filing was refused, naming `tag` where it is about one. */
 export async function filingSentence(
   { copy }: FilingRefusal,
@@ -44,22 +36,6 @@ export async function filingSentence(
 ): Promise<string> {
   const t = await getTranslations("FilingFields");
   return t(copy, { tag });
-}
-
-/**
- * The field the refusal `code` is about and the sentence that says why, naming `tag` where it is
- * about one; null for any code that is not about the filing.
- */
-export async function filingRefusal(
-  code: unknown,
-  tag: string,
-): Promise<{ field: FilingRefusal["field"]; sentence: string } | null> {
-  if (!isFilingError(code)) return null;
-  const refusal = FILING_ERRORS[code];
-  return {
-    field: refusal.field,
-    sentence: await filingSentence(refusal, tag),
-  };
 }
 
 // What the two fields are given. `id` is the field's, which its hint, its boxes and the rest build

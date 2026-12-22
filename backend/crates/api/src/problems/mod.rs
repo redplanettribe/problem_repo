@@ -44,12 +44,12 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed, PillPressed,
-    PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode, ProblemPageError,
-    ProblemPageNotice, SearchParams, VoteAction, VoteCode, VoteForm, category_refusal_code,
+    CategoriesCode, CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed,
+    PillPressed, PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode,
+    ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction, VoteCode, VoteForm,
     duplicate_in_query, log_posting_cap, log_problem_posted, post_number, posting_cap_code,
     problem_number_path, problem_path, problem_refusal_code, public_page_routes, routes,
-    tag_cap_code, tag_refusal,
+    tag_in_query, tag_wait_in_query,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

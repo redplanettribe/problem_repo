@@ -2,12 +2,9 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { EditingBlocked } from "@/components/editing-blocked";
-import {
-  BLOCKED,
-  FormRefused,
-  formCopy,
-} from "@/components/problem-form/form-refused";
-import { isSolutionFieldError, SolutionForm } from "@/components/solution-form";
+import { FormRefused, formCopy } from "@/components/problem-form/form-refused";
+import { SOLUTION_EDIT_ERRORS, SolutionForm } from "@/components/solution-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import { readPostingState } from "@/lib/api/problems";
 import {
   logInToSolutionPath,
@@ -17,6 +14,7 @@ import {
   solutionPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { solutionAt } from "@/lib/solution-address";
 import {
@@ -76,30 +74,33 @@ export default async function SolutionEditPage({
     getTranslations("SolutionEditPage"),
     formCopy("edit"),
   ]);
-  const { error } = query;
   const typed = typedSolutionIn(query);
-  const blockLifted = error === BLOCKED;
-  const refused = blockLifted || isSolutionFieldError(error);
+  const { copy: refusal, unknown } = readOutcome(
+    SOLUTION_EDIT_ERRORS,
+    query.error,
+  );
   const page = solutionPath(solution);
-  const typedBelow = isTextMissing(query) ? "typed-in-part" : "typed";
+  const textMissing = isTextMissing(query);
+  const typedBelow = textMissing ? "typed-in-part" : "typed";
 
   return (
     <main className="page">
+      {unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
       </header>
       {state.refusal === "blocked" ? (
         <EditingBlocked
-          refused={refused}
+          refused={refusal !== null}
           back={{ href: page, label: t("back") }}
         />
       ) : (
         <>
           {/* Which rule a field breaks is said under the field. */}
-          {refused && (
+          {refusal !== null && (
             <FormRefused
               purpose="edit"
-              reason={blockLifted ? copy.blockLifted : undefined}
+              reason={typeof refusal === "string" ? copy[refusal] : undefined}
               formBelow={textCameBack(typed) ? typedBelow : "stored"}
             />
           )}
@@ -123,7 +124,9 @@ export default async function SolutionEditPage({
               // None ticked for one posted with no Category, as a rollback's are: its edit asks for one.
               ...filingValues(solution),
             })}
-            error={error}
+            // The summary above says it for a refusal the page knows.
+            textMissing={unknown && textMissing}
+            refusal={typeof refusal === "string" ? null : refusal}
             tag={refusedTagIn(query)}
           />
         </>

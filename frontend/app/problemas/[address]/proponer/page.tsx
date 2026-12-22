@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { CheckedRepository } from "@/components/checked-repository";
-import { SolutionForm } from "@/components/solution-form";
+import { PROPOSAL_ERRORS, SolutionForm } from "@/components/solution-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import { type Problem, problemPath } from "@/lib/api/problems";
 import {
   logInToProposePath,
@@ -19,6 +20,7 @@ import {
   repositoryUrl,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
 import {
@@ -109,9 +111,11 @@ export default async function ProposalPage({
     getTranslations("ProposalPage"),
   ]);
   const typed = typedSolutionIn(query);
+  const refusal = readOutcome(PROPOSAL_ERRORS, query.error);
 
   return (
     <main className="page">
+      {refusal.unknown && <UnknownRefusal />}
       <p className="back-link">
         <Link href={problemPath(problem)}>{t("back")}</Link>
       </p>
@@ -144,7 +148,7 @@ export default async function ProposalPage({
             problem.categories.length > 0
           }
           textMissing={isTextMissing(query)}
-          error={query.error}
+          refusal={refusal.copy}
           tag={refusedTagIn(query)}
         />
       ) : (

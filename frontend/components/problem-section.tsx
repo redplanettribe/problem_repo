@@ -29,6 +29,8 @@ export type ProblemAsked = {
   limit: string | null;
   /** The Problem a new one repeats, when a refusal named one anyone can see. */
   duplicate: Problem | null;
+  /** The `error` of the page's address, which may be about the Problem. */
+  error: string | string[] | undefined;
 };
 
 /**
@@ -40,13 +42,12 @@ export type ProblemAsked = {
 export function ProblemSection({
   repositoryUrl,
   asked,
-  error,
 }: {
   repositoryUrl: string;
   asked: ProblemAsked;
-  error: string | string[] | undefined;
 }) {
-  const { words, picked, filledFrom, writing, typed, limit, duplicate } = asked;
+  const { words, picked, filledFrom, writing, typed, limit, duplicate, error } =
+    asked;
   const kept = writing
     ? { problem: picked?.number, [SEARCH_FIELD]: words }
     : Object.fromEntries(

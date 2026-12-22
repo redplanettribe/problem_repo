@@ -1916,3 +1916,37 @@ fn a_solutions_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_an
         ]
     );
 }
+
+#[test]
+fn proposing_a_solution_and_editing_one_share_the_codes_of_the_form_but_the_block() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let shared = [
+        "nombre",
+        "nombre-largo",
+        "descripcion",
+        "descripcion-larga",
+        "uso-espacios",
+        "uso-https",
+        "uso-credenciales",
+        "uso-ip",
+        "uso-dominio",
+        "uso-largo",
+        "categoria",
+        "categorias-demasiadas",
+        "categoria-otro",
+        "etiqueta-forma",
+        "etiqueta-no-disponible",
+        "etiquetas-demasiadas",
+        "limite-etiquetas",
+    ];
+
+    assert_eq!(set("ProposalPageError"), shared);
+    assert_eq!(
+        set("SolutionEditPageError"),
+        [shared.as_slice(), &["bloqueado"]].concat()
+    );
+}

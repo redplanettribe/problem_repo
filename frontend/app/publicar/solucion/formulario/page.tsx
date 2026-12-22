@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CheckedRepository } from "@/components/checked-repository";
 import { problemLimitInWords } from "@/components/posting-limits";
-import { SolutionForm } from "@/components/solution-form";
+import { PROPOSAL_ERRORS, SolutionForm } from "@/components/solution-form";
 import {
   type Problem,
   readPostingState,
@@ -21,6 +21,7 @@ import {
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
@@ -119,8 +120,10 @@ export default async function SolutionPostingFormPage({
           typed: typedProblem,
           limit,
           duplicate,
+          error: query.error,
         }}
-        error={query.error}
+        // The rules of the fields are the second step's of proposing; this page has no set yet.
+        refusal={readOutcome(PROPOSAL_ERRORS, query.error).copy}
         tag={refusedTagIn(query)}
       />
     </main>

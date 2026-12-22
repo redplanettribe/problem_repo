@@ -25,7 +25,8 @@ use crate::problems::{
     problem_number_path, problem_path,
 };
 use crate::solutions::{
-    SolutionPageError, SolutionPageNotice, solution_number_path, solution_path,
+    SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
+    solution_number_path, solution_path,
 };
 
 /// The page of the post an **Image** hangs from, at its address as stored.
@@ -83,8 +84,10 @@ pub fn blocked(page: &PostPage) -> Response {
             &edit_page,
             ProblemEditPageError::Form(ProblemFormCode::Blocked),
         ),
-        // The edit page of a Solution has no set of codes yet (spec #388).
-        PostKind::Solution => see_other(format!("{edit_page}?error=bloqueado")),
+        PostKind::Solution => see_other_with_code(
+            &edit_page,
+            SolutionEditPageError::Form(SolutionFormCode::Blocked),
+        ),
     }
 }
 

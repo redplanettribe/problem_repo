@@ -2204,7 +2204,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member posts a Solution for a Problem, the second step of proposing it: the\nSolution and the statement that it addresses the Problem are stored together.",
-        "description": "The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request, or a number that is not one, is a `303`. The\nchecks run in this order, and the first that fails answers; nothing is stored on a refusal.\nThe first three are the first step's: nobody is logged in, the Member's consent is to an older\nPrivacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it\nwas hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders\nthe `404` page. The Member has no check of the Repository from the last hour that found it\npublic: the block again, `/problemas/<number>-<slug>#proponer`, with an `error` of\n`ProposingCode`, which `ProblemPageError` nests, before the fragment. No host is asked, and the Repository's path, licence and numeric id are the check's, whatever\nthe form sent.\n\nThe Repository is a Solution already: if that one addresses this Problem, `Location` is the\nblock with an `error` and its number, as `solucion`; if it does not, the second step, with no\n`error`; if it is Hidden, the block with an `error`, its poster told the same. Of two posts of one Repository at once, one is stored and the other answered so.\n\nWhat was typed breaks a rule: `Location` is the second step,\n`/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by\ntheir names here; when the address would pass 28 KiB, the longest texts are left out, no more of\nthem than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)\nand `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another\nscheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and\n`uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the\nlist does not hold counting as not ticked), `categorias-demasiadas` (more than three) and\n`categoria-otro` (\"Otro\" with another); and the Tags, split on commas, each one a maintainer\nmerged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),\n`etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).\nThey are the Solution's own, whatever the Problem's.\n\nThen the caps on posting, counted from the Solutions and never from the Problems, the whole\nsite's first: `Location` is the block with an `error` and the wait until one more fits, rounded\nup, as `minutos` under an hour and `horas` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,\nthe Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and\nSolutions together: the second step with `error=limite-etiquetas&horas=<n>`.\n\nA Solution posted is answered with the Problem's page, `/problemas/<number>-<slug>`, with an\n`aviso` of `ProblemPageNotice`. So is the same Member posting the same\nRepository for the same Problem again within 10 minutes, which stores nothing more.",
+        "description": "The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request, or a number that is not one, is a `303`. The\nchecks run in this order, and the first that fails answers; nothing is stored on a refusal.\nThe first three are the first step's: nobody is logged in, the Member's consent is to an older\nPrivacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it\nwas hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders\nthe `404` page. The Member has no check of the Repository from the last hour that found it\npublic: the block again, `/problemas/<number>-<slug>#proponer`, with an `error` of\n`ProposingCode`, which `ProblemPageError` nests, before the fragment. No host is asked, and the Repository's path, licence and numeric id are the check's, whatever\nthe form sent.\n\nThe Repository is a Solution already: if that one addresses this Problem, `Location` is the\nblock with an `error` and its number, as `solucion`; if it does not, the second step, with no\n`error`; if it is Hidden, the block with an `error`, its poster told the same. Of two posts of one Repository at once, one is stored and the other answered so.\n\nWhat was typed or ticked breaks a rule, the text's first, then the Categories', then the Tags':\n`Location` is the second step, `/problemas/<number>-<slug>/proponer?repositorio=<address>`, with\nan `error` of `ProposalPageError`, the first Tag out of shape or refused as `etiqueta`, and the\nfields sent, by their names here. When the address would pass 28 KiB, the longest texts are left\nout, no more of them than needed, and it ends with `incompleto=1`. The text is judged by its\nname, its description and where to use it, in that order. A Category the list does not hold\ncounts as not ticked; the Tags are split on commas, each one a maintainer merged into another\nread as that one. They are the Solution's own, whatever the Problem's.\n\nThen the caps on posting, counted from the Solutions and never from the Problems, the whole\nsite's first: `Location` is the block with an `error` and the wait until one more fits, rounded\nup, as `minutos` under an hour and `horas` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,\nthe Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and\nSolutions together: the second step again, the hours until they fit as `horas`.\n\nA Solution posted is answered with the Problem's page, `/problemas/<number>-<slug>`, with an\n`aviso` of `ProblemPageNotice`. So is the same Member posting the same\nRepository for the same Problem again within 10 minutes, which stores nothing more.",
         "operationId": "postSolution",
         "parameters": [
           {
@@ -3535,7 +3535,7 @@
           "solutions"
         ],
         "summary": "The logged-in Member who posted a Solution edits its name, its description, where to use it,\nits Categories and its Tags.",
-        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. What is sent overwrites what was\nstored, and no earlier version is kept. The Repository is never edited: its host, its path and\nits licence stay as they were when the Solution was posted, whatever the form holds.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on a refusal.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is\nto an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit\npage, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has\nthe number: it is `/soluciones/<number>`, which shows the Solution if they may see it and\nrenders the `404` page otherwise. The Solution is Hidden: it is its page, with an\n`error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page with the\ncode posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,\n`uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one\nof the Categories or the Tags, as posting gives them; a Solution posted before Solutions had\nCategories is filed under none, so its edit is refused with `categoria` until one is ticked. The\nTags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions\ntogether: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or\nticked carries the fields sent back to the edit page, as posting does.\n\nA saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes\nnothing, the Categories and the Tags compared as sets, sets no date; both are answered the\nSolution's page, its slug from the name now stored, with an `aviso` of\n`SolutionPageNotice`. An edit counts toward no posting cap.",
+        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. What is sent overwrites what was\nstored, and no earlier version is kept. The Repository is never edited: its host, its path and\nits licence stay as they were when the Solution was posted, whatever the form holds.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on a refusal.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is\nto an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit\npage, `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`, as every\nrefusal that leads there names one. No Solution this Member posted has\nthe number: it is `/soluciones/<number>`, which shows the Solution if they may see it and\nrenders the `404` page otherwise. The Solution is Hidden: it is its page, with an\n`error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page,\nthe rules judged in posting's order; a Solution posted before Solutions had Categories is filed\nunder none, so its edit is refused until one is ticked. Last, the Tags the edit would create take\nthe Member past 20 new Tags in the last 24 hours, on Problems and Solutions together: the edit\npage too. A refusal of what was typed or ticked carries the fields sent back to the edit page,\nand beside its code what travels with the same one of a post.\n\nA saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes\nnothing, the Categories and the Tags compared as sets, sets no date; both are answered the\nSolution's page, its slug from the name now stored, with an `aviso` of\n`SolutionPageNotice`. An edit counts toward no posting cap.",
         "operationId": "editSolution",
         "parameters": [
           {
@@ -3626,7 +3626,7 @@
           "images"
         ],
         "summary": "The logged-in Member who posted a Solution adds an Image to it, then the browser is sent to\nits page.",
-        "description": "The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,\nand it is read, judged and kept exactly as an Image added to a Problem is: the same file\nrules, the same checks in the same order, at most three Images, and the same caps, which\ncount the Images a Member adds to Problems and to Solutions together. Only the pages differ.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the\nnumber: `/soluciones/<number>`. The Solution is Hidden: its page with an\n`error` of `SolutionPageError`. It already holds three Images: the form,\n`/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an\n`error` of `ImagePageError`, as for a Problem. An Image added marks the Solution\nedited and is answered with its page, `/soluciones/<number>-<slug>`, with an `aviso` of\n`SolutionPageNotice`.",
+        "description": "The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,\nand it is read, judged and kept exactly as an Image added to a Problem is: the same file\nrules, the same checks in the same order, at most three Images, and the same caps, which\ncount the Images a Member adds to Problems and to Solutions together. Only the pages differ.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`. No Solution this Member posted has the\nnumber: `/soluciones/<number>`. The Solution is Hidden: its page with an\n`error` of `SolutionPageError`. It already holds three Images: the form,\n`/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an\n`error` of `ImagePageError`, as for a Problem. An Image added marks the Solution\nedited and is answered with its page, `/soluciones/<number>-<slug>`, with an `aviso` of\n`SolutionPageNotice`.",
         "operationId": "addSolutionImage",
         "parameters": [
           {
@@ -5696,6 +5696,15 @@
           }
         }
       },
+      "ProposalPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolutionFieldsCode",
+            "description": "What was typed or ticked was refused."
+          }
+        ],
+        "description": "Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.\nWhatever leaves nothing to fill in there leads to the **Problem's** page, with a\n[`ProposingCode`]."
+      },
       "ProposalRefusal": {
         "type": "string",
         "description": "Why the second step of posting a **Solution** cannot go on: what its read answers, and the code\nthe page of the first step takes as its `error`.",
@@ -6106,6 +6115,36 @@
           }
         }
       },
+      "SolutionEditPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolutionFieldsCode",
+            "description": "What was typed or ticked was refused, by the rules of posting."
+          },
+          {
+            "$ref": "#/components/schemas/SolutionFormCode",
+            "description": "The **Member** may not edit at all."
+          }
+        ],
+        "description": "Why an edit sent from the edit page of a **Solution** was refused. The Images feature sends one\ntoo. No cap on posting is here, since an edit counts toward none."
+      },
+      "SolutionFieldsCode": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolutionTextCode",
+            "description": "The name, the description or **Where to use it** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/CategoriesCode",
+            "description": "The choice of **Categories** breaks a rule."
+          },
+          {
+            "$ref": "#/components/schemas/TagsCode",
+            "description": "The **Tags** break a rule, or too many are new."
+          }
+        ],
+        "description": "Why what a form of a **Solution** holds was refused, posting one or editing it."
+      },
       "SolutionForm": {
         "type": "object",
         "description": "What the form \"Proponer una Solución\", the second step, posts.",
@@ -6436,6 +6475,22 @@
             "description": "**Where to use it**: an `https` address the site never fetched; null when its poster gave\nnowhere."
           }
         }
+      },
+      "SolutionTextCode": {
+        "type": "string",
+        "description": "The rule the text of a **Solution** breaks, once cleaned.",
+        "enum": [
+          "nombre",
+          "nombre-largo",
+          "descripcion",
+          "descripcion-larga",
+          "uso-espacios",
+          "uso-https",
+          "uso-credenciales",
+          "uso-ip",
+          "uso-dominio",
+          "uso-largo"
+        ]
       },
       "StandaloneSolutionForm": {
         "type": "object",

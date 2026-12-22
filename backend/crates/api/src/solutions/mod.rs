@@ -37,9 +37,9 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    ProposingCode, SolutionPageError, SolutionPageNotice, WithdrawalCode, addressing_block_path,
-    proposing_block_path, public_page_routes, routes, solution_number_path, solution_path,
-    solution_routes,
+    ProposingCode, SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
+    WithdrawalCode, addressing_block_path, proposing_block_path, public_page_routes, routes,
+    solution_number_path, solution_path, solution_routes,
 };
 pub use infrastructure::{
     HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number,

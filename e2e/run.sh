@@ -3195,6 +3195,13 @@ expect_field description ""
 expect_filing "salud" ""
 pass
 
+check "the second step shows one generic line at its top for an unknown error, with what was typed and the line on recovering a text"
+expect_unknown_refusal "${second_step}&error=limite-diario&horas=3&name=Turnos&incompleto=1"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
+pass
+
 check "an address of Where to use it that is not https comes back with its error under that field"
 fill name "${solution_name}"
 fill description "Dice qué farmacia está de turno esta noche."
@@ -3561,6 +3568,19 @@ read_form name
 expect_field name "${solution_name}"
 expect_field description "Dice qué farmacia está de turno esta noche."
 expect_filing "salud comunidad" "niñez"
+pass
+
+check "the Solution's edit page shows one generic line at its top for an unknown error, with what was typed and the line on recovering a text, and says when a block was lifted"
+open_page "${solution_page}/editar?error=bloqueado"
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page 'ya no lo está: ahora puedes guardar tus cambios.' 'sentence that the block was lifted'
+[[ "${E2E_BODY}" != *"${UNKNOWN_REFUSAL}"* ]] || fail "${E2E_PAGE} shows the generic refusal for a block"
+expect_unknown_refusal "${solution_page}/editar?error=limite-diario&horas=3&name=Turnos&incompleto=1"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
+open_page "${solution_page}/editar"
+read_form name
 pass
 
 check "its poster saves a new name, Category and Tag and lands on the Solution's new address, which shows them with \"Editado el\""

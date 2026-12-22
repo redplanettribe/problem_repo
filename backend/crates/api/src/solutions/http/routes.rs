@@ -21,7 +21,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::outcome_codes::{SolutionPageError, SolutionPageNotice};
+use super::outcome_codes::{
+    ProposalPageError, SolutionEditPageError, SolutionPageError, SolutionPageNotice,
+};
 use super::requests::{
     AddressForm, ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm,
     SolutionListParams, TypedSolution,
@@ -64,7 +66,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// The outcome codes the feature's pages can receive, which no route returns: they travel in a
 /// `Location`, and the site types its copy with them (ADR 0028).
 #[derive(OpenApi)]
-#[openapi(components(schemas(SolutionPageError, SolutionPageNotice)))]
+#[openapi(components(schemas(
+    ProposalPageError,
+    SolutionEditPageError,
+    SolutionPageError,
+    SolutionPageNotice
+)))]
 struct OutcomeCodes;
 
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
@@ -367,24 +374,20 @@ pub(super) async fn proposal_of(
 /// block with an `error` and its number, as `solucion`; if it does not, the second step, with no
 /// `error`; if it is Hidden, the block with an `error`, its poster told the same. Of two posts of one Repository at once, one is stored and the other answered so.
 ///
-/// What was typed breaks a rule: `Location` is the second step,
-/// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
-/// their names here; when the address would pass 28 KiB, the longest texts are left out, no more of
-/// them than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
-/// and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
-/// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
-/// `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
-/// list does not hold counting as not ticked), `categorias-demasiadas` (more than three) and
-/// `categoria-otro` ("Otro" with another); and the Tags, split on commas, each one a maintainer
-/// merged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),
-/// `etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).
-/// They are the Solution's own, whatever the Problem's.
+/// What was typed or ticked breaks a rule, the text's first, then the Categories', then the Tags':
+/// `Location` is the second step, `/problemas/<number>-<slug>/proponer?repositorio=<address>`, with
+/// an `error` of `ProposalPageError`, the first Tag out of shape or refused as `etiqueta`, and the
+/// fields sent, by their names here. When the address would pass 28 KiB, the longest texts are left
+/// out, no more of them than needed, and it ends with `incompleto=1`. The text is judged by its
+/// name, its description and where to use it, in that order. A Category the list does not hold
+/// counts as not ticked; the Tags are split on commas, each one a maintainer merged into another
+/// read as that one. They are the Solution's own, whatever the Problem's.
 ///
 /// Then the caps on posting, counted from the Solutions and never from the Problems, the whole
 /// site's first: `Location` is the block with an `error` and the wait until one more fits, rounded
 /// up, as `minutos` under an hour and `horas` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
 /// the Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and
-/// Solutions together: the second step with `error=limite-etiquetas&horas=<n>`.
+/// Solutions together: the second step again, the hours until they fit as `horas`.
 ///
 /// A Solution posted is answered with the Problem's page, `/problemas/<number>-<slug>`, with an
 /// `aviso` of `ProblemPageNotice`. So is the same Member posting the same
@@ -1592,17 +1595,16 @@ async fn categories(
 /// The checks run in this order, and the first that fails answers; nothing is stored on a refusal.
 /// Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is
 /// to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit
-/// page, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has
+/// page, `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`, as every
+/// refusal that leads there names one. No Solution this Member posted has
 /// the number: it is `/soluciones/<number>`, which shows the Solution if they may see it and
 /// renders the `404` page otherwise. The Solution is Hidden: it is its page, with an
-/// `error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page with the
-/// code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
-/// `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one
-/// of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
-/// Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
-/// Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
-/// together: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or
-/// ticked carries the fields sent back to the edit page, as posting does.
+/// `error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page,
+/// the rules judged in posting's order; a Solution posted before Solutions had Categories is filed
+/// under none, so its edit is refused until one is ticked. Last, the Tags the edit would create take
+/// the Member past 20 new Tags in the last 24 hours, on Problems and Solutions together: the edit
+/// page too. A refusal of what was typed or ticked carries the fields sent back to the edit page,
+/// and beside its code what travels with the same one of a post.
 ///
 /// A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
 /// nothing, the Categories and the Tags compared as sets, sets no date; both are answered the

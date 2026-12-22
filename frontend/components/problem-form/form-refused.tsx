@@ -44,7 +44,7 @@ export const POSTING_CAP_ERRORS = {
 
 export const DUPLICATE = "duplicado" satisfies ProblemFormCode;
 
-export const BLOCKED = "bloqueado" satisfies ProblemFormCode;
+const BLOCKED = "bloqueado" satisfies ProblemFormCode;
 
 // The block, as a cap, is said here only once it was lifted.
 const PROBLEM_FORM_ERRORS = {

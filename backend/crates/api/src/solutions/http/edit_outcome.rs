@@ -2,7 +2,7 @@
 //! (spec #333), in the shape of a **Problem's** edit.
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal sent
-//! back to the edit page names why with the codes of posting a **Solution** and carries what was typed
+//! back to the edit page names why with a code of [`SolutionEditPageError`] and carries what was typed
 //! (`typed_in_query.rs`), and the page is named by its current address, number and slug as stored,
 //! since the redirect from a bare number drops the query string.
 
@@ -11,13 +11,14 @@ use domain::problems::{PostNumber, TagCapReached};
 use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
-use super::outcome_codes::{SolutionPageError, SolutionPageNotice};
-use super::proposing_outcome::form_refusal_code;
+use super::outcome_codes::{
+    SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
+};
+use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
-use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{see_other, see_other_with_code};
 use crate::http::site_pages::log_in_to_return_to;
-use crate::problems::{HiddenPostCode, tag_cap_code};
+use crate::problems::HiddenPostCode;
 
 /// The page of the **Solution**, slug from its name as stored now, which says the changes were
 /// saved: they were, or there was nothing to change.
@@ -40,7 +41,10 @@ pub fn no_solution(number: i64) -> Response {
 /// The edit page of the **Solution** numbered `number` and named `name` as stored, which says the
 /// **Member** is **Blocked** and whom to write to.
 pub fn blocked(number: i64, name: &str) -> Response {
-    see_other(refused_edit_path(number, name, "bloqueado"))
+    see_other_with_code(
+        &edit_page_path(number, name),
+        SolutionEditPageError::Form(SolutionFormCode::Blocked),
+    )
 }
 
 /// The edit page with what was `typed`, naming the rule it breaks.
@@ -50,7 +54,7 @@ pub fn refused(
     error: &SolutionFormError,
     typed: &TypedSolution,
 ) -> Response {
-    back_to_the_form(number, name, &form_refusal_code(error), typed)
+    back_to_the_form(number, name, error.into(), typed)
 }
 
 /// The edit page with what was `typed`, which says the **Tags** the edit would create pass the cap
@@ -61,7 +65,7 @@ pub fn tag_cap_reached(
     reached: TagCapReached,
     typed: &TypedSolution,
 ) -> Response {
-    back_to_the_form(number, name, &tag_cap_code(reached), typed)
+    back_to_the_form(number, name, reached.into(), typed)
 }
 
 /// The **Solution's** page, which says a **Hidden** **Solution** cannot be edited.
@@ -70,12 +74,17 @@ pub fn hidden(number: i64, name: &str) -> Response {
     see_other_with_code(&page, SolutionPageError::Edit(HiddenPostCode::NotEditable))
 }
 
-fn back_to_the_form(number: i64, name: &str, error: &str, typed: &TypedSolution) -> Response {
-    let form = refused_edit_path(number, name, error);
-    see_other(with_what_was_typed(form, typed))
+fn back_to_the_form(
+    number: i64,
+    name: &str,
+    refused: RefusedFields,
+    typed: &TypedSolution,
+) -> Response {
+    let form = edit_page_path(number, name);
+    refused.sent_back(&form, SolutionEditPageError::Fields, typed)
 }
 
-fn refused_edit_path(number: i64, name: &str, error: &str) -> String {
-    let page = solution_path(number, name);
-    format!("{page}/editar?error={error}")
+/// `/soluciones/<number>-<slug>/editar`, the edit page of the **Solution**.
+fn edit_page_path(number: i64, name: &str) -> String {
+    format!("{}/editar", solution_path(number, name))
 }
