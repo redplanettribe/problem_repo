@@ -2532,6 +2532,17 @@ expect_page '<a href="/publicar/solucion">Cambiar</a>' '"Cambiar" back to the fi
 expect_fact Licencia AGPL-3.0
 pass
 
+check "both steps of posting from a Repository show one generic line at their top for an unknown error, and the first says no limit that passed"
+expect_unknown_refusal '/publicar/solucion?error=no-existe'
+read_form repository
+expect_unknown_refusal "${standalone_form}&error=no-existe&name=Mapa"
+read_form name
+expect_field name "Mapa"
+open_page '/publicar/solucion?error=limite-diario&horas=3'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} says a limit that passed"
+read_form repository
+pass
+
 check "the address of the form with no check of its Repository comes back to /publicar/solucion, which says it lapsed, and leads nobody to log in"
 for page in "/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Falertas-de-lluvia" /publicar/solucion/formulario; do
     open_page "${page}"
@@ -2962,6 +2973,22 @@ expect_new_problem_fields
 expect_typed 2
 expect_new_problem_typed
 file_under "salud comunidad" "turnos, Filas"
+pass
+
+# The form always says which part it shows, so only a request made by hand has both.
+check "a request with a Problem picked and a new one that does not say which it shows comes back asking for one of the two, with both as sent"
+form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
+E2E_FORM_VALUES[E2E_FIELD]=""
+press
+expect_location '&error=problema-doble&.*#problema$'
+follow
+expect_page 'role="alert">Elige un Problema del sitio o escribe uno nuevo, no los dos.</p>' 'sentence that only one Problem may be named'
+expect_problem_search
+expect_typed 2
+expect_new_problem_typed
+[[ "$(count_new_posts)" == 0 ]] || fail "a request with two Problems posted something"
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
 pass
 
 # The seed's Problem 9, which tendera posted.

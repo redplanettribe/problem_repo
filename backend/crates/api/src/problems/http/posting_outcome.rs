@@ -12,11 +12,9 @@ use domain::problems::application::PostedProblem;
 use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError, Wait};
 
 use super::address::problem_path;
-use super::outcome_codes::{
-    PostingCapCode, PostingPageError, ProblemFormCode, ProblemPageNotice, ProblemTextCode, TagsCode,
-};
+use super::outcome_codes::{PostingPageError, ProblemFormCode, ProblemPageNotice, TagsCode};
 use crate::http::redirect::{
-    bare_code, percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
+    percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
 };
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
@@ -110,20 +108,6 @@ pub fn duplicate_in_query(number: i64) -> String {
 /// The hours until the new **Tags** fit, as they travel beside the code of their cap.
 pub fn tag_wait_in_query(reached: TagCapReached) -> String {
     wait_in_query(Wait::Hours(reached.hours()))
-}
-
-// What posting a Solution from its Repository, whose pages have no set yet, takes as strings (spec
-// #388).
-
-/// The code that names the rule the text of a **Problem** breaks.
-pub fn problem_refusal_code(error: ProblemError) -> String {
-    bare_code(ProblemTextCode::from(error))
-}
-
-/// The code of a refusal by a posting cap, with its wait.
-pub fn posting_cap_code(reached: CapReached) -> String {
-    let code = bare_code(PostingCapCode::from(reached));
-    format!("{code}&{}", wait_in_query(reached.wait()))
 }
 
 #[cfg(test)]

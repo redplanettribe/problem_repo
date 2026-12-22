@@ -22,7 +22,7 @@
 //! refused **Vote** and that of an edit of a **Hidden** post, which a **Solution's** page receives
 //! too, and the notices of the
 //! home page, where joining, leaving the site and removing a **Solution** lead too; the
-//! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
+//! codes of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
 //! of the Tags a post of either kind carries, created and deleted, how a new **Problem** is judged,
 //! stored and logged, which one posted with a **Solution** is too, and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
@@ -47,9 +47,8 @@ pub use http::{
     CategoriesCode, CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed,
     PillPressed, PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode,
     ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction, VoteCode, VoteForm,
-    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, posting_cap_code,
-    problem_number_path, problem_path, problem_refusal_code, public_page_routes, routes,
-    tag_in_query, tag_wait_in_query,
+    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, problem_number_path,
+    problem_path, public_page_routes, routes, tag_in_query, tag_wait_in_query,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

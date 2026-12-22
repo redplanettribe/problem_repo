@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::outcome_codes::ProposalRefusal;
+use super::outcome_codes::{AddressingSolutionCode, ProposalRefusal, UnusableRepositoryCode};
 use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
@@ -50,7 +50,9 @@ impl ProposalResponse {
     /// The Member has no usable check of the Repository.
     pub const fn lapsed() -> Self {
         Self {
-            refusal: Some(ProposalRefusal::NoUsableCheck),
+            refusal: Some(ProposalRefusal::Repository(
+                UnusableRepositoryCode::NoUsableCheck,
+            )),
             repository: None,
             solution: None,
         }
@@ -62,8 +64,12 @@ impl ProposalResponse {
         solution: Option<ProposedSolutionReadModel>,
     ) -> Self {
         let refusal = match &solution {
-            Some(solution) if solution.hidden => Some(ProposalRefusal::Unavailable),
-            Some(solution) if solution.addresses_it => Some(ProposalRefusal::AlreadyAddresses),
+            Some(solution) if solution.hidden => Some(ProposalRefusal::Repository(
+                UnusableRepositoryCode::Unavailable,
+            )),
+            Some(solution) if solution.addresses_it => Some(ProposalRefusal::Addressing(
+                AddressingSolutionCode::AlreadyAddresses,
+            )),
             _ => None,
         };
         Self {

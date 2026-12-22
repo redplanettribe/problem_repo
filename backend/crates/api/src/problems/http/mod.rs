@@ -27,9 +27,7 @@ pub use outcome_codes::{
     CategoriesCode, HiddenPostCode, HomePageNotice, PostingCapCode, ProblemEditPageError,
     ProblemFormCode, ProblemPageError, ProblemPageNotice, TagsCode, VoteCode,
 };
-pub use posting_outcome::{
-    duplicate_in_query, posting_cap_code, problem_refusal_code, tag_in_query, tag_wait_in_query,
-};
+pub use posting_outcome::{duplicate_in_query, tag_in_query, tag_wait_in_query};
 pub use requests::{ListOrderParams, SearchParams, VoteForm};
 pub use responses::{CategoryResponse, PostingStateResponse};
 pub use routes::{log_posting_cap, log_problem_posted, public_page_routes, routes};

@@ -8,17 +8,25 @@ import {
   solutionLimitInWords,
 } from "@/components/posting-limits";
 import {
+  REPOSITORY_ERRORS,
   RepositoryForm,
   RepositoryRefused,
   repositoryRefusalIn,
 } from "@/components/repository-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   CHECK_STANDALONE_REPOSITORY_PATH,
   LOG_IN_TO_POST_SOLUTION,
   readSolutionPostingState,
+  type SolutionPostingPageError,
   type SolutionPostingState,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
 import { solutionListPath } from "@/lib/solution-list-address";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,6 +37,18 @@ export async function generateMetadata(): Promise<Metadata> {
     robots: { index: false, follow: false },
   };
 }
+
+// What the page shows for each code that refuses the first step or closes the form it leads to. A
+// block and a posting cap refuse every address, as the checks used up do, so the API's answer of now
+// names them for as long as they hold.
+const ERRORS = {
+  ...REPOSITORY_ERRORS,
+  bloqueado: SHOWN_FROM_STATE,
+  "limite-sitio": SHOWN_FROM_STATE,
+  "limite-minuto": SHOWN_FROM_STATE,
+  "limite-primer-dia": SHOWN_FROM_STATE,
+  "limite-diario": SHOWN_FROM_STATE,
+} as const satisfies OutcomeCopy<SolutionPostingPageError>;
 
 const HEADING_ID = "repositorio-titulo";
 
@@ -53,6 +73,7 @@ export default async function SolutionPostingPage({
 
   return (
     <main className="page">
+      {readOutcome(ERRORS, query.error).unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
         <p>{t("lead")}</p>

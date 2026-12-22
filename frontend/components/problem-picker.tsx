@@ -7,6 +7,7 @@ import {
 } from "@/components/problem-search";
 import type { Problem } from "@/lib/api/problems";
 import {
+  type NewProblemCode,
   type ProblemChoiceCode,
   SOLUTION_POSTING_FORM_PATH,
 } from "@/lib/api/solutions";
@@ -15,11 +16,16 @@ import { NEW_PROBLEM, PROBLEM_SECTION_FIELD } from "@/lib/solution-form-values";
 
 const UNAVAILABLE = "problema-no-disponible" satisfies ProblemChoiceCode;
 
-// The codes about the Problem that a refused post comes back with.
-const ERRORS = {
+/** The one code of a new Problem said at the search: the API sends it only when the request does not
+ * say which part was shown, and the search is what then opens. */
+export type BothProblemsCode = Extract<NewProblemCode, "problema-doble">;
+
+/** What the search shows for each code that refuses the Problem of a post. */
+export const PROBLEM_PICKER_ERRORS = {
   problema: "errors.noneChosen",
   [UNAVAILABLE]: "errors.unavailable",
-} as const satisfies OutcomeCopy<ProblemChoiceCode>;
+  "problema-doble": "errors.both",
+} as const satisfies OutcomeCopy<ProblemChoiceCode | BothProblemsCode>;
 
 /** The id of the Categories' field of a Solution's form. */
 export const SOLUTION_CATEGORIES_ID = "solution-categories";
@@ -73,7 +79,10 @@ export async function ProblemPicker({
   ]);
   const pickedIsFound =
     found?.items.some((problem) => problem.number === picked?.number) ?? false;
-  const { copy } = readOutcome(ERRORS, pickedIsGone ? UNAVAILABLE : code);
+  const { copy } = readOutcome(
+    PROBLEM_PICKER_ERRORS,
+    pickedIsGone ? UNAVAILABLE : code,
+  );
   const error = copy && t(copy);
   return (
     <>

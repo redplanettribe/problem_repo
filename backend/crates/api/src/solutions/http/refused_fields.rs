@@ -8,7 +8,7 @@ use domain::solutions::application::SolutionFormError;
 use super::outcome_codes::SolutionFieldsCode;
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
-use crate::http::redirect::{OutcomeCode, bare_code, see_other, with_code, with_parameter};
+use crate::http::redirect::{OutcomeCode, see_other, with_code, with_parameter};
 use crate::problems::{TagsCode, tag_in_query, tag_wait_in_query};
 
 /// The code of the rule or the cap that refused the fields, and what travels beside it: the first
@@ -29,12 +29,6 @@ impl RefusedFields {
     ) -> Response {
         let refused = with_parameter(with_code(form, in_set(self.code)), self.parameter);
         see_other(with_what_was_typed(refused, typed))
-    }
-
-    /// The code with what travels beside it, as a string, for the form that starts from a
-    /// **Repository**, whose page has no set yet (spec #388).
-    pub fn in_a_string(self) -> String {
-        with_parameter(bare_code(self.code), self.parameter)
     }
 }
 

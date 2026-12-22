@@ -42,7 +42,7 @@ export const POSTING_CAP_ERRORS = {
   "limite-diario": "refused.capPassed",
 } as const satisfies OutcomeCopy<PostingCapCode>;
 
-export const DUPLICATE = "duplicado" satisfies ProblemFormCode;
+const DUPLICATE = "duplicado" satisfies ProblemFormCode;
 
 const BLOCKED = "bloqueado" satisfies ProblemFormCode;
 

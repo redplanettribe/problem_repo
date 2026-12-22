@@ -3,7 +3,13 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CheckedRepository } from "@/components/checked-repository";
 import { problemLimitInWords } from "@/components/posting-limits";
-import { PROPOSAL_ERRORS, SolutionForm } from "@/components/solution-form";
+import { NEW_PROBLEM_ERRORS } from "@/components/new-problem-fields";
+import { PROBLEM_PICKER_ERRORS } from "@/components/problem-picker";
+import {
+  SOLUTION_FIELDS_ERRORS,
+  SolutionForm,
+} from "@/components/solution-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   type Problem,
   readPostingState,
@@ -18,10 +24,11 @@ import {
   repositoryIn,
   repositoryUrl,
   SOLUTION_POSTING_PATH,
+  type SolutionPostingFormPageError,
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { readOutcome } from "@/lib/outcome-code";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
@@ -36,6 +43,14 @@ import {
   withFilingOf,
 } from "@/lib/solution-form-values";
 import { solutionListPath } from "@/lib/solution-list-address";
+
+// The whole set, which tells an unknown code: the fields of the Solution and the part that asks for
+// the Problem read the same `error`, each against its own part.
+const ERRORS = {
+  ...SOLUTION_FIELDS_ERRORS,
+  ...PROBLEM_PICKER_ERRORS,
+  ...NEW_PROBLEM_ERRORS,
+} as const satisfies OutcomeCopy<SolutionPostingFormPageError, unknown>;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("SolutionPostingFormPage");
@@ -68,10 +83,12 @@ export default async function SolutionPostingFormPage({
     getTranslations("SolutionPostingFormPage"),
   ]);
   const { refusal, repository, solution } = proposal;
-  if (refusal !== null || repository === null) {
-    redirect(solutionPostingErrorPath(refusal ?? "repositorio-vencido"));
-  }
   if (solution !== null) redirect(addressingBlockPath(solution));
+  if (refusal !== null || repository === null) {
+    // Only a step that starts from a Problem answers `ya-atiende`, which this page's set lacks.
+    const why = refusal === "ya-atiende" ? null : refusal;
+    redirect(solutionPostingErrorPath(why ?? "repositorio-vencido"));
+  }
   if (posting.refusal !== null) redirect(SOLUTION_POSTING_PATH);
   const asked = problemAskedIn(query);
   const typedProblem = typedProblemIn(query);
@@ -94,6 +111,7 @@ export default async function SolutionPostingFormPage({
 
   return (
     <main className="page">
+      {readOutcome(ERRORS, query.error).unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
       </header>
@@ -122,8 +140,7 @@ export default async function SolutionPostingFormPage({
           duplicate,
           error: query.error,
         }}
-        // The rules of the fields are the second step's of proposing; this page has no set yet.
-        refusal={readOutcome(PROPOSAL_ERRORS, query.error).copy}
+        refusal={readOutcome(SOLUTION_FIELDS_ERRORS, query.error).copy}
         tag={refusedTagIn(query)}
       />
     </main>

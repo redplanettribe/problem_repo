@@ -44,11 +44,24 @@ export type ProposalPageError = components["schemas"]["ProposalPageError"];
 /** The same, to a Solution's edit page. */
 export type SolutionEditPageError =
   components["schemas"]["SolutionEditPageError"];
-/** Those of a rule a Solution's text breaks, a group of codes both nest. */
+/** The same, to the first step of posting a Solution from its Repository. */
+export type SolutionPostingPageError =
+  components["schemas"]["SolutionPostingPageError"];
+/** The same, to the form it leads to. */
+export type SolutionPostingFormPageError =
+  components["schemas"]["SolutionPostingFormPageError"];
+/** Why what a form of a Solution holds was refused, a group of codes every one of those forms has. */
+export type SolutionFieldsCode = components["schemas"]["SolutionFieldsCode"];
+/** Why the new Problem written in that form was refused, another. */
+export type NewProblemCode = components["schemas"]["NewProblemCode"];
+/** Those of a rule a Solution's text breaks, a group the first nests. */
 export type SolutionTextCode = components["schemas"]["SolutionTextCode"];
-/** Why the check of a Repository was refused, a group of codes it nests. */
+/** Why the check of a Repository was refused, a group the first steps nest. */
 export type RepositoryCheckCode = components["schemas"]["RepositoryCheckCode"];
-/** Why the second step cannot go on, another, which the step's read answers too. */
+/** Why a Repository checked before cannot be posted, another. */
+export type UnusableRepositoryCode =
+  components["schemas"]["UnusableRepositoryCode"];
+/** Why the second step cannot go on, the last one included, which the step's read answers too. */
 export type ProposalRefusal = components["schemas"]["ProposalRefusal"];
 /** The caps on saying that a Solution addresses a Problem, another. */
 export type StatementCapCode = components["schemas"]["StatementCapCode"];
@@ -103,7 +116,9 @@ export const SOLUTION_POSTING_FORM_PATH = "/publicar/solucion/formulario";
 export const SOLUTION_POSTING_PATH = "/publicar/solucion";
 
 /** That page with the outcome code it is to tell of, as the API's own 303 writes it. */
-export function solutionPostingErrorPath(error: string): string {
+export function solutionPostingErrorPath(
+  error: SolutionPostingPageError,
+): string {
   return `${SOLUTION_POSTING_PATH}?${new URLSearchParams({ error }).toString()}`;
 }
 

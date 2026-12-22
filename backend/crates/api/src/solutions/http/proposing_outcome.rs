@@ -20,14 +20,13 @@ use domain::solutions::application::{
 };
 
 use super::outcome_codes::{
-    ProposalPageError, ProposalRefusal, ProposingCode, RepositoryCheckCode, SolutionFormCode,
-    WithdrawalCode,
+    AddressingSolutionCode, ProposalPageError, ProposalRefusal, ProposingCode, RepositoryCheckCode,
+    SolutionFormCode, UnusableRepositoryCode, WithdrawalCode,
 };
 use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
 use crate::http::redirect::{
-    OutcomeCode, bare_code, percent_encoded, see_other, see_other_with_code, with_code,
-    with_parameter,
+    OutcomeCode, percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
 };
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
@@ -78,7 +77,7 @@ pub fn said(problem: &ProposalProblem) -> Response {
 /// Back to the block, naming why a **Solution** may not be said to address `problem`.
 pub fn not_said(problem: &ProposalProblem, refusal: StatementRefusal) -> Response {
     let refused = match refusal {
-        StatementRefusal::NoSolution => Refused::proposal(ProposalRefusal::Unavailable),
+        StatementRefusal::NoSolution => Refused::repository(UnusableRepositoryCode::Unavailable),
         StatementRefusal::AlreadyAddresses(number) => Refused::already_addresses(number),
         StatementRefusal::CapReached(reached) => Refused::statement_cap(reached),
     };
@@ -127,14 +126,16 @@ impl Refused {
         Self::alone(ProposingCode::Check(code))
     }
 
-    const fn proposal(code: ProposalRefusal) -> Self {
-        Self::alone(ProposingCode::Proposal(code))
+    const fn repository(code: UnusableRepositoryCode) -> Self {
+        Self::alone(ProposingCode::Proposal(ProposalRefusal::Repository(code)))
     }
 
     /// The **Solution** numbered `number` already addresses the **Problem**.
     fn already_addresses(number: i64) -> Self {
         Self {
-            code: ProposingCode::Proposal(ProposalRefusal::AlreadyAddresses),
+            code: ProposingCode::Proposal(ProposalRefusal::Addressing(
+                AddressingSolutionCode::AlreadyAddresses,
+            )),
             parameter: Some(format!("solucion={number}")),
         }
     }
@@ -173,7 +174,7 @@ impl From<CheckRefusal> for Refused {
             CheckRefusal::HostCouldNotAnswer => {
                 Self::check(RepositoryCheckCode::HostCouldNotAnswer)
             }
-            CheckRefusal::Hidden => Self::proposal(ProposalRefusal::Unavailable),
+            CheckRefusal::Hidden => Self::repository(UnusableRepositoryCode::Unavailable),
             CheckRefusal::AlreadyAddresses(number) => Self::already_addresses(number),
             CheckRefusal::StatementCapReached(reached) => Self::statement_cap(reached),
             CheckRefusal::PostingCapReached(reached) => Self::posting_cap(reached),
@@ -195,12 +196,14 @@ pub fn not_posted(
     };
     match refusal {
         SolutionRefusal::NoUsableCheck => {
-            to_the_block(Refused::proposal(ProposalRefusal::NoUsableCheck))
+            to_the_block(Refused::repository(UnusableRepositoryCode::NoUsableCheck))
         }
         SolutionRefusal::AlreadyAddresses(solution) => {
             to_the_block(Refused::already_addresses(solution.number))
         }
-        SolutionRefusal::Hidden => to_the_block(Refused::proposal(ProposalRefusal::Unavailable)),
+        SolutionRefusal::Hidden => {
+            to_the_block(Refused::repository(UnusableRepositoryCode::Unavailable))
+        }
         SolutionRefusal::CapReached(reached) => to_the_block(Refused::posting_cap(*reached)),
         SolutionRefusal::Form { repository, error } => {
             to_the_form(repository, error.as_ref().into())
@@ -245,13 +248,4 @@ fn back_to_the_block(number: i64, title: &str, refused: Refused) -> Response {
     let address = with_code(&page, ProblemPageError::Proposing(refused.code));
     let address = with_parameter(address, refused.parameter);
     see_other(format!("{address}{PROPOSING_BLOCK}"))
-}
-
-// What the first step that starts from a Repository, whose page has no set yet, takes as a string
-// (spec #388).
-
-/// The code of a refusal of the first step, with what travels beside it.
-pub fn check_refusal_code(refusal: CheckRefusal) -> String {
-    let refused = Refused::from(refusal);
-    with_parameter(bare_code(refused.code), refused.parameter)
 }

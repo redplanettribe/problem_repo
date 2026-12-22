@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type {
   ProposalPageError,
   SolutionEditPageError,
+  SolutionFieldsCode,
   SolutionTextCode,
 } from "@/lib/api/solutions";
 import type { OutcomeCopy } from "@/lib/outcome-code";
@@ -44,10 +45,15 @@ const SOLUTION_TEXT_ERRORS = {
   { copy: string; field: "name" | "description" | "whereToUse" }
 >;
 
-/** What the second step of proposing a Solution shows for each code that refuses its form. */
-export const PROPOSAL_ERRORS = {
+/** What every form of a Solution shows for each code that refuses what its fields hold. */
+export const SOLUTION_FIELDS_ERRORS = {
   ...SOLUTION_TEXT_ERRORS,
   ...FILING_ERRORS,
+} as const satisfies OutcomeCopy<SolutionFieldsCode, unknown>;
+
+/** What the second step of proposing a Solution shows for each code that refuses its form. */
+export const PROPOSAL_ERRORS = {
+  ...SOLUTION_FIELDS_ERRORS,
 } as const satisfies OutcomeCopy<ProposalPageError, unknown>;
 
 /**
@@ -55,14 +61,13 @@ export const PROPOSAL_ERRORS = {
  * block, by the name of its line in formCopy(), said only once it was lifted.
  */
 export const SOLUTION_EDIT_ERRORS = {
-  ...SOLUTION_TEXT_ERRORS,
-  ...FILING_ERRORS,
+  ...SOLUTION_FIELDS_ERRORS,
   bloqueado: "blockLifted",
 } as const satisfies OutcomeCopy<SolutionEditPageError, unknown>;
 
 /** The rule or the cap that refused what a field holds, which the form says under it. */
 export type SolutionFieldRefusal =
-  (typeof PROPOSAL_ERRORS)[keyof typeof PROPOSAL_ERRORS];
+  (typeof SOLUTION_FIELDS_ERRORS)[keyof typeof SOLUTION_FIELDS_ERRORS];
 
 const TAGS_ID = "solution-tags";
 

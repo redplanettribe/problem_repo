@@ -227,7 +227,8 @@
     "limited": "{limit} Mientras tanto, puedes elegir uno que ya esté en el sitio.",
     "errors": {
       "noneChosen": "Elige un Problema: una Solución siempre atiende un Problema.",
-      "unavailable": "Ese Problema no está disponible en el sitio. Elige otro."
+      "unavailable": "Ese Problema no está disponible en el sitio. Elige otro.",
+      "both": "Elige un Problema del sitio o escribe uno nuevo, no los dos."
     }
   },
   "NewProblem": {

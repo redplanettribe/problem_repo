@@ -50,12 +50,6 @@ pub fn see_other_with_code(page: &str, code: impl OutcomeCode) -> Response {
     see_other(with_code(page, code))
 }
 
-/// `code` alone, for an outcome module that still builds its addresses from strings because its
-/// page has no set yet: spec #388 converts the last of them, and this goes with it.
-pub fn bare_code(code: impl Serialize) -> String {
-    Bare(code).to_string()
-}
-
 /// `address`, which ends in an outcome code, with `parameter` after it when there is one.
 pub fn with_parameter(address: String, parameter: Option<String>) -> String {
     match parameter {

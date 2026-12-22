@@ -47,16 +47,16 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// the Problem: the same checks in the same order, with the same codes, and both count toward the
 /// same 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The
 /// Member's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from
-/// here on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,
-/// `limite-comprobaciones` with its wait, `repositorio-no-encontrado` or
-/// `repositorio-sin-respuesta`.
+/// here on is the first step, `/publicar/solucion`, with an `error` of `SolutionPostingPageError`,
+/// that of a limit with its wait: the Member is Blocked, what they typed is no address of a
+/// Repository, they used up their checks of the day, or its host has no public one there or could
+/// not answer.
 ///
 /// Then what the Repository is on the site, by its host and the host's numeric id. It is a Hidden
-/// Solution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:
-/// `Location` is its page at the block where a Member says that it addresses another Problem,
+/// Solution, which is refused, its poster told the same. It is a Solution anyone sees: `Location` is
+/// its page at the block where a Member says that it addresses another Problem,
 /// `/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps
-/// on posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each
-/// with its wait.
+/// on posting one, the whole site's before the Member's.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the form,
 /// `/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the
@@ -153,10 +153,10 @@ async fn check_repository(
 ///
 /// It is the read of the second step on a Problem's page, without the Problem. It never asks a
 /// host. The check must be this Member's own, less than an hour old, and have found the Repository
-/// public; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the
+/// public; otherwise `repository` is null and `refusal`, an `UnusableRepositoryCode`, sends the
 /// Member back to the first step. When the Repository became a Solution since, `solution` is that
-/// one, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,
-/// with no `solution`. `ya-atiende` is never answered here.
+/// one, whose page is where to go on, and if it is Hidden, `refusal` says that it is not available,
+/// with no `solution`. An `AddressingSolutionCode` is never answered here.
 #[utoipa::path(
     get,
     path = "/proposal",
@@ -253,38 +253,35 @@ async fn posting_state(
 /// The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
 /// answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
 /// page: the same rules, caps and codes, checked in the same order but for what a missing check
-/// says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
-/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
-/// first step, `/publicar/solucion?error=bloqueado`.
+/// says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is
+/// `/entrar?destino=publicar-solucion`. The Member's consent is to an older Privacy notice: it is
+/// `/privacidad/aceptar`. From here on, a refusal that no change to the form answers is the first step,
+/// `/publicar/solucion`, with an `error` of `SolutionPostingPageError`, and any other the form,
+/// `/publicar/solucion/formulario?repositorio=<address>`, with one of `SolutionPostingFormPageError`.
 ///
-/// `problem` names exactly one Problem. With none, `Location` is the form,
-/// `/publicar/solucion/formulario?repositorio=<address>`, at `#problema`, with an `error` of
-/// `ProblemChoiceCode`, and so it is with one that nobody can see, as when it is Hidden or Removed. The Member has no
-/// check of the Repository from the last hour that found it public, whatever `problem` is: the
-/// first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
-/// the block where a Member says that it addresses another Problem,
-/// `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
-/// `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
-/// posting cap is reached: the first step with its code and wait. The Tags it would create pass the
-/// cap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form
-/// carries the fields sent, by their names here, after its code. When the address would pass 28 KiB, the
-/// longest texts are left out, no more of them than needed, and it ends with `incompleto=1`.
+/// The Member is Blocked: the first step. `problem` names exactly one Problem: with none, or with
+/// one that nobody can see, as when it is Hidden or Removed, `Location` is the form at `#problema`. The
+/// Member has no check of the Repository from the last hour that found it public, whatever `problem`
+/// is: the first step. The Repository is a Solution already: its page at the block where a Member
+/// says that it addresses another Problem, `/soluciones/<number>-<slug>#otro-problema`, or, if it is
+/// Hidden, the first step. What was typed or ticked breaks a rule: the form. A posting cap is reached:
+/// the first step, with its wait. The Tags it would create pass the cap on new Tags: the form, with
+/// the hours until they fit. Every refusal that leads to the form carries the fields sent, by their
+/// names here, after its code. When the address would pass 28 KiB, the longest texts are left out,
+/// no more of them than needed, and it ends with `incompleto=1`.
 ///
 /// In place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new
 /// Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
 /// any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
-/// included. The rules of posting a Problem hold beside those above, and each of these leads to the
-/// form at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless
-/// `problem_section` says which of the two the form shows, `new` or `search`: the other is then
-/// ignored and only travels back, and a `new` one left blank has no title. Once the
-/// Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
-/// `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
-/// `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
-/// with the same title and description, however long ago, a Hidden one included:
-/// `problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting
-/// Problems is reached: `problema-limite-sitio`, `problema-limite-minuto`,
-/// `problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward
-/// the caps of its own kind, and a new Tag counts once.
+/// included. The rules of posting a Problem hold beside those above, and each leads to the form at
+/// `#problema` with everything typed and a `NewProblemCode`. Once the check of the Repository is
+/// found, `problem` names one too: refused, unless `problem_section` says which of the two the form
+/// shows, `new` or `search`: the other is then ignored and only travels back, and a `new` one left
+/// blank has no title. Once the Solution's own fields keep their rules, the Problem's text breaks
+/// one. Once no cap on Solutions is reached, the Member already posted a Problem with the same title
+/// and description, however long ago, a Hidden one included: its number travels as `numero`, the one
+/// the Solution may address in its place. Then a cap on posting Problems is reached, with its wait.
+/// Each post counts toward the caps of its own kind, and a new Tag counts once.
 ///
 /// A Solution posted, with a new Problem or not, is answered with its own page,
 /// `/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice`. So is the same Member posting the same

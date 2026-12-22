@@ -310,12 +310,12 @@ fn the_proposals_read_needs_a_member_and_carries_the_repository_or_why_there_is_
         json!(["number", "name", "slug", "excerpt"])
     );
     assert_eq!(
-        schemas["ProposalRefusal"]["enum"],
-        json!([
+        codes(&document, &schemas["ProposalRefusal"]),
+        [
             "repositorio-vencido",
-            "ya-atiende",
-            "solucion-no-disponible"
-        ])
+            "solucion-no-disponible",
+            "ya-atiende"
+        ]
     );
     assert_eq!(
         schemas["Repository"]["required"],
@@ -1845,8 +1845,8 @@ fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_ano
         "repositorio-no-encontrado",
         "repositorio-sin-respuesta",
         "repositorio-vencido",
-        "ya-atiende",
         "solucion-no-disponible",
+        "ya-atiende",
         "limite-enlazar-minuto",
         "limite-enlazar-primer-dia",
         "limite-enlazar-diario",
@@ -1948,5 +1948,58 @@ fn proposing_a_solution_and_editing_one_share_the_codes_of_the_form_but_the_bloc
     assert_eq!(
         set("SolutionEditPageError"),
         [shared.as_slice(), &["bloqueado"]].concat()
+    );
+}
+
+#[test]
+fn posting_a_solution_from_its_repository_states_the_codes_of_a_new_problem_in_full() {
+    let document = document();
+    let sets = page_sets(&document);
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let new_problem = [
+        "problema-doble",
+        "problema-titulo",
+        "problema-titulo-largo",
+        "problema-descripcion",
+        "problema-descripcion-larga",
+        "problema-lugar-largo",
+        "problema-duplicado",
+        "problema-limite-sitio",
+        "problema-limite-minuto",
+        "problema-limite-primer-dia",
+        "problema-limite-diario",
+    ];
+
+    assert_eq!(
+        set("SolutionPostingPageError"),
+        [
+            "bloqueado",
+            "repositorio-otro-sitio",
+            "limite-comprobaciones",
+            "repositorio-no-encontrado",
+            "repositorio-sin-respuesta",
+            "repositorio-vencido",
+            "solucion-no-disponible",
+            "limite-sitio",
+            "limite-minuto",
+            "limite-primer-dia",
+            "limite-diario",
+        ]
+    );
+    let schemas = &document["components"]["schemas"];
+    assert_eq!(codes(&document, &schemas["NewProblemCode"]), new_problem);
+    assert_eq!(
+        set("SolutionPostingFormPageError"),
+        [
+            codes(&document, &schemas["SolutionFieldsCode"]),
+            ["problema", "problema-no-disponible"]
+                .map(str::to_owned)
+                .to_vec(),
+            new_problem.map(str::to_owned).to_vec(),
+        ]
+        .concat()
     );
 }

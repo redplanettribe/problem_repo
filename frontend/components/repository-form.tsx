@@ -1,6 +1,9 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import type { ProposalRefusal, RepositoryCheckCode } from "@/lib/api/solutions";
+import type {
+  RepositoryCheckCode,
+  UnusableRepositoryCode,
+} from "@/lib/api/solutions";
 import {
   type OutcomeCopy,
   readOutcome,
@@ -9,8 +12,8 @@ import {
 
 /**
  * What a page with the form shows for each code about the Repository whose address was sent, or
- * about the Solution it is. `ya-atiende` is left to the page of the Problem it is about. The checks
- * used up refuse every address, so the API's answer of now names them for as long as they are.
+ * about the Solution it is. The checks used up refuse every address, so the API's answer of now
+ * names them for as long as they are.
  */
 export const REPOSITORY_ERRORS = {
   "repositorio-otro-sitio": "errors.otherHost",
@@ -19,9 +22,7 @@ export const REPOSITORY_ERRORS = {
   "repositorio-sin-respuesta": "errors.noAnswer",
   "repositorio-vencido": "errors.lapsed",
   "solucion-no-disponible": "errors.unavailable",
-} as const satisfies OutcomeCopy<
-  RepositoryCheckCode | Exclude<ProposalRefusal, "ya-atiende">
->;
+} as const satisfies OutcomeCopy<RepositoryCheckCode | UnusableRepositoryCode>;
 
 const HINT_ID = "repositorio-ayuda";
 const ERROR_ID = "repositorio-error";

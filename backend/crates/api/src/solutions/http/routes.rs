@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use super::outcome_codes::{
     ProposalPageError, SolutionEditPageError, SolutionPageError, SolutionPageNotice,
+    SolutionPostingFormPageError, SolutionPostingPageError,
 };
 use super::requests::{
     AddressForm, ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm,
@@ -70,7 +71,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
     ProposalPageError,
     SolutionEditPageError,
     SolutionPageError,
-    SolutionPageNotice
+    SolutionPageNotice,
+    SolutionPostingPageError,
+    SolutionPostingFormPageError
 )))]
 struct OutcomeCodes;
 

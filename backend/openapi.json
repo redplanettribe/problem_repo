@@ -2985,7 +2985,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member posts a Solution for the Problem they chose, or with a new Problem they write\nin the same form, the second step of posting one that starts from its Repository: the Solution,\nthe new Problem and the statement that the one addresses the other are stored together.",
-        "description": "The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request is a `303`. It is the post made on a Problem's\npage: the same rules, caps and codes, checked in the same order but for what a missing check\nsays below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the\nfirst step, `/publicar/solucion?error=bloqueado`.\n\n`problem` names exactly one Problem. With none, `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>`, at `#problema`, with an `error` of\n`ProblemChoiceCode`, and so it is with one that nobody can see, as when it is Hidden or Removed. The Member has no\ncheck of the Repository from the last hour that found it public, whatever `problem` is: the\nfirst step with `error=repositorio-vencido`. The Repository is a Solution already: its page at\nthe block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with\n`solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A\nposting cap is reached: the first step with its code and wait. The Tags it would create pass the\ncap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form\ncarries the fields sent, by their names here, after its code. When the address would pass 28 KiB, the\nlongest texts are left out, no more of them than needed, and it ends with `incompleto=1`.\n\nIn place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new\nProblem, filed under the Categories and carrying the Tags of the Solution, and afterwards like\nany other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag\nincluded. The rules of posting a Problem hold beside those above, and each of these leads to the\nform at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless\n`problem_section` says which of the two the form shows, `new` or `search`: the other is then\nignored and only travels back, and a `new` one left blank has no title. Once the\nSolution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,\n`problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or\n`problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem\nwith the same title and description, however long ago, a Hidden one included:\n`problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting\nProblems is reached: `problema-limite-sitio`, `problema-limite-minuto`,\n`problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward\nthe caps of its own kind, and a new Tag counts once.\n\nA Solution posted, with a new Problem or not, is answered with its own page,\n`/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice`. So is the same Member posting the same\nRepository for the same Problem again, new or not, within 10 minutes, which stores nothing more.",
+        "description": "The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request is a `303`. It is the post made on a Problem's\npage: the same rules, caps and codes, checked in the same order but for what a missing check\nsays below, and nothing is stored on a refusal. Nobody is logged in: `Location` is\n`/entrar?destino=publicar-solucion`. The Member's consent is to an older Privacy notice: it is\n`/privacidad/aceptar`. From here on, a refusal that no change to the form answers is the first step,\n`/publicar/solucion`, with an `error` of `SolutionPostingPageError`, and any other the form,\n`/publicar/solucion/formulario?repositorio=<address>`, with one of `SolutionPostingFormPageError`.\n\nThe Member is Blocked: the first step. `problem` names exactly one Problem: with none, or with\none that nobody can see, as when it is Hidden or Removed, `Location` is the form at `#problema`. The\nMember has no check of the Repository from the last hour that found it public, whatever `problem`\nis: the first step. The Repository is a Solution already: its page at the block where a Member\nsays that it addresses another Problem, `/soluciones/<number>-<slug>#otro-problema`, or, if it is\nHidden, the first step. What was typed or ticked breaks a rule: the form. A posting cap is reached:\nthe first step, with its wait. The Tags it would create pass the cap on new Tags: the form, with\nthe hours until they fit. Every refusal that leads to the form carries the fields sent, by their\nnames here, after its code. When the address would pass 28 KiB, the longest texts are left out,\nno more of them than needed, and it ends with `incompleto=1`.\n\nIn place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new\nProblem, filed under the Categories and carrying the Tags of the Solution, and afterwards like\nany other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag\nincluded. The rules of posting a Problem hold beside those above, and each leads to the form at\n`#problema` with everything typed and a `NewProblemCode`. Once the check of the Repository is\nfound, `problem` names one too: refused, unless `problem_section` says which of the two the form\nshows, `new` or `search`: the other is then ignored and only travels back, and a `new` one left\nblank has no title. Once the Solution's own fields keep their rules, the Problem's text breaks\none. Once no cap on Solutions is reached, the Member already posted a Problem with the same title\nand description, however long ago, a Hidden one included: its number travels as `numero`, the one\nthe Solution may address in its place. Then a cap on posting Problems is reached, with its wait.\nEach post counts toward the caps of its own kind, and a new Tag counts once.\n\nA Solution posted, with a new Problem or not, is answered with its own page,\n`/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice`. So is the same Member posting the same\nRepository for the same Problem again, new or not, within 10 minutes, which stores nothing more.",
         "operationId": "postStandaloneSolution",
         "requestBody": {
           "content": {
@@ -3088,7 +3088,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member gives the address of a Repository without starting from a Problem, the first\nstep of posting a Solution, and the API asks the Repository's host whether it is public.",
-        "description": "The form at `/publicar/solucion` is a plain HTML form that posts here, so every answer but a\nmalformed or cross-site request is a `303`. It is the check made on a Problem's page, without\nthe Problem: the same checks in the same order, with the same codes, and both count toward the\nsame 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The\nMember's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from\nhere on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,\n`limite-comprobaciones` with its wait, `repositorio-no-encontrado` or\n`repositorio-sin-respuesta`.\n\nThen what the Repository is on the site, by its host and the host's numeric id. It is a Hidden\nSolution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:\n`Location` is its page at the block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps\non posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each\nwith its wait.\n\nA public Repository is kept for the Member for an hour, and `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the\nRepository, percent-encoded. A check made here serves on a Problem's page too, and the other\nway round.",
+        "description": "The form at `/publicar/solucion` is a plain HTML form that posts here, so every answer but a\nmalformed or cross-site request is a `303`. It is the check made on a Problem's page, without\nthe Problem: the same checks in the same order, with the same codes, and both count toward the\nsame 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The\nMember's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from\nhere on is the first step, `/publicar/solucion`, with an `error` of `SolutionPostingPageError`,\nthat of a limit with its wait: the Member is Blocked, what they typed is no address of a\nRepository, they used up their checks of the day, or its host has no public one there or could\nnot answer.\n\nThen what the Repository is on the site, by its host and the host's numeric id. It is a Hidden\nSolution, which is refused, its poster told the same. It is a Solution anyone sees: `Location` is\nits page at the block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps\non posting one, the whole site's before the Member's.\n\nA public Repository is kept for the Member for an hour, and `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the\nRepository, percent-encoded. A check made here serves on a Problem's page too, and the other\nway round.",
         "operationId": "checkStandaloneRepository",
         "requestBody": {
           "content": {
@@ -3204,7 +3204,7 @@
           "solutions"
         ],
         "summary": "What the form of a Solution that starts from its Repository shows: the Repository, as its host\ndescribed it to this Member in the first step.",
-        "description": "It is the read of the second step on a Problem's page, without the Problem. It never asks a\nhost. The check must be this Member's own, less than an hour old, and have found the Repository\npublic; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the\nMember back to the first step. When the Repository became a Solution since, `solution` is that\none, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,\nwith no `solution`. `ya-atiende` is never answered here.",
+        "description": "It is the read of the second step on a Problem's page, without the Problem. It never asks a\nhost. The check must be this Member's own, less than an hour old, and have found the Repository\npublic; otherwise `repository` is null and `refusal`, an `UnusableRepositoryCode`, sends the\nMember back to the first step. When the Repository became a Solution since, `solution` is that\none, whose page is where to go on, and if it is Hidden, `refusal` says that it is not available,\nwith no `solution`. An `AddressingSolutionCode` is never answered here.",
         "operationId": "readStandaloneProposal",
         "parameters": [
           {
@@ -4174,7 +4174,7 @@
       },
       "AddressedProblemCode": {
         "type": "string",
-        "description": "Why the **Problem** picked at the block of a **Solution's** page needs no statement. Not\n[`ProposalRefusal::AlreadyAddresses`], though spelled the same: there the **Problem** is the\npage's, and what travels with the code is the **Solution's** number.",
+        "description": "Why the **Problem** picked at the block of a **Solution's** page needs no statement. Not\n[`AddressingSolutionCode`], though spelled the same: there the **Problem** is the page's, and what\ntravels with the code is the **Solution's** number.",
         "enum": [
           "ya-atiende"
         ]
@@ -4199,6 +4199,13 @@
           }
         ],
         "description": "Why the block \"¿Atiende otro Problema?\" of a **Solution's** page sent back the **Problem** picked."
+      },
+      "AddressingSolutionCode": {
+        "type": "string",
+        "description": "Why a **Repository** proposed for a **Problem** needs no statement.",
+        "enum": [
+          "ya-atiende"
+        ]
       },
       "AvatarForm": {
         "type": "object",
@@ -4656,6 +4663,23 @@
             "description": "The Username as the person typed it. A form without the field is answered like one\nwhose Username is too short."
           }
         }
+      },
+      "NewProblemCode": {
+        "type": "string",
+        "description": "Why the new **Problem** written in the form of a **Solution** may not be posted, and so neither may\nbe. Each code but the first is the one the form at `/publicar` has for the same refusal, after\n`problema-`, since this form has a description and caps of the **Solution's** too.",
+        "enum": [
+          "problema-doble",
+          "problema-titulo",
+          "problema-titulo-largo",
+          "problema-descripcion",
+          "problema-descripcion-larga",
+          "problema-lugar-largo",
+          "problema-duplicado",
+          "problema-limite-sitio",
+          "problema-limite-minuto",
+          "problema-limite-primer-dia",
+          "problema-limite-diario"
+        ]
       },
       "Page_ProblemListItem": {
         "type": "object",
@@ -5706,13 +5730,17 @@
         "description": "Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.\nOne that no change to the form answers, such as a posting cap, leads to the **Problem's** page\ninstead, with a [`ProposingCode`]. A **Repository** that became a **Solution** since has no code:\nthe step then asks to confirm that one."
       },
       "ProposalRefusal": {
-        "type": "string",
-        "description": "Why the second step of posting a **Solution** cannot go on: what its read answers, and the code\nthe page of the first step takes as its `error`.",
-        "enum": [
-          "repositorio-vencido",
-          "ya-atiende",
-          "solucion-no-disponible"
-        ]
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UnusableRepositoryCode",
+            "description": "The **Repository** cannot be posted, nor said to address a **Problem**."
+          },
+          {
+            "$ref": "#/components/schemas/AddressingSolutionCode",
+            "description": "It is a **Solution** there is nothing to say of. Only for a step that starts from a\n**Problem**."
+          }
+        ],
+        "description": "Why the second step of proposing a **Solution** cannot go on: what its read answers, and the code\nthe page of the first step takes as its `error`."
       },
       "ProposedSolution": {
         "type": "object",
@@ -6250,6 +6278,44 @@
           "solucion-enlazada"
         ]
       },
+      "SolutionPostingFormPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolutionFieldsCode",
+            "description": "What was typed or ticked for the **Solution** was refused."
+          },
+          {
+            "$ref": "#/components/schemas/ProblemChoiceCode",
+            "description": "There is no **Problem** on the site to post it for."
+          },
+          {
+            "$ref": "#/components/schemas/NewProblemCode",
+            "description": "The new **Problem** written in the form may not be posted."
+          }
+        ],
+        "description": "Why the form that posts a **Solution** from its **Repository** was sent back. One that no change to\nthe form answers leads to the first step instead, with a [`SolutionPostingPageError`]."
+      },
+      "SolutionPostingPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolutionFormCode",
+            "description": "The **Member** may not post at all."
+          },
+          {
+            "$ref": "#/components/schemas/RepositoryCheckCode",
+            "description": "The check found no **Repository** to go on with."
+          },
+          {
+            "$ref": "#/components/schemas/UnusableRepositoryCode",
+            "description": "The **Repository** checked cannot be posted. The site sends these too, when its form is opened\nand has nothing to show."
+          },
+          {
+            "$ref": "#/components/schemas/PostingCapCode",
+            "description": "A cap on posting **Solutions**, counted apart from the **Problems**, is reached."
+          }
+        ],
+        "description": "Why the first step of posting a **Solution** from its **Repository** was refused, or why the form\nit leads to cannot go on, whatever it holds. A **Repository** that is a **Solution** anyone sees has\nno code: it leads to that one's page, whether or not it addresses the **Problem**."
+      },
       "SolutionPostingState": {
         "type": "object",
         "description": "Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and\nwhat its form needs before it has a **Problem**.",
@@ -6581,6 +6647,14 @@
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
           }
         }
+      },
+      "UnusableRepositoryCode": {
+        "type": "string",
+        "description": "Why a **Repository** checked before cannot be posted, wherever posting it started.",
+        "enum": [
+          "repositorio-vencido",
+          "solucion-no-disponible"
+        ]
       },
       "UsernamePageError": {
         "type": "string",

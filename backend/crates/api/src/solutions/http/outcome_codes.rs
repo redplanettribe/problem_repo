@@ -1,10 +1,11 @@
 //! The outcome codes the feature's pages of the site can receive, one enum per page and kind (ADR
-//! 0028): a **Solution's** page, its edit page and the second step of proposing one. And the groups
-//! of codes that forms about a **Solution** are refused with, which the sets of the pages that
-//! receive them nest: these, and that of a **Problem's** page, which is in the Problems feature.
+//! 0028): a **Solution's** page, its edit page, the second step of proposing one, and the two pages
+//! that post one from its **Repository**. And the groups of codes that forms about a **Solution** are
+//! refused with, which the sets of the pages that receive them nest: these, and that of a
+//! **Problem's** page, which is in the Problems feature.
 //! When a code is sent is said on its variant.
 
-use domain::problems::CapReached;
+use domain::problems::{CapReached, ProblemError};
 use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -90,6 +91,44 @@ pub enum SolutionEditPageError {
 }
 
 impl OutcomeCode for SolutionEditPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why the first step of posting a **Solution** from its **Repository** was refused, or why the form
+/// it leads to cannot go on, whatever it holds. A **Repository** that is a **Solution** anyone sees has
+/// no code: it leads to that one's page, whether or not it addresses the **Problem**.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum SolutionPostingPageError {
+    /// The **Member** may not post at all.
+    Form(SolutionFormCode),
+    /// The check found no **Repository** to go on with.
+    Check(RepositoryCheckCode),
+    /// The **Repository** checked cannot be posted. The site sends these too, when its form is opened
+    /// and has nothing to show.
+    Repository(UnusableRepositoryCode),
+    /// A cap on posting **Solutions**, counted apart from the **Problems**, is reached.
+    PostingCap(PostingCapCode),
+}
+
+impl OutcomeCode for SolutionPostingPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why the form that posts a **Solution** from its **Repository** was sent back. One that no change to
+/// the form answers leads to the first step instead, with a [`SolutionPostingPageError`].
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum SolutionPostingFormPageError {
+    /// What was typed or ticked for the **Solution** was refused.
+    Fields(SolutionFieldsCode),
+    /// There is no **Problem** on the site to post it for.
+    Problem(ProblemChoiceCode),
+    /// The new **Problem** written in the form may not be posted.
+    NewProblem(NewProblemCode),
+}
+
+impl OutcomeCode for SolutionPostingFormPageError {
     const KIND: OutcomeKind = OutcomeKind::Error;
 }
 
@@ -187,9 +226,78 @@ pub enum ProblemChoiceCode {
     Unavailable,
 }
 
+/// Why the new **Problem** written in the form of a **Solution** may not be posted, and so neither may
+/// be. Each code but the first is the one the form at `/publicar` has for the same refusal, after
+/// `problema-`, since this form has a description and caps of the **Solution's** too.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum NewProblemCode {
+    /// The request names a **Problem** on the site too, and does not say which of the two its form
+    /// shows. The form of the site always says it, so only a request made by hand has this. Judged
+    /// before what was typed.
+    #[serde(rename = "problema-doble")]
+    AnotherChosen,
+    /// The title is blank.
+    #[serde(rename = "problema-titulo")]
+    BlankTitle,
+    /// The title has over 120 characters.
+    #[serde(rename = "problema-titulo-largo")]
+    TitleTooLong,
+    /// The description is blank.
+    #[serde(rename = "problema-descripcion")]
+    BlankDescription,
+    /// The description has over 5,000 characters.
+    #[serde(rename = "problema-descripcion-larga")]
+    DescriptionTooLong,
+    /// The **Place** has over 80 characters.
+    #[serde(rename = "problema-lugar-largo")]
+    PlaceTooLong,
+    /// The **Member** already posted a **Problem** with the same title and description, however long
+    /// ago, a **Hidden** one included. Its number travels with the code: the **Solution** may address
+    /// that one in its place. Not sent when the same **Repository** was posted with it within the last
+    /// 10 minutes, which is answered as a success.
+    #[serde(rename = "problema-duplicado")]
+    Duplicate,
+    /// The whole site took 60 **Problems** in the last hour or 200 in the last day. The wait until one
+    /// more fits travels with this code and the three below.
+    #[serde(rename = "problema-limite-sitio")]
+    SiteWideCap,
+    /// The **Member** posted a **Problem** in the last minute.
+    #[serde(rename = "problema-limite-minuto")]
+    PerMinuteCap,
+    /// The **Member** consented within the last 24 hours, and posted 2 **Problems** in the last day.
+    #[serde(rename = "problema-limite-primer-dia")]
+    FirstDayCap,
+    /// The **Member** posted 5 **Problems** in the last day.
+    #[serde(rename = "problema-limite-diario")]
+    PerDayCap,
+}
+
+impl From<ProblemError> for NewProblemCode {
+    fn from(error: ProblemError) -> Self {
+        match error {
+            ProblemError::BlankTitle => Self::BlankTitle,
+            ProblemError::TitleTooLong => Self::TitleTooLong,
+            ProblemError::BlankDescription => Self::BlankDescription,
+            ProblemError::DescriptionTooLong => Self::DescriptionTooLong,
+            ProblemError::PlaceTooLong => Self::PlaceTooLong,
+        }
+    }
+}
+
+impl From<CapReached> for NewProblemCode {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWideCap,
+            CapReached::PerMinute(_) => Self::PerMinuteCap,
+            CapReached::FirstDay(_) => Self::FirstDayCap,
+            CapReached::PerDay(_) => Self::PerDayCap,
+        }
+    }
+}
+
 /// Why the **Problem** picked at the block of a **Solution's** page needs no statement. Not
-/// [`ProposalRefusal::AlreadyAddresses`], though spelled the same: there the **Problem** is the
-/// page's, and what travels with the code is the **Solution's** number.
+/// [`AddressingSolutionCode`], though spelled the same: there the **Problem** is the page's, and what
+/// travels with the code is the **Solution's** number.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum AddressedProblemCode {
     /// The **Solution** already addresses it, whoever said so, unless the same **Member** did within
@@ -246,21 +354,37 @@ pub enum RepositoryCheckCode {
     HostCouldNotAnswer,
 }
 
-/// Why the second step of posting a **Solution** cannot go on: what its read answers, and the code
+/// Why the second step of proposing a **Solution** cannot go on: what its read answers, and the code
 /// the page of the first step takes as its `error`.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
 pub enum ProposalRefusal {
+    /// The **Repository** cannot be posted, nor said to address a **Problem**.
+    Repository(UnusableRepositoryCode),
+    /// It is a **Solution** there is nothing to say of. Only for a step that starts from a
+    /// **Problem**.
+    Addressing(AddressingSolutionCode),
+}
+
+/// Why a **Repository** checked before cannot be posted, wherever posting it started.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum UnusableRepositoryCode {
     /// No check this **Member** made of the **Repository** in the last hour found it public.
     #[serde(rename = "repositorio-vencido")]
     NoUsableCheck,
-    /// The **Repository** is a **Solution** that already addresses this **Problem**, whose number
-    /// travels with the code.
-    #[serde(rename = "ya-atiende")]
-    AlreadyAddresses,
     /// The **Repository** is a **Hidden** **Solution**, its poster told the same; or nobody can see
     /// the **Solution** that was to be said to address the **Problem**.
     #[serde(rename = "solucion-no-disponible")]
     Unavailable,
+}
+
+/// Why a **Repository** proposed for a **Problem** needs no statement.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum AddressingSolutionCode {
+    /// The **Repository** is a **Solution** that already addresses this **Problem**, whose number
+    /// travels with the code.
+    #[serde(rename = "ya-atiende")]
+    AlreadyAddresses,
 }
 
 /// The cap that refused the statement that a **Solution** addresses a **Problem**, counted from
@@ -293,7 +417,7 @@ impl From<CapReached> for StatementCapCode {
 /// Why "Quitar de este Problema" left the **Solution** on the **Problem's** page.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum WithdrawalCode {
-    /// Nobody can see the **Solution** any more. Not [`ProposalRefusal::Unavailable`], which the
+    /// Nobody can see the **Solution** any more. Not [`UnusableRepositoryCode::Unavailable`], which the
     /// page says at the block, of a **Solution** just proposed.
     #[serde(rename = "desenlazar-no-disponible")]
     Unavailable,
