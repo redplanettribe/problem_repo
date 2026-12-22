@@ -865,8 +865,9 @@ async fn at_visible_name(
 /// nothing changes on any refusal. Nobody is logged in: `Location` is
 /// `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
 /// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
-/// where the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone
-/// can see has the number, as when it is Hidden, even to the Member who posted it: it is
+/// where the pill was pressed, with an `error` of `VoteCode` before the fragment, which
+/// `HomePageError` and `PostListPageError` nest. No Solution anyone can see
+/// has the number, as when it is Hidden, even to the Member who posted it: it is
 /// `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
 #[utoipa::path(
     post,
@@ -1766,11 +1767,11 @@ async fn at_stored_name(
 /// an older consent remove too.
 ///
 /// The Solution was removed, or this Member removed it a moment before, as when the button is
-/// pressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:
-/// `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when
-/// someone else posted it or it was removed long enough ago that its record no longer names them:
-/// `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page
-/// otherwise. Nothing changes on any refusal.
+/// pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is
+/// logged in: `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number,
+/// as when someone else posted it or it was removed long enough ago that its record no longer names
+/// them: `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404`
+/// page otherwise. Nothing changes on any refusal.
 #[utoipa::path(
     post,
     path = "/{number}/remove",
@@ -1782,7 +1783,7 @@ async fn at_stored_name(
         (
             status = SEE_OTHER,
             description = "The Solution was removed, or already was by this Member, and \
-                           `Location` is the list with `aviso=solucion-eliminada`; or nothing \
+                           `Location` is the home page with an `aviso`; or nothing \
                            changed and `Location` is the login page or `/soluciones/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),

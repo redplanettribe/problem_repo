@@ -18,15 +18,12 @@ use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
-use crate::http::redirect::{percent_encoded, see_other};
-use crate::http::site_pages::{self, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
+use crate::http::redirect::{percent_encoded, see_other, see_other_with_code, with_code};
+use crate::http::site_pages::{self, HOME_PAGE, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
 use crate::http::wait::minutes_in_query;
 use crate::members::infrastructure::{LoginToken, SessionToken};
-use crate::problems::problem_number_path;
+use crate::problems::{HomePageNotice, problem_number_path};
 use crate::solutions::{addressing_block_path, proposing_block_path, solution_number_path};
-
-/// The home page, where a **Member** lands once logged in.
-const HOME_PAGE: &str = "/";
 
 /// The page that says the code was sent and asks for it.
 const CODE_PAGE: &str = "/entrar/codigo";
@@ -95,7 +92,10 @@ pub fn pending_login(token: &LoginToken) -> Response {
 /// login** is gone.
 pub fn became_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
     see_other_logged_in(
-        landing(destination, &format!("{HOME_PAGE}?aviso=bienvenida")),
+        landing(
+            destination,
+            &with_code(HOME_PAGE, HomePageNotice::BecameMember),
+        ),
         token,
     )
 }
@@ -105,7 +105,10 @@ pub fn became_member(token: &SessionToken, destination: Option<LoginDestination>
 /// Member.
 pub fn already_a_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
     see_other_logged_in(
-        landing(destination, &format!("{HOME_PAGE}?aviso=existente")),
+        landing(
+            destination,
+            &with_code(HOME_PAGE, HomePageNotice::AlreadyMember),
+        ),
         token,
     )
 }
@@ -151,7 +154,11 @@ pub fn left_the_site() -> Response {
         (header::SET_COOKIE, cleared_session_cookie()),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (cookies, see_other(format!("{HOME_PAGE}?aviso=despedida"))).into_response()
+    (
+        cookies,
+        see_other_with_code(HOME_PAGE, HomePageNotice::LeftTheSite),
+    )
+        .into_response()
 }
 
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages

@@ -8,15 +8,13 @@ use axum::response::Response;
 use domain::problems::PostNumber;
 
 use super::address::problem_number_path;
-use crate::http::redirect::see_other;
-use crate::http::site_pages::log_in_to_return_to;
-
-/// The home page, which says "Tu problema fue eliminado.".
-const REMOVED: &str = "/?aviso=problema-eliminado";
+use super::outcome_codes::HomePageNotice;
+use crate::http::redirect::{see_other, see_other_with_code};
+use crate::http::site_pages::{HOME_PAGE, log_in_to_return_to};
 
 /// To the home page, which says the **Problem** was removed: it was, now or by an earlier press.
 pub fn removed() -> Response {
-    see_other(REMOVED.to_owned())
+    see_other_with_code(HOME_PAGE, HomePageNotice::ProblemRemoved)
 }
 
 /// To the login page, which then leads back to the **Problem's** page: nobody is logged in.

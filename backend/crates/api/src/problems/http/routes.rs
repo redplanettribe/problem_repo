@@ -21,7 +21,9 @@ use uuid::Uuid;
 use super::address::post_number;
 use super::edit_outcome;
 use super::narrowed::Narrowed;
-use super::outcome_codes::{PostingPageError, ProblemEditPageError};
+use super::outcome_codes::{
+    HomePageError, HomePageNotice, PostListPageError, PostingPageError, ProblemEditPageError,
+};
 use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
@@ -56,7 +58,13 @@ struct NamedSchemas;
 /// The outcome codes the feature's pages can receive, which no route returns: they travel in a
 /// `Location`, and the site types its copy with them (ADR 0028).
 #[derive(OpenApi)]
-#[openapi(components(schemas(PostingPageError, ProblemEditPageError)))]
+#[openapi(components(schemas(
+    HomePageError,
+    HomePageNotice,
+    PostListPageError,
+    PostingPageError,
+    ProblemEditPageError
+)))]
 struct OutcomeCodes;
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
@@ -921,9 +929,9 @@ async fn at_stored_title(
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
 /// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
 /// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
-/// pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
-/// has the number, as when it is Hidden, even to the Member who posted it: it is
-/// `/problemas/<number>`, which renders the `404` page.
+/// pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError` and
+/// `PostListPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
+/// to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page.
 #[utoipa::path(
     post,
     path = "/{number}/vote",
@@ -1082,11 +1090,12 @@ async fn vote(
 /// number is never given again; its address answers the `404` of a number never assigned from then
 /// on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
 /// Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-/// removed it a moment before, as when the button is pressed twice: `Location` is
-/// `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
-/// Problem this Member posted has the number, as when someone else posted it or it was removed long
-/// enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
-/// if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
+/// removed it a moment before, as when the button is pressed twice: `Location` is the home page,
+/// `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
+/// `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
+/// someone else posted it or it was removed long enough ago that its record no longer names them:
+/// `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
+/// otherwise. Nothing changes on any refusal.
 #[utoipa::path(
     post,
     path = "/{number}/remove",
@@ -1098,7 +1107,7 @@ async fn vote(
         (
             status = SEE_OTHER,
             description = "The Problem was removed, or already was by this Member, and \
-                           `Location` is the list with `aviso=problema-eliminado`; or nothing \
+                           `Location` is the home page with an `aviso`; or nothing \
                            changed and `Location` is the login page or `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),

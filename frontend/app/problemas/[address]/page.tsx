@@ -7,7 +7,10 @@ import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
-import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
+import {
+  VOTE_ERRORS,
+  VoteRefusedNotice,
+} from "@/components/vote-refused-notice";
 import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_POST_MAX,
@@ -218,7 +221,9 @@ export default async function ProblemPage({
           })}
         </p>
       )}
-      {voteBlocked && <VoteBlockedNotice />}
+      {voteBlocked && (
+        <VoteRefusedNotice copy={VOTE_ERRORS["voto-bloqueado"]} />
+      )}
       <p className="back-link">
         <Link href={listPath()}>{t("back")}</Link>
       </p>

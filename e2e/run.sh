@@ -4007,6 +4007,14 @@ press_home_pill solutions solucion "?error=voto-bloqueado"
 expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 pass
 
+check "the home page and both lists show one generic line at their top for an unknown error, and nothing for an unknown aviso"
+for page in / /problemas /soluciones; do
+    expect_unknown_refusal "${page}?error=no-existe"
+    open_page "${page}?aviso=no-existe"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${page} shows a notice for an unknown aviso"
+done
+pass
+
 check "a Blocked Member's press of a pill on a Problem's page is refused, and the page says so above the back link"
 open_page "${problem}"
 look_within "${HEADING[@]}"

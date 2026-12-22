@@ -8,7 +8,10 @@ import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
 import { RepositoryLink } from "@/components/repository-link";
 import { SolutionFiling } from "@/components/solution-filing";
-import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
+import {
+  VOTE_ERRORS,
+  VoteRefusedNotice,
+} from "@/components/vote-refused-notice";
 import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_POST_MAX,
@@ -145,7 +148,9 @@ export default async function SolutionPage({
           })}
         </p>
       )}
-      {voteBlocked && <VoteBlockedNotice />}
+      {voteBlocked && (
+        <VoteRefusedNotice copy={VOTE_ERRORS["voto-bloqueado"]} />
+      )}
       <p className="back-link">
         <Link href={solutionListPath()}>{t("back")}</Link>
       </p>

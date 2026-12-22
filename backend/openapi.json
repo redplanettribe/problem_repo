@@ -948,11 +948,11 @@
           "members"
         ],
         "summary": "The Member who is logged in leaves the site and is erased at once, then the browser is\nsent to the home page, logged out.",
-        "description": "A plain HTML form posts here, the \"Sí, dejar el sitio\" of `/perfil/dejar`; no Login code\nis asked for. In one transaction the Member, their Logins, their consent, every session\non every device, and every login attempt, Pending login and record of a sent Login code\nfor their address are deleted; their Username is retired, so nobody can take it again,\nand the departure is recorded. Their Avatar goes with them: its address answers `404` and\nits object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is\nlogged in nothing changes and `Location` is `/entrar`.",
+        "description": "A plain HTML form posts here, the \"Sí, dejar el sitio\" of `/perfil/dejar`; no Login code\nis asked for. In one transaction the Member, their Logins, their consent, every session\non every device, and every login attempt, Pending login and record of a sent Login code\nfor their address are deleted; their Username is retired, so nobody can take it again,\nand the departure is recorded. Their Avatar goes with them: its address answers `404` and\nits object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of\n`HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.",
         "operationId": "leaveTheSite",
         "responses": {
           "303": {
-            "description": "The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`.",
+            "description": "The Member left the site, both cookies are cleared and `Location` is the home page with an `aviso`; or nobody is logged in, and `Location` is `/entrar`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1003,7 +1003,7 @@
           "members"
         ],
         "summary": "Turns this browser's Pending login into a Member, with the Username the person picked,\nlogs them in and sends the browser to the home page, or to the destination the Pending\nlogin keeps.",
-        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. When nobody\nbecomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in\n`nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the\nUsername breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With\nno live Pending login, `Location` is `/entrar?error=caducado`. When the address became a\nMember's Login meanwhile, from another browser, what was typed is ignored: the browser is\nlogged in as that Member and `Location` is `/?aviso=existente`. When the Pending login\nkeeps a destination, either one is logged in and `Location` is that destination instead.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. When nobody\nbecomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in\n`nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the\nUsername breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With\nno live Pending login, `Location` is `/entrar?error=caducado`. When the address became a\nMember's Login meanwhile, from another browser, what was typed is ignored: the browser is\nlogged in as that Member. Whoever is logged in, a new Member or that one, is sent to the home\npage, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,\nwith none.",
         "operationId": "becomeMember",
         "requestBody": {
           "content": {
@@ -1017,7 +1017,7 @@
         },
         "responses": {
           "303": {
-            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "description": "The person is a Member, logged in, and `Location` is the home page with an `aviso`, whether they became one now or already were, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1990,7 +1990,7 @@
           "problems"
         ],
         "summary": "The logged-in Member removes a Problem they posted, which is erased at once, then the\nbrowser is sent to the home page.",
-        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no fields,\nso every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's\nrow, its Votes, every statement that a Solution addresses it and the Reports about it are\ndeleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,\neven one left addressing no Problem. A record with none of the Problem's text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from then\non. Neither consent to the Privacy notice in force nor the absence of a block is asked: a\nBlocked Member and one on an older consent remove too. The Problem was removed, or this Member\nremoved it a moment before, as when the button is pressed twice: `Location` is\n`/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No\nProblem this Member posted has the number, as when someone else posted it or it was removed long\nenough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem\nif anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no fields,\nso every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's\nrow, its Votes, every statement that a Solution addresses it and the Reports about it are\ndeleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,\neven one left addressing no Problem. A record with none of the Problem's text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from then\non. Neither consent to the Privacy notice in force nor the absence of a block is asked: a\nBlocked Member and one on an older consent remove too. The Problem was removed, or this Member\nremoved it a moment before, as when the button is pressed twice: `Location` is the home page,\n`/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:\n`/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when\nsomeone else posted it or it was removed long enough ago that its record no longer names them:\n`/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page\notherwise. Nothing changes on any refusal.",
         "operationId": "removeProblem",
         "parameters": [
           {
@@ -2006,7 +2006,7 @@
         ],
         "responses": {
           "303": {
-            "description": "The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`.",
+            "description": "The Problem was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/problemas/<number>`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -2636,7 +2636,7 @@
           "problems"
         ],
         "summary": "A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill\nwas pressed.",
-        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;\n`mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the\n`categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,\n`/#problema-<number>`; anything else, or nothing, the Problem's page,\n`/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they\nposted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
+        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;\n`mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the\n`categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,\n`/#problema-<number>`; anything else, or nothing, the Problem's page,\n`/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they\nposted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError` and\n`PostListPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even\nto the Member who posted it: it is `/problemas/<number>`, which renders the `404` page.",
         "operationId": "castVote",
         "parameters": [
           {
@@ -3797,7 +3797,7 @@
           "solutions"
         ],
         "summary": "The logged-in Member removes a Solution they posted, which is erased at once, then the browser\nis sent to the home page.",
-        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and\nthe Reports about it are deleted for good, whether or not it is Hidden. A record with none of its\ncontent is kept, so its number is never given again and it still counts toward the posting\ncaps; its address answers the `404` of a number never assigned from then on. The record does\nnot hold the Repository, which may be posted again at once, as a new Solution. Neither consent\nto the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on\nan older consent remove too.\n\nThe Solution was removed, or this Member removed it a moment before, as when the button is\npressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:\n`/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when\nsomeone else posted it or it was removed long enough ago that its record no longer names them:\n`/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page\notherwise. Nothing changes on any refusal.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and\nthe Reports about it are deleted for good, whether or not it is Hidden. A record with none of its\ncontent is kept, so its number is never given again and it still counts toward the posting\ncaps; its address answers the `404` of a number never assigned from then on. The record does\nnot hold the Repository, which may be posted again at once, as a new Solution. Neither consent\nto the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on\nan older consent remove too.\n\nThe Solution was removed, or this Member removed it a moment before, as when the button is\npressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is\nlogged in: `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number,\nas when someone else posted it or it was removed long enough ago that its record no longer names\nthem: `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404`\npage otherwise. Nothing changes on any refusal.",
         "operationId": "removeSolution",
         "parameters": [
           {
@@ -3813,7 +3813,7 @@
         ],
         "responses": {
           "303": {
-            "description": "The Solution was removed, or already was by this Member, and `Location` is the list with `aviso=solucion-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`.",
+            "description": "The Solution was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/soluciones/<number>`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -3953,7 +3953,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member casts a Vote on a Solution, that it deserves to be used, then the browser is\nsent back where the pill was pressed.",
-        "description": "It answers as casting one on a Problem does, by the same rules and checks, in the same order.\nThe Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of\na Problem's. Every answer but a malformed or cross-site request, or a number that is not one,\nis a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is\nanswered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,\n`/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the\n`pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;\n`inicio`, the home page, `/#solucion-<number>`; anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they\nposted, and the Solution's last change does not move. The first check that fails answers, and\nnothing changes on any refusal. Nobody is logged in: `Location` is\n`/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back\nwhere the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone\ncan see has the number, as when it is Hidden, even to the Member who posted it: it is\n`/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.",
+        "description": "It answers as casting one on a Problem does, by the same rules and checks, in the same order.\nThe Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of\na Problem's. Every answer but a malformed or cross-site request, or a number that is not one,\nis a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is\nanswered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,\n`/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the\n`pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;\n`inicio`, the home page, `/#solucion-<number>`; anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they\nposted, and the Solution's last change does not move. The first check that fails answers, and\nnothing changes on any refusal. Nobody is logged in: `Location` is\n`/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back\nwhere the pill was pressed, with an `error` of `VoteCode` before the fragment, which\n`HomePageError` and `PostListPageError` nest. No Solution anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.",
         "operationId": "castVoteOnSolution",
         "parameters": [
           {
@@ -4352,6 +4352,26 @@
             "type": "string"
           }
         }
+      },
+      "HomePageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/VoteCode",
+            "description": "The pill of a card was pressed, and its **Vote** neither cast nor withdrawn."
+          }
+        ],
+        "description": "Why a form sent from the home page was refused."
+      },
+      "HomePageNotice": {
+        "type": "string",
+        "description": "What was done just before the browser was sent to the home page. The page has no form of its\nown that a notice answers: the Members, the Problems and the Solutions features each send theirs.",
+        "enum": [
+          "bienvenida",
+          "existente",
+          "despedida",
+          "problema-eliminado",
+          "solucion-eliminada"
+        ]
       },
       "Image": {
         "type": "object",
@@ -4853,6 +4873,15 @@
           "ilegible",
           "ocupado"
         ]
+      },
+      "PostListPageError": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/VoteCode",
+            "description": "The pill of a card was pressed, and its **Vote** neither cast nor withdrawn."
+          }
+        ],
+        "description": "Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The\ntwo are one page over two kinds of post, so they have one set."
       },
       "PostedBy": {
         "type": "object",
@@ -6261,6 +6290,13 @@
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
           }
         }
+      },
+      "VoteCode": {
+        "type": "string",
+        "description": "Why a press of the pill of a post of either kind was refused, on any page that shows one.",
+        "enum": [
+          "voto-bloqueado"
+        ]
       },
       "VoteForm": {
         "type": "object",

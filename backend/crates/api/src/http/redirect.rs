@@ -37,10 +37,12 @@ pub trait OutcomeCode: Serialize + ToSchema {
     const KIND: OutcomeKind;
 }
 
-/// The address of `page` with `code` in its query string. A value that travels with the code
-/// follows it as `&<name>=<value>`, and a fragment comes last.
+/// The address of `page` with `code` in its query string, after what `page` already has there, as a
+/// narrowed list does. A value that travels with the code follows it as `&<name>=<value>`, and a
+/// fragment comes last, so `page` has none.
 pub fn with_code<C: OutcomeCode>(page: &str, code: C) -> String {
-    format!("{page}?{}={}", C::KIND.parameter(), Bare(code))
+    let separator = if page.contains('?') { '&' } else { '?' };
+    format!("{page}{separator}{}={}", C::KIND.parameter(), Bare(code))
 }
 
 /// A `303 See Other` to `page`, told `code`.

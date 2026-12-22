@@ -427,8 +427,9 @@ async fn check_login_code(
 /// Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
 /// no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
 /// Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-/// logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
-/// keeps a destination, either one is logged in and `Location` is that destination instead.
+/// logged in as that Member. Whoever is logged in, a new Member or that one, is sent to the home
+/// page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
+/// with none.
 #[utoipa::path(
     post,
     path = "/members",
@@ -440,8 +441,8 @@ async fn check_login_code(
         (
             status = SEE_OTHER,
             description = "The person is a Member, logged in, and `Location` is \
-                           `/?aviso=bienvenida`, or `/?aviso=existente` when they already were \
-                           one, or the page of the destination the Pending login keeps \
+                           the home page with an `aviso`, whether they became one now or already \
+                           were, or the page of the destination the Pending login keeps \
                            (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, \
                            `/problemas/<number>`, `/problemas/<number>#proponer`, \
                            `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); \
@@ -654,8 +655,8 @@ async fn accept_privacy_notice(
 /// on every device, and every login attempt, Pending login and record of a sent Login code
 /// for their address are deleted; their Username is retired, so nobody can take it again,
 /// and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-/// its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
-/// logged in nothing changes and `Location` is `/entrar`.
+/// its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
+/// `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
 #[utoipa::path(
     post,
     path = "/me/leave",
@@ -666,7 +667,7 @@ async fn accept_privacy_notice(
         (
             status = SEE_OTHER,
             description = "The Member left the site, both cookies are cleared and `Location` \
-                           is `/?aviso=despedida`; or nobody is logged in, and `Location` is \
+                           is the home page with an `aviso`; or nobody is logged in, and `Location` is \
                            `/entrar`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),

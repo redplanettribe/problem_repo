@@ -335,8 +335,8 @@ export interface paths {
          *     on every device, and every login attempt, Pending login and record of a sent Login code
          *     for their address are deleted; their Username is retired, so nobody can take it again,
          *     and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-         *     its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
-         *     logged in nothing changes and `Location` is `/entrar`.
+         *     its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
+         *     `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
          */
         post: operations["leaveTheSite"];
         delete?: never;
@@ -366,8 +366,9 @@ export interface paths {
          *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
          *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
          *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-         *     logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
-         *     keeps a destination, either one is logged in and `Location` is that destination instead.
+         *     logged in as that Member. Whoever is logged in, a new Member or that one, is sent to the home
+         *     page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
+         *     with none.
          */
         post: operations["becomeMember"];
         delete?: never;
@@ -776,11 +777,12 @@ export interface paths {
          *     number is never given again; its address answers the `404` of a number never assigned from then
          *     on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
          *     Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-         *     removed it a moment before, as when the button is pressed twice: `Location` is
-         *     `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
-         *     Problem this Member posted has the number, as when someone else posted it or it was removed long
-         *     enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
-         *     if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
+         *     removed it a moment before, as when the button is pressed twice: `Location` is the home page,
+         *     `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
+         *     `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
+         *     someone else posted it or it was removed long enough ago that its record no longer names them:
+         *     `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
+         *     otherwise. Nothing changes on any refusal.
          */
         post: operations["removeProblem"];
         delete?: never;
@@ -1081,9 +1083,9 @@ export interface paths {
          *     in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
          *     logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
          *     older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
-         *     pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
-         *     has the number, as when it is Hidden, even to the Member who posted it: it is
-         *     `/problemas/<number>`, which renders the `404` page.
+         *     pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError` and
+         *     `PostListPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
+         *     to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page.
          */
         post: operations["castVote"];
         delete?: never;
@@ -1590,11 +1592,11 @@ export interface paths {
          *     an older consent remove too.
          *
          *     The Solution was removed, or this Member removed it a moment before, as when the button is
-         *     pressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:
-         *     `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when
-         *     someone else posted it or it was removed long enough ago that its record no longer names them:
-         *     `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page
-         *     otherwise. Nothing changes on any refusal.
+         *     pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is
+         *     logged in: `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number,
+         *     as when someone else posted it or it was removed long enough ago that its record no longer names
+         *     them: `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404`
+         *     page otherwise. Nothing changes on any refusal.
          */
         post: operations["removeSolution"];
         delete?: never;
@@ -1659,8 +1661,9 @@ export interface paths {
          *     nothing changes on any refusal. Nobody is logged in: `Location` is
          *     `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
          *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
-         *     where the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone
-         *     can see has the number, as when it is Hidden, even to the Member who posted it: it is
+         *     where the pill was pressed, with an `error` of `VoteCode` before the fragment, which
+         *     `HomePageError` and `PostListPageError` nest. No Solution anyone can see
+         *     has the number, as when it is Hidden, even to the Member who posted it: it is
          *     `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
          */
         post: operations["castVoteOnSolution"];
@@ -1819,6 +1822,14 @@ export interface components {
             slug: string;
             title: string;
         };
+        /** @description Why a form sent from the home page was refused. */
+        HomePageError: components["schemas"]["VoteCode"];
+        /**
+         * @description What was done just before the browser was sent to the home page. The page has no form of its
+         *     own that a notice answers: the Members, the Problems and the Solutions features each send theirs.
+         * @enum {string}
+         */
+        HomePageNotice: "bienvenida" | "existente" | "despedida" | "problema-eliminado" | "solucion-eliminada";
         /**
          * @description An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most
          *     1600 pixels on its longest side, and at most 400 for lists.
@@ -2091,6 +2102,11 @@ export interface components {
          * @enum {string}
          */
         PictureCode: "pesada" | "ilegible" | "ocupado";
+        /**
+         * @description Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The
+         *     two are one page over two kinds of post, so they have one set.
+         */
+        PostListPageError: components["schemas"]["VoteCode"];
         /**
          * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
          *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
@@ -2895,6 +2911,11 @@ export interface components {
             code?: string;
         };
         /**
+         * @description Why a press of the pill of a post of either kind was refused, on any page that shows one.
+         * @enum {string}
+         */
+        VoteCode: "voto-bloqueado";
+        /**
          * @description What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw
          *     one.
          */
@@ -3589,7 +3610,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`. */
+            /** @description The Member left the site, both cookies are cleared and `Location` is the home page with an `aviso`; or nobody is logged in, and `Location` is `/entrar`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3633,7 +3654,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is the home page with an `aviso`, whether they became one now or already were, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4303,7 +4324,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            /** @description The Problem was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5566,7 +5587,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Solution was removed, or already was by this Member, and `Location` is the list with `aviso=solucion-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
+            /** @description The Solution was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

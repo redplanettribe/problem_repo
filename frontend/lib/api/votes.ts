@@ -1,5 +1,8 @@
 import type { components, paths } from "../api-types";
 
+/** Why the API refused a press of the pill, a group of codes that every page with one receives. */
+export type VoteCode = components["schemas"]["VoteCode"];
+
 /** The kinds of post a Vote is on. */
 export type VotedPost = "Problem" | "Solution";
 

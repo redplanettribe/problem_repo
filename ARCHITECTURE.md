@@ -861,10 +861,12 @@ crates/api/src/
                            be narrowed by, looked up, or the 404 of one no visible post of that
                            kind carries; the list of Solutions takes it too
       outcome_codes.rs     the sets of outcome codes the feature's pages can receive
-                           (PostingPageError, ProblemEditPageError), and the enums nested in
+                           (PostingPageError, ProblemEditPageError; HomePageError and
+                           HomePageNotice, whose codes the Members and the Solutions features
+                           send too; PostListPageError, of both lists), and the enums nested in
                            them, which other pages' sets reuse: ProblemTextCode, CategoriesCode,
-                           TagsCode, the cap on new Tags included, and PostingCapCode; and
-                           ProblemFormCode, which posting and editing share
+                           TagsCode, the cap on new Tags included, PostingCapCode and VoteCode,
+                           a refused Vote; and ProblemFormCode, which posting and editing share
       posting_outcome.rs   where the browser is sent after posting a Problem, with an outcome
                            code and what travels beside it, which the edit form shares:
                            tag_in_query(), duplicate_in_query() and tag_wait_in_query(); and the
@@ -884,7 +886,7 @@ crates/api/src/
       vote_outcome.rs      where the browser is sent after pressing the pill of either kind: back
                            where it was pressed, built from `desde` and what narrows and pages
                            its list (VotedFrom), and the post's kind and number, and never from an address in the request, a return to the list or to the home page ending
-                           in the card's id; `error=voto-bloqueado` for a Blocked Member
+                           in the card's id; with an outcome code for a Blocked Member
       address.rs           post_number(), how a request writes the number of a Problem or of a
                            Solution, spelled as ADR 0018 says; and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
@@ -1099,7 +1101,7 @@ crates/api/src/
                            page with `edicion-oculto`, `/soluciones/<number>`, or the login or
                            re-consent page
       removal_outcome.rs   where the browser is sent after removing a Solution: the home page
-                           with `aviso=solucion-eliminada`, `/soluciones/<number>` or the login
+                           with a HomePageNotice of the Problems feature, `/soluciones/<number>` or the login
                            page
       requests.rs          the request DTOs (RepositoryCheckForm, SolutionForm,
                            StandaloneSolutionForm, the same with the Problem's number or the
@@ -1246,12 +1248,14 @@ crates/api/src/
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
                            the page, mostly in its *_outcome.rs; see_other_with_code() and
-                           with_code(), the same page told an outcome code, which take only an
+                           with_code(), the same page, a narrowed list's address included, told
+                           an outcome code, which take only an
                            OutcomeCode, the enum of a page's set; with_parameter(), what
                            travels beside a code; bare_code(), a code alone for the modules
                            whose pages have no set yet; percent_encoded, for what a
                            person typed that travels back in its query string
-    site_pages.rs          the pages every feature sends a browser to: the login page,
+    site_pages.rs          the pages more than one feature sends a browser to: the home page,
+                           HOME_PAGE; the login page,
                            log_in_first(), which takes the LoginDestination to come back to, and
                            log_in_to_return_to(), for a post's page; and the re-consent page,
                            accept_privacy_notice_first()
@@ -1656,8 +1660,11 @@ frontend/
                            Solution "Votar: merece usarse", or "Quitar mi voto" beside the
                            count; vote-count.tsx, the count alone, beside each Problem on a
                            Solution's page and each Solution on a Problem's;
-                           vote-blocked-notice.tsx, the notice that a Blocked Member's Vote
-                           was not counted, on both lists, on the home page and on the page of either kind;
+                           vote-refused-notice.tsx, the notice that a Blocked Member's Vote
+                           was not counted, on both lists, on the home page and on the page of
+                           either kind, and VOTE_ERRORS, the map of VoteCode their maps spread;
+                           list-refusal.tsx, what both lists show for an `error`, from the one
+                           map of their set;
                            unknown-refusal.tsx, the generic line for an `error` a page does not
                            know, once at its top;
                            problem-form/, the posting form's five questions, those of a
@@ -2063,17 +2070,19 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 
 An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
 `error` says what was sent was refused, `aviso` that what was asked for was done.
-The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page and those that post and edit a **Problem** are converted, and spec #388 converts the rest.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the home page, both lists and the pages that post and edit a **Problem** are converted, and spec #388 converts the rest.
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
   A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
+  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too.
+  The two lists are one page over two kinds of post, so they share `PostListPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when a value such as the wait follows the code.
 - **What travels beside a code**, `minutos`, `horas`, `numero` or `etiqueta`, is not in the contract: each name is written once in the API, in `http/wait.rs` or `problems/http/posting_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
-  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`).
+  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`).
   A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps.
   An `error` the page does not know shows `<UnknownRefusal>` at its top, and an unknown `aviso` nothing.
 

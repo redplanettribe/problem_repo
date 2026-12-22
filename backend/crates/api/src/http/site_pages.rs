@@ -1,5 +1,5 @@
-//! The two pages of the site every feature sends a browser to: the login page, which remembers
-//! where the person was going, and the page that asks a **Member** to accept the **Privacy
+//! The pages of the site more than one feature sends a browser to: the home page, the login page,
+//! which remembers where the person was going, and the page that asks a **Member** to accept the **Privacy
 //! notice** in force. A feature's own pages stay in that feature.
 
 use axum::response::Response;
@@ -7,6 +7,9 @@ use domain::members::{DestinationNumber, LoginDestination};
 use domain::problems::{PostKind, PostNumber};
 
 use super::redirect::see_other;
+
+/// The home page, where a **Member** lands once logged in, and once a post of theirs is removed.
+pub const HOME_PAGE: &str = "/";
 
 /// The page with the form that asks for a **Login code**, where a person who is not logged in is
 /// sent.

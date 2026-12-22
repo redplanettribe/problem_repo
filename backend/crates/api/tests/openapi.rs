@@ -1748,3 +1748,25 @@ fn the_posting_and_edit_pages_share_their_codes_but_the_posting_caps() {
         [shared.as_slice(), &posting_caps].concat()
     );
 }
+
+#[test]
+fn the_home_page_and_the_lists_are_told_of_a_refused_vote_and_the_home_page_of_what_was_done() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(set("HomePageError"), ["voto-bloqueado"]);
+    assert_eq!(set("PostListPageError"), ["voto-bloqueado"]);
+    assert_eq!(
+        set("HomePageNotice"),
+        [
+            "bienvenida",
+            "existente",
+            "despedida",
+            "problema-eliminado",
+            "solucion-eliminada"
+        ]
+    );
+}

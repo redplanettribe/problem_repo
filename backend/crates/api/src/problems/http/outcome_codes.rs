@@ -47,6 +47,68 @@ impl OutcomeCode for ProblemEditPageError {
     const KIND: OutcomeKind = OutcomeKind::Error;
 }
 
+/// Why a form sent from the home page was refused.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum HomePageError {
+    /// The pill of a card was pressed, and its **Vote** neither cast nor withdrawn.
+    Vote(VoteCode),
+}
+
+impl OutcomeCode for HomePageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// What was done just before the browser was sent to the home page. The page has no form of its
+/// own that a notice answers: the Members, the Problems and the Solutions features each send theirs.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum HomePageNotice {
+    /// The person became a **Member**, and their login was not on the way to another page.
+    #[serde(rename = "bienvenida")]
+    BecameMember,
+    /// The person picked a **Username**, but another browser had made them a **Member** first: they
+    /// are logged in with the one they had. Not sent either when the login was on the way to
+    /// another page.
+    #[serde(rename = "existente")]
+    AlreadyMember,
+    /// The **Member** left the site, so nobody is logged in.
+    #[serde(rename = "despedida")]
+    LeftTheSite,
+    /// The **Member** removed a **Problem** they posted, now or by an earlier press, whatever
+    /// **Privacy notice** they consented to.
+    #[serde(rename = "problema-eliminado")]
+    ProblemRemoved,
+    /// The same, of a **Solution**.
+    #[serde(rename = "solucion-eliminada")]
+    SolutionRemoved,
+}
+
+impl OutcomeCode for HomePageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The
+/// two are one page over two kinds of post, so they have one set.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum PostListPageError {
+    /// The pill of a card was pressed, and its **Vote** neither cast nor withdrawn.
+    Vote(VoteCode),
+}
+
+impl OutcomeCode for PostListPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// Why a press of the pill of a post of either kind was refused, on any page that shows one.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum VoteCode {
+    /// The **Member** is **Blocked**: they neither cast a **Vote** nor withdraw one. Judged before
+    /// the post is looked for.
+    #[serde(rename = "voto-bloqueado")]
+    Blocked,
+}
+
 /// The rule the text of a **Problem** breaks, once cleaned.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum ProblemTextCode {
