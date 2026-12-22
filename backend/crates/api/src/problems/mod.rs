@@ -40,9 +40,9 @@ mod tag_operator;
 pub use cleanup::clean_up;
 pub use http::{
     CategoryResponse, ListOrderParams, Narrowed, PillPressed, PostingStateResponse, SearchParams,
-    VoteAction, VoteForm, category_refusal_code, log_in_to_vote_first, log_posting_cap,
-    log_problem_posted, post_number, posting_cap_code, problem_number_path, problem_path,
-    problem_refusal_code, public_page_routes, routes, tag_cap_code, tag_refusal,
+    VoteAction, VoteForm, category_refusal_code, log_posting_cap, log_problem_posted, post_number,
+    posting_cap_code, problem_number_path, problem_path, problem_refusal_code, public_page_routes,
+    routes, tag_cap_code, tag_refusal,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

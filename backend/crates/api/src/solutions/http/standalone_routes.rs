@@ -25,6 +25,7 @@ use super::routes::{
 use super::standalone_outcome;
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
+use crate::http::site_pages;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::{self, post_number};
 use crate::solutions::infrastructure::{PgRepositoryCheckRepository, PgSolutionRepository};
@@ -132,7 +133,7 @@ async fn check_repository(
             Ok(standalone_outcome::already_a_solution(&solution))
         }
         Err(StandaloneCheckError::ConsentNotCurrent) => {
-            Ok(standalone_outcome::accept_privacy_notice_first())
+            Ok(site_pages::accept_privacy_notice_first())
         }
         Err(StandaloneCheckError::Blocked) => {
             log_blocked_check(member.id());
@@ -362,9 +363,7 @@ async fn post_solution(
         Ok(SolutionPosted::Stored { solution, .. } | SolutionPosted::Repeat { solution, .. }) => {
             Ok(standalone_outcome::posted(&solution))
         }
-        Err(PostSolutionError::ConsentNotCurrent) => {
-            Ok(standalone_outcome::accept_privacy_notice_first())
-        }
+        Err(PostSolutionError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(PostSolutionError::Blocked) => Ok(standalone_outcome::blocked()),
         Err(PostSolutionError::NoProblemChosen { checked }) => {
             Ok(standalone_outcome::without_a_problem(
@@ -406,7 +405,7 @@ async fn post_with_new_problem(
             PostedWithNewProblem::Stored { solution, .. } | PostedWithNewProblem::Repeat(solution),
         ) => Ok(standalone_outcome::posted_with_its_problem(&solution)),
         Err(PostWithNewProblemError::ConsentNotCurrent) => {
-            Ok(standalone_outcome::accept_privacy_notice_first())
+            Ok(site_pages::accept_privacy_notice_first())
         }
         Err(PostWithNewProblemError::Blocked) => Ok(standalone_outcome::blocked()),
         Err(PostWithNewProblemError::Solution(refusal)) => {

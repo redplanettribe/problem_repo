@@ -21,9 +21,6 @@ use crate::http::wait::wait_in_query;
 use crate::problems::{problem_number_path, problem_path};
 use crate::solutions::{solution_number_path, solution_path};
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-pub use crate::http::site_pages::log_in_to_return_to as log_in_first;
-
 /// The page of the post an **Image** hangs from, at its address as stored.
 pub struct PostPage {
     kind: PostKind,

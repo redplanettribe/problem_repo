@@ -37,6 +37,7 @@ export function readOutcome<Copy extends OutcomeCopy<string>>(
     return { copy: null, unknown: value !== undefined };
   }
   const copy = outcomes[value];
+  // Asserted because the comparison does not narrow a generic Copy[keyof Copy].
   return {
     copy:
       copy === SHOWN_FROM_STATE

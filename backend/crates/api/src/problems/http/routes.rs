@@ -29,11 +29,11 @@ use super::responses::{
     ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
     ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
-use super::vote_outcome;
 use super::voting::{PillPressed, VoteAction};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::http::site_pages;
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
@@ -695,7 +695,7 @@ pub fn log_posting_cap(member_id: MemberId, reached: CapReached) {
 /// Logs why a post was refused, where it helps, and sends the browser back.
 fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Response, AppError> {
     match refused {
-        PostProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        PostProblemError::ConsentNotCurrent => Ok(site_pages::accept_privacy_notice_first()),
         PostProblemError::Blocked => {
             tracing::info!(%member_id, "a Blocked Member's Problem was refused");
             Ok(posting_outcome::blocked())
@@ -847,7 +847,7 @@ async fn answer_edit_refused(
     refused: EditProblemError,
 ) -> Result<Response, AppError> {
     match refused {
-        EditProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        EditProblemError::ConsentNotCurrent => Ok(site_pages::accept_privacy_notice_first()),
         EditProblemError::Blocked => {
             // Their id alone, as for posting and voting.
             tracing::info!(%member_id, "a Blocked Member's edit was refused");
@@ -1056,7 +1056,7 @@ async fn vote(
     let post = PostNumber::problem(number);
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
-        return Ok(vote_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let Form(form) = form?;
     let pressed = PillPressed::new(member, post, &form);

@@ -33,6 +33,7 @@ impl OutcomeKind {
 /// checks its copy against the set, published in the API contract. Every variant is a unit one,
 /// or holds an enum whose variants are, so that the enum serializes to the bare code.
 pub trait OutcomeCode: Serialize + ToSchema {
+    /// Whether the page reads the set as `error` or as `aviso`.
     const KIND: OutcomeKind;
 }
 

@@ -11,7 +11,9 @@ use crate::http::upload_form::PictureCode;
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum ProfilePageError {
+    /// The file was not kept.
     Picture(PictureCode),
+    /// No file would be: the **Member** is **Blocked**, or a cap is reached.
     AvatarSetting(AvatarSettingCode),
 }
 

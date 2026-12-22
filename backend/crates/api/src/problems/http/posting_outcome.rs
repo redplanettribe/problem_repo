@@ -16,8 +16,6 @@ use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-
 /// The form that posts a **Problem**.
 const POSTING_PAGE: &str = "/publicar";
 

@@ -28,7 +28,7 @@ pub fn removed() -> Response {
 
 /// `/perfil`, which says the **Member** is **Blocked**.
 pub fn blocked() -> Response {
-    not_set(AvatarSettingCode::Blocked)
+    setting_closed(AvatarSettingCode::Blocked)
 }
 
 /// `/perfil`, naming why the file was not kept.
@@ -46,9 +46,9 @@ pub fn cap_reached(reached: CapReached) -> Response {
         let page = with_code(PROFILE_PAGE, error);
         return see_other(format!("{page}&{}", wait_in_query(reached.wait())));
     };
-    not_set(AvatarSettingCode::SiteCap)
+    setting_closed(AvatarSettingCode::SiteCap)
 }
 
-fn not_set(code: AvatarSettingCode) -> Response {
+fn setting_closed(code: AvatarSettingCode) -> Response {
     see_other_with_code(PROFILE_PAGE, ProfilePageError::AvatarSetting(code))
 }

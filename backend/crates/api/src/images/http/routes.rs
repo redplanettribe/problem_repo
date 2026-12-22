@@ -17,6 +17,7 @@ use super::image_outcome::{self, PostPage};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
+use crate::http::site_pages;
 use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 use crate::images::infrastructure::{Cleaning, MeasuredCleaner, PgImageRepository, new_image_key};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
@@ -220,7 +221,7 @@ async fn add_to(
     let post = PostNumber { kind, number };
     let Some(CurrentMember(member)) = member else {
         log_upload(None, post, "logged-out", file_bytes, None);
-        return Ok(image_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let request = AddImageRequest {
         member: &member,
@@ -276,7 +277,7 @@ async fn answer(
             }
             at_stored_title(state, post, member_id, image_outcome::added).await
         }
-        Err(AddImageError::ConsentNotCurrent) => Ok(image_outcome::accept_privacy_notice_first()),
+        Err(AddImageError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(AddImageError::Blocked) => {
             at_stored_title(state, post, member_id, image_outcome::blocked).await
         }
@@ -520,7 +521,7 @@ async fn delete_from(
     // Anything but a key names no Image, so it never reaches an object's name.
     let key = ImageKey::parse(&key).ok_or(AppError::NotFound)?;
     let Some(CurrentMember(member)) = member else {
-        return Ok(image_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let member_id = member.id();
     let images = PgImageRepository::new(&state.pool);

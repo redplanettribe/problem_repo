@@ -36,11 +36,12 @@ use super::{
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::http::site_pages;
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::{
     self, CategoryResponse, ListOrder, ListOrderParams, Narrowed, PgTagRepository, PillPressed,
-    SearchParams, VoteAction, VoteForm, log_in_to_vote_first, post_number,
+    SearchParams, VoteAction, VoteForm, post_number,
 };
 use crate::solutions::infrastructure::{
     self, PgRepositoryCheckRepository, PgSolutionRepository, PgSolutionVoteRepository,
@@ -204,7 +205,7 @@ async fn answer(
     match checked {
         Ok(checked) => Ok(proposing_outcome::checked(&checked)),
         Err(CheckRepositoryError::ConsentNotCurrent) => {
-            Ok(proposing_outcome::accept_privacy_notice_first())
+            Ok(site_pages::accept_privacy_notice_first())
         }
         Err(CheckRepositoryError::Blocked) => {
             log_blocked_check(member.id());
@@ -465,9 +466,7 @@ async fn post_solution(
         Ok(SolutionPosted::Stored { problem, .. } | SolutionPosted::Repeat { problem, .. }) => {
             Ok(proposing_outcome::posted(&problem))
         }
-        Err(PostSolutionError::ConsentNotCurrent) => {
-            Ok(proposing_outcome::accept_privacy_notice_first())
-        }
+        Err(PostSolutionError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(PostSolutionError::Blocked) => blocked(&state, number).await,
         // The path always names one, so the first never comes.
         Err(PostSolutionError::NoProblemChosen { .. } | PostSolutionError::NoProblem { .. }) => {
@@ -676,7 +675,7 @@ async fn say_it_addresses(
     match said_and_logged(&state, request).await {
         Ok(problem) => Ok(proposing_outcome::said(&problem)),
         Err(SayItAddressesError::ConsentNotCurrent) => {
-            Ok(proposing_outcome::accept_privacy_notice_first())
+            Ok(site_pages::accept_privacy_notice_first())
         }
         Err(SayItAddressesError::Blocked) => blocked(&state, number).await,
         Err(SayItAddressesError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
@@ -816,7 +815,7 @@ async fn say_it_addresses_another(
     match said_and_logged(&state, request).await {
         Ok(_) => at_visible_name(&state, number, addressing_outcome::said).await,
         Err(SayItAddressesError::ConsentNotCurrent) => {
-            Ok(addressing_outcome::accept_privacy_notice_first())
+            Ok(site_pages::accept_privacy_notice_first())
         }
         Err(SayItAddressesError::Blocked) => {
             at_visible_name(&state, number, addressing_outcome::blocked).await
@@ -992,7 +991,7 @@ async fn vote(
     let post = PostNumber::solution(number);
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
-        return Ok(log_in_to_vote_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let Form(form) = form?;
     let pressed = PillPressed::new(member, post, &form);
@@ -1709,7 +1708,7 @@ async fn answer_edit_refused(
     typed: &TypedSolution,
 ) -> Result<Response, AppError> {
     match refused {
-        EditSolutionError::ConsentNotCurrent => Ok(edit_outcome::accept_privacy_notice_first()),
+        EditSolutionError::ConsentNotCurrent => Ok(site_pages::accept_privacy_notice_first()),
         EditSolutionError::Blocked => {
             tracing::info!(%member_id, "a Blocked Member's edit of a Solution was refused");
             at_stored_name(state, number, member_id, edit_outcome::blocked).await

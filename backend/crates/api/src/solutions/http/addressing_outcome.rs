@@ -16,8 +16,6 @@ use super::proposing_outcome::statement_cap_code;
 use crate::http::redirect::see_other;
 use crate::http::site_pages;
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-
 /// The id of the block on a **Solution's** page where a **Member** says that it addresses another
 /// **Problem**, which the page gives it, as a fragment.
 const ADDRESSING_BLOCK: &str = "#otro-problema";

@@ -27,7 +27,6 @@ use crate::problems::{posting_cap_code, problem_refusal_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
 pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
-pub use crate::http::site_pages::accept_privacy_notice_first;
 
 /// The page of the first step, which asks for the address of the **Repository**.
 const FIRST_STEP: &str = "/publicar/solucion";

@@ -29,5 +29,4 @@ pub use posting_outcome::{
 pub use requests::{ListOrderParams, SearchParams, VoteForm};
 pub use responses::{CategoryResponse, PostingStateResponse};
 pub use routes::{log_posting_cap, log_problem_posted, public_page_routes, routes};
-pub use vote_outcome::log_in_first as log_in_to_vote_first;
 pub use voting::{PillPressed, VoteAction};

@@ -27,8 +27,6 @@ use crate::problems::{
     tag_refusal,
 };
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
 const PROPOSING_BLOCK: &str = "#proponer";

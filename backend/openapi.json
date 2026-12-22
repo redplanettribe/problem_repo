@@ -5377,10 +5377,12 @@
       "ProfilePageError": {
         "oneOf": [
           {
-            "$ref": "#/components/schemas/PictureCode"
+            "$ref": "#/components/schemas/PictureCode",
+            "description": "The file was not kept."
           },
           {
-            "$ref": "#/components/schemas/AvatarSettingCode"
+            "$ref": "#/components/schemas/AvatarSettingCode",
+            "description": "No file would be: the **Member** is **Blocked**, or a cap is reached."
           }
         ],
         "description": "Why a form sent from `/perfil` was refused."

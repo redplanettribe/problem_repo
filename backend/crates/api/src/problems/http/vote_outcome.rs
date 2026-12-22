@@ -17,9 +17,6 @@ use super::requests::VoteForm;
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::solutions::{solution_number_path, solution_path};
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-pub use crate::http::site_pages::log_in_to_return_to as log_in_first;
-
 /// The code a refusal of a **Blocked** **Member** carries, for the page to say so.
 const BLOCKED: &str = "voto-bloqueado";
 

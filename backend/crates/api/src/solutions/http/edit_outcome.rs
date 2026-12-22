@@ -18,8 +18,6 @@ use crate::http::redirect::see_other;
 use crate::http::site_pages::log_in_to_return_to;
 use crate::problems::tag_cap_code;
 
-pub use crate::http::site_pages::accept_privacy_notice_first;
-
 /// The page of the **Solution**, slug from its name as stored now, which says the changes were
 /// saved: they were, or there was nothing to change.
 pub fn saved(solution: &EditedSolution) -> Response {
