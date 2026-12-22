@@ -9,7 +9,7 @@ import {
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
 /**
- * Which list of Problems an address shows, apart from its page: the order, and what narrows it,
+ * Which list of Problems, or of Solutions, an address shows, apart from its page: the order, and what narrows it,
  * the slug of a Category and a Tag in its display form. Every link that keeps the list and
  * changes the page, the order or what narrows it is built from this, so each carries the rest.
  */

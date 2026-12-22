@@ -918,8 +918,8 @@ async fn at_stored_title(
 /// The pill is a plain HTML form that posts here, so every answer but a malformed or
 /// cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
 /// it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
-/// the list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the
-/// Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
+/// the list by Votes, `/?orden=votos#problema-<number>`, at `/problemas` when a `categoria` or an
+/// `etiqueta` beside it narrows the list; anything else, or nothing, the Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
 /// Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
 /// vote for a Problem they posted, and the Problem's last change does not move. The checks run
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is

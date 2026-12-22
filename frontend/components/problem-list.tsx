@@ -59,7 +59,8 @@ export async function ProblemList({
               </h2>
               {!problem.hidden && (
                 <VotePill
-                  problem={problem}
+                  post="Problem"
+                  on={problem}
                   loggedIn={loggedIn}
                   from={from}
                   loginPath={loginPath ?? logInToProblemPath(problem.number)}

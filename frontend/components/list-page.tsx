@@ -2,17 +2,16 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ListFrame } from "@/components/list-frame";
-import { OrderLinks } from "@/components/order-links";
 import { ProblemList } from "@/components/problem-list";
 import { type ProblemListPage, listCategories } from "@/lib/api/problems";
 import { type ListView, isNarrowed, listPath } from "@/lib/list-address";
 
 /**
  * The list of Problems, at `/` and narrowed at /problemas: the frame it shares with the list of
- * Solutions, with every Category in its row, and between that row and the cards the order links.
+ * Solutions, with every Category in its row.
  *
  * A press of a pill on a narrowed list lands on the Problem's page, as one in the search results
- * does, since the API sends a Vote back only to the home list in either order.
+ * does, since it sends no `from`: only the home list, in either order, is returned to.
  */
 export async function ListPage({
   view,
@@ -38,12 +37,13 @@ export async function ListPage({
     ? {}
     : view.order === "votes"
       ? ({
-          from: "mas-votados",
+          from: { desde: "mas-votados" },
           loginPath: "/entrar?destino=mas-votados",
         } as const)
-      : ({ from: "lista", loginPath: "/entrar" } as const);
+      : ({ from: { desde: "lista" }, loginPath: "/entrar" } as const);
   return (
     <ListFrame
+      post="Problem"
       view={view}
       page={page}
       list={list}
@@ -60,7 +60,6 @@ export async function ListPage({
         )
       }
     >
-      <OrderLinks view={view} />
       <ProblemList problems={list.items} loggedIn={loggedIn} {...comeBack} />
     </ListFrame>
   );

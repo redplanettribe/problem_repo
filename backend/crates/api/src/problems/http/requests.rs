@@ -59,6 +59,16 @@ pub struct VoteForm {
     /// none, is the post's own page.
     #[serde(default, rename = "desde")]
     pub from: String,
+    /// With a `desde` that names a list, the slug of the **Category** that narrows it. The browser
+    /// is sent back to the list so narrowed.
+    #[serde(default, rename = "categoria")]
+    pub category: String,
+    /// The **Tag** that narrows that list, in the same way.
+    #[serde(default, rename = "etiqueta")]
+    pub tag: String,
+    /// The page of that list the pill was on. Anything but a number from 2 is the first.
+    #[serde(default, rename = "pagina")]
+    pub page: String,
 }
 
 /// The order of a list of either kind of post, beside its page.

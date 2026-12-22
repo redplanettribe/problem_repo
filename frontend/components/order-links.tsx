@@ -1,26 +1,36 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { type ListView, listPath } from "@/lib/list-address";
+import type { VotedPost } from "@/lib/api/votes";
+import type { ListView } from "@/lib/list-address";
 
-// The two orders of the list, each a link to its own address, so either can be shared; the
-// current one is bold and marked for assistive technology. Each keeps the rest of the list's
-// view and leads to its first page, since another order has other Problems on each page.
-export async function OrderLinks({ view }: { view: ListView }) {
-  const t = await getTranslations("HomePage.orders");
+// The two orders of a list, of Problems or of Solutions, each a link to its own address, which
+// `pathOf` builds, so either can be shared; the current one is bold and marked for assistive
+// technology. Each keeps the rest of the list's view and leads to its first page, since another
+// order has other posts on each page. `post` is the kind listed, which the words agree with.
+export async function OrderLinks({
+  post,
+  view,
+  pathOf,
+}: {
+  post: VotedPost;
+  view: ListView;
+  pathOf: (view: ListView) => string;
+}) {
+  const t = await getTranslations("OrderLinks");
   const byVotes = view.order === "votes";
   return (
     <nav className="list-order" aria-label={t("label")}>
       <Link
-        href={listPath({ ...view, order: "newest" })}
+        href={pathOf({ ...view, order: "newest" })}
         aria-current={byVotes ? undefined : "page"}
       >
         {t("newest")}
       </Link>
       <Link
-        href={listPath({ ...view, order: "votes" })}
+        href={pathOf({ ...view, order: "votes" })}
         aria-current={byVotes ? "page" : undefined}
       >
-        {t("mostVoted")}
+        {t("mostVoted", { post })}
       </Link>
     </nav>
   );

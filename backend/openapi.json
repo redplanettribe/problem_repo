@@ -2636,7 +2636,7 @@
           "problems"
         ],
         "summary": "A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill\nwas pressed.",
-        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,\nthe list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the\nProblem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the\nProblem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may\nvote for a Problem they posted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
+        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,\nthe list by Votes, `/?orden=votos#problema-<number>`, at `/problemas` when a `categoria` or an\n`etiqueta` beside it narrows the list; anything else, or nothing, the Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the\nProblem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may\nvote for a Problem they posted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
         "operationId": "castVote",
         "parameters": [
           {
@@ -3953,7 +3953,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member casts a Vote on a Solution, that it deserves to be used, then the browser is\nsent back where the pill was pressed.",
-        "description": "It answers as casting one on a Problem does, by the same rules and checks, in the same order.\nThe Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of\na Problem's. Every answer but a malformed or cross-site request, or a number that is not one,\nis a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is\nanswered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,\n`/soluciones?orden=votos#solucion-<number>`; anything else, or nothing, the Solution's page,\n`/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they\nposted, and the Solution's last change does not move. The first check that fails answers, and\nnothing changes on any refusal. Nobody is logged in: `Location` is\n`/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back\nwhere the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone\ncan see has the number, as when it is Hidden, even to the Member who posted it: it is\n`/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.",
+        "description": "It answers as casting one on a Problem does, by the same rules and checks, in the same order.\nThe Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of\na Problem's. Every answer but a malformed or cross-site request, or a number that is not one,\nis a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is\nanswered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,\n`/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the\n`pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;\nanything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they\nposted, and the Solution's last change does not move. The first check that fails answers, and\nnothing changes on any refusal. Nobody is logged in: `Location` is\n`/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back\nwhere the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone\ncan see has the number, as when it is Hidden, even to the Member who posted it: it is\n`/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.",
         "operationId": "castVoteOnSolution",
         "parameters": [
           {
@@ -6130,9 +6130,21 @@
         "type": "object",
         "description": "What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw\none.",
         "properties": {
+          "categoria": {
+            "type": "string",
+            "description": "With a `desde` that names a list, the slug of the **Category** that narrows it. The browser\nis sent back to the list so narrowed."
+          },
           "desde": {
             "type": "string",
             "description": "Where the pill was pressed, which the browser is sent back to: `lista` (the list of the\npost's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or\nnone, is the post's own page."
+          },
+          "etiqueta": {
+            "type": "string",
+            "description": "The **Tag** that narrows that list, in the same way."
+          },
+          "pagina": {
+            "type": "string",
+            "description": "The page of that list the pill was on. Anything but a number from 2 is the first."
           }
         }
       },

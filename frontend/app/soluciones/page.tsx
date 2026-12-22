@@ -4,11 +4,16 @@ import { getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/empty-state";
 import { ListFrame } from "@/components/list-frame";
 import { SolutionList } from "@/components/solution-list";
+import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listSolutionCategories } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { isNarrowed } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { solutionListOf, solutionListPath } from "@/lib/solution-list-address";
+import {
+  solutionListOf,
+  solutionListPath,
+  votedInSolutionList,
+} from "@/lib/solution-list-address";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -33,10 +38,13 @@ export async function generateMetadata({
   const description = list.category
     ? t("narrowed.categoryDescription", { name: list.category.name })
     : t("description");
-  // As the lists of Problems are (ADR 0026): a later page is the same list further on, so each
-  // list has one canonical address, without `pagina`. Search engines index the whole list, and a
+  // As the lists of Problems are (ADR 0026): another order or a later page is the same list, so
+  // each has one canonical address, without `orden` or `pagina`. Search engines index the whole list, and a
   // Category's once it holds a Solution; an empty one, and any list with a Tag, they only follow.
-  const canonical = solutionListPath(view);
+  const canonical = solutionListPath({
+    category: view.category,
+    tag: view.tag,
+  });
   const indexed =
     !isNarrowed(view) || (view.tag === undefined && list.total > 0);
   return {
@@ -54,26 +62,28 @@ export async function generateMetadata({
   };
 }
 
-// The list of every Solution anyone can see, at /soluciones, newest first, 20 to a page, on the
-// Public page's cards; narrowed at ?categoria=<slug> and ?etiqueta=<tag>, alone or together, to
+// The list of every Solution anyone can see, at /soluciones, newest first or, at ?orden=votos, by
+// Votes, 20 to a page, on the Public page's cards; narrowed at ?categoria=<slug> and ?etiqueta=<tag>, alone or together, to
 // those filed under that Category and carrying that Tag themselves (ADR 0027). It has the frame of
-// the list of Problems, and no order to choose yet; its row links only the Categories that hold a
-// Solution. The API answers the same list to everyone, and a Solution's card holds no pill, so the
-// session is read only to send a Member on an older consent to the re-consent page, as every list
-// does.
+// the list of Problems; its row links only the Categories that hold a Solution. A press of a pill
+// comes back to the same page of the same list, at the card.
 export default async function SolutionListPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  const [{ view, page, list }, categories, t] = await Promise.all([
-    solutionListOf(await searchParams),
+  const query = await searchParams;
+  const [{ view, page, list }, categories, t, member] = await Promise.all([
+    solutionListOf(query),
     listSolutionCategories(),
     getTranslations("SolutionList"),
     currentMemberWithCurrentConsent(),
   ]);
+  // The API sends a Blocked Member back here with `error=voto-bloqueado`, as to the home list.
+  const voteBlocked = member !== null && query.error === "voto-bloqueado";
   return (
     <ListFrame
+      post="Solution"
       view={view}
       page={page}
       list={list}
@@ -81,6 +91,7 @@ export default async function SolutionListPage({
       categories={categories}
       heading={t("heading")}
       intro={t("intro")}
+      notices={voteBlocked && <VoteBlockedNotice />}
       empty={
         isNarrowed(view) ? (
           <EmptyState title={t("narrowed.empty")} />
@@ -97,7 +108,11 @@ export default async function SolutionListPage({
         )
       }
     >
-      <SolutionList solutions={list.items} />
+      <SolutionList
+        solutions={list.items}
+        loggedIn={member !== null}
+        from={votedInSolutionList(view, page)}
+      />
     </ListFrame>
   );
 }

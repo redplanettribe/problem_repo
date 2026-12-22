@@ -1,24 +1,40 @@
-import type { paths } from "../api-types";
+import type { components, paths } from "../api-types";
 
-// Where the pill posts to cast a Vote and to withdraw one. The browser itself makes those
-// requests, to a path of the site which Next forwards to the API (ADR 0003), so they are not
-// calls made from here; typing them as paths of the contract makes a renamed route a type error.
-const CAST_VOTE_PATH = "/api/v1/problems/{number}/vote" satisfies keyof paths;
-const WITHDRAW_VOTE_PATH =
-  "/api/v1/problems/{number}/vote/withdraw" satisfies keyof paths;
+/** The kinds of post a Vote is on. */
+export type VotedPost = "Problem" | "Solution";
 
-/** Where the pill of the Problem with the public `number` posts to cast a Vote. */
-export function castVotePath(number: number): string {
-  return CAST_VOTE_PATH.replace("{number}", String(number));
-}
+// Where the pill posts to cast a Vote and to withdraw one, for each kind of post. The browser
+// itself makes those requests, to a path of the site which Next forwards to the API (ADR 0003), so
+// they are not calls made from here; typing them as paths of the contract makes a renamed route a
+// type error.
+const VOTE_PATHS = {
+  Problem: {
+    cast: "/api/v1/problems/{number}/vote",
+    withdraw: "/api/v1/problems/{number}/vote/withdraw",
+  },
+  Solution: {
+    cast: "/api/v1/solutions/{number}/vote",
+    withdraw: "/api/v1/solutions/{number}/vote/withdraw",
+  },
+} as const satisfies Record<
+  VotedPost,
+  Record<"cast" | "withdraw", keyof paths>
+>;
 
-/** Where the pill of the Problem with the public `number` posts to withdraw a Vote. */
-export function withdrawVotePath(number: number): string {
-  return WITHDRAW_VOTE_PATH.replace("{number}", String(number));
+/** Where the pill of the post of kind `post` with the public `number` posts to do `action`. */
+export function votePath(
+  post: VotedPost,
+  action: "cast" | "withdraw",
+  number: number,
+): string {
+  return VOTE_PATHS[post][action].replace("{number}", String(number));
 }
 
 /**
- * Where the pill was pressed, as its form's `desde` names it to the API, which sends the browser
- * back there: the list newest first, or the list by Votes. The Problem's own page sends none.
+ * Where the pill was pressed, as its form's fields name it to the API, which sends the browser
+ * back there: in `desde` the list newest first, or the list by Votes, and beside it what narrows
+ * that list and its page. A post's own page sends none.
  */
-export type VotedFrom = "lista" | "mas-votados";
+export type VotedFrom = Omit<components["schemas"]["VoteForm"], "desde"> & {
+  desde: "lista" | "mas-votados";
+};

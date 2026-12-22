@@ -234,17 +234,19 @@ export default async function SearchPage({
           {similar && (
             <p className="search-similar">{t("similar", { query })}</p>
           )}
-          {/* A Problem's pill, pressed here, sends no `desde`, so the API lands on the Problem's
-              page: returning to /buscar would put the words searched among the places a Vote
-              returns to. Logged out, it leads to the login that comes back to that Problem. A
-              Solution's card has no pill. */}
+          {/* A pill, pressed here, sends no `desde`, so the API lands on the post's own page:
+              returning to /buscar would put the words searched among the places a Vote
+              returns to. Logged out, it leads to the login that comes back to that post. */}
           {shown.kind === "problems" ? (
             <ProblemList
               problems={shown.results.items}
               loggedIn={member !== null}
             />
           ) : (
-            <SolutionList solutions={shown.results.items} />
+            <SolutionList
+              solutions={shown.results.items}
+              loggedIn={member !== null}
+            />
           )}
           <PageLinks
             page={page}

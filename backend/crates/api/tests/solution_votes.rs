@@ -139,6 +139,37 @@ async fn the_member_is_sent_back_to_the_card_in_the_list_they_voted_in(pool: PgP
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_narrowed_list_or_a_later_page_is_what_the_member_is_sent_back_to(pool: PgPool) {
+    let (jose, _) = jose_and_anas_solution(&pool).await;
+
+    for (form, place) in [
+        (
+            "desde=mas-votados&categoria=movilidad&etiqueta=datos+abiertos&pagina=2",
+            "/soluciones?categoria=movilidad&etiqueta=datos%20abiertos&orden=votos&pagina=2#solucion-1",
+        ),
+        (
+            "desde=lista&categoria=movilidad",
+            "/soluciones?categoria=movilidad#solucion-1",
+        ),
+        ("desde=lista&pagina=1", "/soluciones#solucion-1"),
+        ("desde=lista&pagina=dos", "/soluciones#solucion-1"),
+        // What is no Category or Tag stays the value of its own parameter.
+        (
+            "desde=lista&categoria=%26error%3Dx%23y&etiqueta=%0D%0Ahttps%3A%2F%2Fotro.example",
+            "/soluciones?categoria=%26error%3Dx%23y&etiqueta=%0D%0Ahttps%3A%2F%2Fotro.example#solucion-1",
+        ),
+        // No list is named, so nothing narrows it.
+        ("categoria=movilidad&pagina=2", ITS_PAGE),
+    ] {
+        let cast = vote_on_solution_as(&pool, &jose, 1, form).await;
+        let withdrawn = withdraw_vote_on_solution_as(&pool, &jose, 1, form).await;
+
+        assert_sent_to(&cast, place);
+        assert_sent_to(&withdrawn, place);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_vote_on_a_solution_changes_no_count_of_a_problem_nor_when_the_solution_changed(
     pool: PgPool,
 ) {
@@ -274,6 +305,10 @@ async fn a_blocked_member_is_refused_back_where_the_pill_was_and_their_vote_stay
         (
             "desde=mas-votados",
             "/soluciones?orden=votos&error=voto-bloqueado#solucion-1".to_owned(),
+        ),
+        (
+            "desde=lista&categoria=movilidad&pagina=2",
+            "/soluciones?categoria=movilidad&pagina=2&error=voto-bloqueado#solucion-1".to_owned(),
         ),
     ] {
         let cast = vote_on_solution_as(&pool, &jose, 1, desde).await;

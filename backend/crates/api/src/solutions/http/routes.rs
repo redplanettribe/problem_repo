@@ -857,8 +857,9 @@ async fn at_visible_name(
 /// a Problem's. Every answer but a malformed or cross-site request, or a number that is not one,
 /// is a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is
 /// answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
-/// `/soluciones?orden=votos#solucion-<number>`; anything else, or nothing, the Solution's page,
-/// `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+/// `/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the
+/// `pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;
+/// anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
 /// same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
 /// posted, and the Solution's last change does not move. The first check that fails answers, and
 /// nothing changes on any refusal. Nobody is logged in: `Location` is

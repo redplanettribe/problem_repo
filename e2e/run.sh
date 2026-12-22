@@ -8,7 +8,8 @@
 # the one before on the same stack, and a second fresh Member to see a Problem it did not post
 # and the first one's Public page as someone else. It also logs in the seed's vecina, to read the
 # sample Solution that is Hidden as its poster, and the seed's tendera, on the way from "Publicar una
-# Solución" to its first step: four Login codes per run, under the login limits (ADR 0015). Their
+# Solución" to its first step, and the seed's ciclista, through the pill of a Solution's card: five
+# Login codes per run, under the login limits (ADR 0015). Their
 # addresses are the same in every run, so a run starts by forgetting, in the `prod-db` container, the
 # codes an earlier one had sent to them, which would refuse another within a minute.
 #
@@ -54,6 +55,10 @@
 # The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
 # searches the seed's Problems, says that it addresses 2 too and undoes it on that one's page; vecina
 # logs in through the block of the sample Solution 2.
+#
+# The Votes on Solutions are cast by the first Member on the seed's Solutions 12, under no Category, 4 and
+# 1, and withdrawn; those an earlier run that failed left are forgotten when a run starts, since the
+# lists by Votes are read in the seed's order.
 #
 # The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
 # check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.
@@ -146,8 +151,11 @@ restore_the_pairing
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-    -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test')" ||
-    fail "forgetting the Login codes sent to vecina and tendera failed in the prod-db container"
+    -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test', 'ciclista@example.test')" ||
+    fail "forgetting the Login codes sent to vecina, tendera and ciclista failed in the prod-db container"
+
+run_sql "DELETE FROM solution_votes USING members
+         WHERE member_id = members.id AND username LIKE 'e2e%'" "forgetting the Votes of earlier runs on Solutions"
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
@@ -361,7 +369,9 @@ expect_outside_link() {
 
 # Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
 look_within_solution_card() {
-    look_within "<article class=\"solution-card\"><h2><a href=\"$1\">$2</a>" '</article>' "card of the Solution at $1"
+    local number="${1#/soluciones/}"
+    look_within "<article class=\"solution-card\" id=\"solucion-${number%%-*}\"><div class=\"solution-head\"><h2><a href=\"$1\">$2</a>" \
+        '</article>' "card of the Solution at $1"
 }
 
 # The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
@@ -503,9 +513,9 @@ open_page "/buscar?q=barrio&tipo=problemas&pagina=2"
 [[ "$(card_numbers)" == "${second_page}" ]] || fail "${E2E_PAGE} is not the second page of /buscar?q=barrio"
 pass
 
-# The Solutions' cards carry no number of their own, so a page is told apart by their addresses.
+# The numbers of the Solutions whose cards the page fetched last shows, as `card_numbers`.
 solution_cards() {
-    grep -oE '<article class="solution-card"><h2><a href="/soluciones/[0-9]+-' <<<"${E2E_BODY}" | grep -oE '/[0-9]+-' | tr -d '/-' || true
+    grep -oE '<article class="solution-card" id="solucion-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' || true
 }
 
 check "a word more than 20 Solutions hold opens on them with page links that keep the words and the tipo, and its second page other cards"
@@ -568,8 +578,8 @@ votes_of() {
     if [[ "$1" == 1 ]]; then printf '1 voto'; else printf '%s votos' "$1"; fi
 }
 
-# The two parts of a Problem's page that hold a pill, as `look_within` takes them.
-HEADING=('<header class="page-header">' '</header>' "heading of the Problem")
+# The two parts of a Problem's page that hold a pill, the first of which a Solution's has too, as `look_within` takes them.
+HEADING=('<header class="page-header">' '</header>' "heading of the post")
 LINE=('<div class="vote-line">' '</div>' "line under the description")
 
 # On a Problem's page fetched last, both pills, beside the title and under the description, are
@@ -687,13 +697,19 @@ look_within_solution() {
     look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
 }
 
-check "a Problem's page lists its Solutions between the line under the description and the links at its foot, most voted first"
+check "a Problem's page lists its Solutions between the line under the description and the links at its foot, most voted first, each with its count"
 open_page "${SOLUTIONS_PROBLEM}"
 page="${E2E_BODY}"
 [[ "${page}" == *'class="vote-line"'*'<h2 id="soluciones">Soluciones</h2>'*'id="proponer"'*'class="post-actions"'* ]] ||
     fail "${E2E_PAGE} does not show the line of the pill, \"Soluciones\", the block and the links at its foot in that order"
 names="$(grep -oE '<a class="solution-name"[^>]*>[^<]*' <<<"${page}" | sed -E 's/.*>//' | paste -sd '|' -)"
 [[ "${names}" == "Rutas a pie|Buses en vivo|Paradas de Quito" ]] || fail "${E2E_PAGE} lists \"${names}\""
+for row in "/soluciones/4-rutas-a-pie 3" "/soluciones/2-buses-en-vivo 2" "/soluciones/3-paradas-de-quito 0"; do
+    E2E_BODY="${page}"
+    look_within_solution "${row% *}"
+    expect_page ">▲ ${row#* }</span><span class=\"visually-hidden\">$(votes_of "${row#* }")</span>" "count of ${row#* } in the row"
+done
+E2E_BODY="${page}"
 pass
 
 check "a Solution's row shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
@@ -844,6 +860,38 @@ done
 [[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
 pass
 
+# Narrows a list of Solutions fetched last to the card of the one numbered $1.
+look_within_solution_numbered() {
+    look_within "id=\"solucion-$1\"" '</article>' "card of Solution $1"
+}
+
+check "logged out, the pill of each Solution's card and the one on its page lead to the login that comes back to it"
+for page in /soluciones "/soluciones?categoria=movilidad&orden=votos" "/buscar?q=buses&tipo=soluciones" /miembros/vecina/soluciones; do
+    open_page "${page}"
+    count_pills
+    numbers="$(solution_cards)"
+    [[ "${E2E_PILLS}" -gt 0 && "${E2E_PILLS}" == "$(wc -l <<<"${numbers}")" ]] || fail "${page} shows ${E2E_PILLS} pills"
+    for solution in ${numbers}; do
+        expect_page "<a class=\"vote-pill\" aria-label=\"Votar: merece usarse (" 'pill saying what a Vote on a Solution means'
+        expect_page "href=\"/entrar?destino=solucion-${solution}\"" "pill of Solution ${solution}"
+    done
+done
+open_page /soluciones/12-hora-de-dormir
+every_pill_links_to "/entrar?destino=solucion-12"
+[[ "${E2E_PILLS}" == 1 ]] || fail "${E2E_PAGE} shows ${E2E_PILLS} pills, not 1"
+expect_page '</span> <!-- -->2<span class="vote-pill-words">Votar: merece usarse</span>' 'count of 2 Votes beside what one means'
+pass
+
+check "ciclista logs in through the pill of a Solution's card and lands on that Solution, having cast nothing"
+open_page /soluciones
+look_within_solution_numbered 5
+[[ "${E2E_BODY}" =~ href=\"(/entrar[^\"]*)\" ]] || fail "the pill of Solution 5 links nowhere to log in"
+log_in ciclista@example.test "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == /soluciones/5-fila-virtual ]] || fail "logging in from the pill landed on ${E2E_PAGE}"
+expect_page 'aria-label="Votar: merece usarse (0 votos)"' 'outlined pill, with no Vote'
+E2E_COOKIES=()
+pass
+
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
 
 # vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;
@@ -859,7 +907,7 @@ expect_public_page_counts "${VECINA}" 4 2 solutions
 expect_page '<h1>vecina</h1>' '<h1> with the Username'
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 [[ "${E2E_BODY}" != *"${HIDDEN_SOLUTION}"* && "${E2E_BODY}" != *'hidden-badge'* ]] || fail "${E2E_PAGE} shows nobody a Hidden Solution"
-names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
+names="$(grep -oE '<div class="solution-head"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
 [[ "${names}" == "Buses en vivo|Cuaderno de la feria" ]] || fail "${E2E_PAGE} lists \"${names}\", not the newest first"
 pass
 
@@ -926,7 +974,7 @@ pass
 
 check "a Solution whose only Problem is Hidden is listed with no line of Problems"
 open_page "/soluciones?pagina=2"
-look_within '<article class="solution-card"><h2><a href="/soluciones/1-' '</article>' "card of Solution 1"
+look_within 'id="solucion-1"' '</article>' "card of Solution 1"
 [[ "${E2E_BODY}" != *'solution-addresses'* && "${E2E_BODY}" != *'/problemas/'* ]] || fail "the card of Solution 1 names a Problem"
 pass
 
@@ -1002,6 +1050,7 @@ open_page "${HIDDEN_SOLUTION}"
     fail "${E2E_PAGE} does not say at its top that the Solution is Hidden"
 expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
 [[ "${E2E_BODY}" != *"${ADDRESSING[0]}"* ]] || fail "${E2E_PAGE}, Hidden, shows the block for another Problem"
+[[ "${E2E_BODY}" != *'class="vote-pill'* ]] || fail "${E2E_PAGE}, Hidden, shows a pill"
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
@@ -1041,8 +1090,8 @@ open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
 expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
 pass
 
-check "the confirmation of removing a Solution counts the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
-expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Está enlazada con 2 problemas. No se puede deshacer."
+check "the confirmation of removing a Solution counts its Votes and the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. No se puede deshacer."
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
     "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
@@ -1516,6 +1565,39 @@ expect_page "${NOINDEX}" 'noindex, follow'
     fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
 expect_solution_category_row "&etiqueta=mapas" salud "/soluciones?etiqueta=mapas"
 expect_solutions_listed "4 14"
+pass
+
+# The seed's Votes: 4 has 3; 12 and 2 have 2; 20, 15, 8 and 1 have 1; the rest none. The run posts
+# its own Solution, which has none, further on.
+check "the list of Solutions orders by Votes, equal counts newest first, the order kept by the row and the page links and dropped by the canonical"
+open_page /soluciones
+expect_page '<a aria-current="page" href="/soluciones">Más recientes</a>' '"Más recientes" marked current'
+expect_page '<a href="/soluciones?orden=votos">Más votadas</a>' '"Más votadas" unmarked'
+open_page "/soluciones?orden=votos"
+[[ "$(solution_cards | head -n 8 | paste -sd ' ' -)" == "4 12 2 20 15 8 1 22" ]] ||
+    fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<a href="/soluciones">Más recientes</a>' '"Más recientes" unmarked'
+expect_page '<a aria-current="page" href="/soluciones?orden=votos">Más votadas</a>' '"Más votadas" marked current'
+expect_page '<a class="page-links-next" href="/soluciones?orden=votos&amp;pagina=2">' '"Siguiente" keeping orden=votos'
+expect_solution_category_row "&orden=votos" "" "/soluciones?orden=votos"
+[[ "$(canonical)" == "${site_origin}/soluciones" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+open_page "/soluciones?orden=votos&pagina=2"
+expect_page '<a class="page-links-previous" href="/soluciones?orden=votos">' '"Anterior" keeping orden=votos'
+expect_page '<a href="/soluciones">Más recientes</a>' '"Más recientes" linking to the first page'
+open_page "/soluciones?orden=otra"
+expect_page '<a aria-current="page" href="/soluciones">Más recientes</a>' '"Más recientes" marked current for an unknown order'
+pass
+
+check "a Category and a Tag narrow the list of Solutions ordered by Votes, and \"Quitar\" and the order links keep the rest"
+open_page "/soluciones?categoria=movilidad&etiqueta=mapas"
+[[ "$(solution_cards | paste -sd ' ' -)" == "14 4 2" ]] || fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<a href="/soluciones?categoria=movilidad&amp;etiqueta=mapas&amp;orden=votos">Más votadas</a>' '"Más votadas" keeping both'
+open_page "/soluciones?categoria=movilidad&etiqueta=mapas&orden=votos"
+[[ "$(solution_cards | paste -sd ' ' -)" == "4 2 14" ]] || fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<h1>Movilidad y transporte</h1><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones?categoria=movilidad&amp;orden=votos">Quitar</a></p>' '"Quitar" keeping the Category and the order'
+expect_solution_category_row "&etiqueta=mapas&orden=votos" movilidad "/soluciones?etiqueta=mapas&orden=votos"
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=movilidad&amp;etiqueta=mapas" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
 pass
 
 # No sample Solution is filed under "Otro", though a Problem is, the 12.
@@ -3390,6 +3472,90 @@ press_problem_pill "${HEADING[@]}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass
 
+# The part of the page fetched last, a Solution's card or its page, holds one pill, in the state $1
+# names, "Votar: merece usarse" or "Quitar mi voto", for the count $2.
+expect_solution_pill() {
+    local class='vote-pill( vote-pill-spelled)?'
+    [[ "$1" == "Quitar mi voto" ]] && class+=' vote-pill-voted'
+    count_pills
+    [[ "${E2E_PILLS}" == 1 ]] || fail "${E2E_PAGE} shows ${E2E_PILLS} pills, not 1"
+    grep -qE "<button type=\"submit\" class=\"${class}\" aria-label=\"$1 \($(votes_of "$2")\)\"" <<<"${E2E_BODY}" ||
+        fail "${E2E_PAGE} shows no pill \"$1\" for $(votes_of "$2")"
+}
+
+# Presses the pill of the card of the Solution numbered $1 on the list at $2, and lands back on that
+# same address at the card, to which it narrows the page.
+press_solution_card() {
+    open_page "$2"
+    look_within_solution_numbered "$1"
+    read_form desde
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "$2#solucion-$1" ]] || fail "the pill on $2 led to ${E2E_LOCATION}"
+    follow
+    look_within_solution_numbered "$1"
+}
+
+# Presses the pill on the Solution's page at $1, and lands back on that page.
+press_solution_page() {
+    open_page "$1"
+    look_within "${HEADING[@]}"
+    read_form
+    ! form_has desde || fail "the pill on $1 sends desde"
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "$1" ]] || fail "the pill on $1 led to ${E2E_LOCATION}"
+    follow
+}
+
+UNCATEGORISED=/soluciones/12-hora-de-dormir
+
+check "a Member votes for the sample Solution with no Category on /soluciones, lands back at its card with the count up, and withdraws on its page"
+open_page /soluciones
+look_within_solution_numbered 12
+expect_solution_pill "Votar: merece usarse" 2
+press_solution_card 12 /soluciones
+expect_solution_pill "Quitar mi voto" 3
+press_solution_page "${UNCATEGORISED}"
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
+check "a Member votes on a Solution's page and lands back on it, and withdraws on the list by Votes"
+press_solution_page "${UNCATEGORISED}"
+expect_solution_pill "Quitar mi voto" 3
+press_solution_card 12 "/soluciones?orden=votos"
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
+check "a Vote from a list of Solutions narrowed by a Category, ordered by Votes, or on a later page comes back to that same list"
+for list in "4 3 /soluciones?categoria=movilidad&orden=votos" "4 3 /soluciones?categoria=movilidad&etiqueta=mapas&orden=votos" "1 1 /soluciones?pagina=2"; do
+    read -r solution votes page <<<"${list}"
+    press_solution_card "${solution}" "${page}"
+    expect_solution_pill "Quitar mi voto" "$((votes + 1))"
+    press_solution_card "${solution}" "${page}"
+    expect_solution_pill "Votar: merece usarse" "${votes}"
+done
+pass
+
+check "a press of a Solution's pill on a page left open after the session ended answers 303 to the login that comes back to it"
+open_page "/soluciones?orden=votos"
+look_within_solution_numbered 12
+read_form desde
+press_without_cookies
+expect_location '^/entrar\?destino=solucion-12$'
+pass
+
+check "a Vote from a Solution's card in the results of a search and on a Public page lands on the Solution's page"
+for page in "/buscar?q=decibeles&tipo=soluciones" /miembros/tendera/soluciones; do
+    open_page "${page}"
+    look_within_solution_numbered 12
+    read_form
+    ! form_has desde || fail "the pill on ${page} sends desde"
+    press
+    expect_location "^${UNCATEGORISED}\$"
+    follow
+done
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
 check "a Blocked Member's press of a pill on the list is refused, and the list says so"
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
@@ -3416,6 +3582,28 @@ before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
 [[ "${E2E_BODY}" =~ \<link\ rel=\"canonical\"\ href=\"([^\"]*)\" && "${BASH_REMATCH[1]}" == *"${problem}" ]] ||
     fail "${E2E_PAGE}'s canonical link is not ${problem}, with no outcome code"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
+pass
+
+check "a Blocked Member's press of a Solution's pill is refused, on a narrowed list and on its page, and each says so"
+open_page "/soluciones?categoria=movilidad&orden=votos"
+look_within_solution_numbered 4
+read_form desde
+press
+[[ "$(location_path "${E2E_LOCATION}")" == "/soluciones?categoria=movilidad&orden=votos&error=voto-bloqueado#solucion-4" ]] ||
+    fail "the refusal went to ${E2E_LOCATION}"
+follow
+expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
+look_within_solution_numbered 4
+expect_solution_pill "Votar: merece usarse" 3
+open_page "${UNCATEGORISED}"
+look_within "${HEADING[@]}"
+read_form
+press
+expect_location "^${UNCATEGORISED}\\?error=voto-bloqueado\$"
+follow
+[[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"No se contó tu voto: tu acceso para publicar y votar está bloqueado."* ]] ||
+    fail "${E2E_PAGE} shows no notice that the Vote was not counted above the back link"
+expect_solution_pill "Votar: merece usarse" 2
 pass
 
 check "a Blocked Member reads the sentence posting shows in the block \"Proponer una Solución\", in place of the field"

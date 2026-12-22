@@ -1088,8 +1088,8 @@ export interface paths {
          * @description The pill is a plain HTML form that posts here, so every answer but a malformed or
          *     cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
          *     it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
-         *     the list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the
-         *     Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
+         *     the list by Votes, `/?orden=votos#problema-<number>`, at `/problemas` when a `categoria` or an
+         *     `etiqueta` beside it narrows the list; anything else, or nothing, the Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
          *     Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
          *     vote for a Problem they posted, and the Problem's last change does not move. The checks run
          *     in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
@@ -1663,8 +1663,9 @@ export interface paths {
          *     a Problem's. Every answer but a malformed or cross-site request, or a number that is not one,
          *     is a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is
          *     answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
-         *     `/soluciones?orden=votos#solucion-<number>`; anything else, or nothing, the Solution's page,
-         *     `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+         *     `/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the
+         *     `pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;
+         *     anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
          *     same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
          *     posted, and the Solution's last change does not move. The first check that fails answers, and
          *     nothing changes on any refusal. Nobody is logged in: `Location` is
@@ -2851,11 +2852,20 @@ export interface components {
          */
         VoteForm: {
             /**
+             * @description With a `desde` that names a list, the slug of the **Category** that narrows it. The browser
+             *     is sent back to the list so narrowed.
+             */
+            categoria?: string;
+            /**
              * @description Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
              *     post's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or
              *     none, is the post's own page.
              */
             desde?: string;
+            /** @description The **Tag** that narrows that list, in the same way. */
+            etiqueta?: string;
+            /** @description The page of that list the pill was on. Anything but a number from 2 is the first. */
+            pagina?: string;
         };
         /**
          * @description A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in

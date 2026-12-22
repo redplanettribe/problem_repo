@@ -146,14 +146,16 @@ a {
 
 /* The title and the pill share the card's first line, the pill at its right; a long title wraps
    beside it rather than pushing it down. */
-.problem-head {
+.problem-head,
+.solution-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 1rem;
 }
 
-.problem-head h2 {
+.problem-head h2,
+.solution-head h2 {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -226,7 +228,7 @@ a {
   background: var(--accent);
 }
 
-/* On a Problem's page the pill spells out what pressing it does, "▲ 12 | Votar". */
+/* On a post's page the pill spells out what pressing it does, "▲ 12 | Votar". */
 .vote-pill-spelled {
   padding: 0.4rem 1rem;
   font-size: 1rem;
@@ -240,7 +242,8 @@ a {
 
 /* The pill sits beside the title while the title keeps a readable width, and goes under it on a
    phone, where its words leave the title too little room. */
-.problem-title {
+.problem-title,
+.solution-title {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -249,7 +252,8 @@ a {
   margin-bottom: 0.5rem;
 }
 
-.page-header .problem-title h1 {
+.page-header .problem-title h1,
+.page-header .solution-title h1 {
   flex: 1 1 16rem;
   min-width: 0;
   margin: 0;
@@ -1336,7 +1340,7 @@ a {
   margin-top: 0.3rem;
 }
 
-.addressed-votes {
+.vote-count {
   color: var(--muted);
   white-space: nowrap;
 }

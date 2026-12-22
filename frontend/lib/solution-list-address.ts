@@ -1,24 +1,42 @@
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import type { ListNarrowing } from "@/lib/api/problems";
+import type { ListOrder } from "@/lib/api/problems";
 import { type SolutionListPage, listSolutions } from "@/lib/api/solutions";
-import { narrowingOf, oneValue, viewAddress } from "@/lib/list-address";
+import type { VotedFrom } from "@/lib/api/votes";
+import {
+  type ListView,
+  listOrderOf,
+  narrowingOf,
+  oneValue,
+  viewAddress,
+} from "@/lib/list-address";
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
-// The list of every Solution (ADR 0027), narrowed or not. It has no order but the newest first yet.
+// The list of every Solution (ADR 0027), narrowed or not, in either order.
 const SOLUTION_LIST_PATH = "/soluciones";
 
 /**
- * The address of page `page` of the list of Solutions narrowed by the Category and the Tag
- * `narrowing` names, or of all of it with neither, as the header, the row of Categories, the page
+ * The address of page `page` of the list of Solutions `view` names, narrowed by its Category and
+ * its Tag, or all of it with neither, as the header, the row of Categories, the order and page
  * links, the sitemap and a Solution's own Categories and Tags write it. The Tag is encoded as in
- * `listPath`. Page 1 is the address without `pagina`, so each page has one address.
+ * `listPath`. The newest first, which a view with no order is, and page 1 are the address without
+ * `orden` and without `pagina`, so each page has one address.
  */
 export function solutionListPath(
-  narrowing: ListNarrowing = {},
+  view: Partial<ListView> = {},
   page = 1,
 ): string {
-  return viewAddress(SOLUTION_LIST_PATH, narrowing, page);
+  return viewAddress(SOLUTION_LIST_PATH, view, page);
+}
+
+/** Page `page` of `view`, as the pill of a card on it names it to the API, which returns there. */
+export function votedInSolutionList(view: ListView, page: number): VotedFrom {
+  return {
+    desde: view.order === "votes" ? "mas-votados" : "lista",
+    ...(view.category !== undefined && { categoria: view.category }),
+    ...(view.tag !== undefined && { etiqueta: view.tag }),
+    ...(page > 1 && { pagina: String(page) }),
+  };
 }
 
 /**
@@ -28,13 +46,14 @@ export function solutionListPath(
  * an empty list has its one page.
  */
 const solutionListAt = cache(
-  // React's cache tells its arguments apart by identity, so the narrowing comes as its fields.
+  // React's cache tells its arguments apart by identity, so the view comes as its fields.
   async (
+    order: ListOrder,
     page: number,
     category: string | undefined,
     tag: string | undefined,
   ): Promise<SolutionListPage> => {
-    const list = await listSolutions(page, { category, tag });
+    const list = await listSolutions(order, page, { category, tag });
     if (list === null || page > lastPageOf(list)) notFound();
     return list;
   },
@@ -43,23 +62,25 @@ const solutionListAt = cache(
 type Query = Record<string, string | string[] | undefined>;
 
 /**
- * What narrows the list an address at /soluciones names, its page, and that page of the list. A
- * `categoria` or an `etiqueta` given twice, or empty, names nothing a list is narrowed by, and is
- * the 404 page, as on /problemas; an `orden` is ignored.
+ * The view and the page an address at /soluciones names, and that page of the list. A `categoria`
+ * or an `etiqueta` given twice, or empty, names nothing a list is narrowed by, and is the 404 page,
+ * as on /problemas; an `orden` that names no order is the newest first, as there.
  *
  * The view it answers names the Tag as the API displays it, whatever spelling was asked for, so
  * every link the page writes carries the display form.
  */
 export async function solutionListOf(query: Query): Promise<{
-  view: ListNarrowing;
+  view: ListView;
   page: number;
   list: SolutionListPage;
 }> {
+  const order = listOrderOf(query.orden);
   const page = pageNumber(query.pagina);
   const list = await solutionListAt(
+    order,
     page,
     oneValue(query.categoria),
     oneValue(query.etiqueta),
   );
-  return { view: narrowingOf(list), page, list };
+  return { view: { order, ...narrowingOf(list) }, page, list };
 }

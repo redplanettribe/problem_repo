@@ -8,11 +8,6 @@
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito.",
-    "orders": {
-      "label": "Orden de la lista",
-      "newest": "Más recientes",
-      "mostVoted": "Más votados"
-    },
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
@@ -51,6 +46,11 @@
   "ListFrame": {
     "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>"
   },
+  "OrderLinks": {
+    "label": "Orden de la lista",
+    "newest": "Más recientes",
+    "mostVoted": "{post, select, Solution {Más votadas} other {Más votados}}"
+  },
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
@@ -69,10 +69,10 @@
     "tags": "Etiquetas:"
   },
   "Vote": {
-    "cast": "Votar",
+    "cast": "{post, select, Solution {Votar: merece usarse} other {Votar}}",
     "withdraw": "Quitar mi voto",
-    "castLabel": "Votar ({count, plural, one {# voto} other {# votos}})",
-    "withdrawLabel": "Quitar mi voto ({count, plural, one {# voto} other {# votos}})",
+    "label": "{action} ({count, plural, one {# voto} other {# votos}})",
+    "count": "{count, plural, one {# voto} other {# votos}}",
     "blocked": "No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "invite": "¿También te pasa? Vota para que se note.",
     "inviteFirst": "¿También te pasa? Sé la primera persona en votar.",
@@ -230,7 +230,6 @@
       "addresses": "Atiende"
     },
     "editedOn": "Editado el <time>{date}</time>",
-    "votes": "{count, plural, one {# voto} other {# votos}}",
     "noProblems": "Los Problemas que atendía ya no están en el sitio.",
     "imageAlt": "Imagen de la Solución: {name}",
     "imagePosition": "Imagen {position} de {count}",
@@ -385,7 +384,7 @@
   "RemovalPage": {
     "title": "Eliminar «{title}»",
     "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}No se puede deshacer.",
-    "solutionQuestion": "¿Eliminar esta Solución? {problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
+    "solutionQuestion": "¿Eliminar esta Solución? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}{problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },

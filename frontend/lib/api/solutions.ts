@@ -3,6 +3,7 @@ import { api } from "./client";
 import {
   type Category,
   type ListNarrowing,
+  type ListOrder,
   problemPath,
   publicPagePath,
 } from "./problems";
@@ -234,7 +235,7 @@ export function solutionRemovalFormPath(solution: {
 
 /**
  * The login page, told to come back to the Solution with the public `number` once logged in: the
- * destination the API sends a logged-out edit or removal to.
+ * destination the API sends a logged-out Vote, edit or removal to.
  */
 export function logInToSolutionPath(number: number): string {
   return `/entrar?destino=solucion-${number}`;
@@ -437,7 +438,7 @@ export async function listSolutionCategories(): Promise<Category[]> {
 }
 
 /**
- * Page `page` of the list of every Solution anyone can see, newest first, 20 to a page, narrowed
+ * Page `page` of the list of every Solution anyone can see, in `order`, 20 to a page, narrowed
  * to those filed under the Category and carrying the Tag `narrowing` names; the answer names both
  * as the API reads them. The session, in the cookies the client forwards, fills `votedByMe` alone.
  * Null when the API answers 404: a Category it does not hold, or a Tag no visible Solution carries.
@@ -446,11 +447,12 @@ export async function listSolutionCategories(): Promise<Category[]> {
  * Solution.
  */
 export async function listSolutions(
+  order: ListOrder,
   page: number,
   narrowing: ListNarrowing = {},
 ): Promise<SolutionListPage | null> {
   const { data, response } = await api.GET("/api/v1/solutions", {
-    params: { query: { page, ...narrowing } },
+    params: { query: { order, page, ...narrowing } },
     cache: "no-store",
   });
   if (response.status === 404) return null;

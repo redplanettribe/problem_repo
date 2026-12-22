@@ -8,6 +8,8 @@ import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
 import { RepositoryLink } from "@/components/repository-link";
 import { SolutionFiling } from "@/components/solution-filing";
+import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
+import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_POST_MAX,
   largeImagePath,
@@ -18,6 +20,7 @@ import {
 import { currentMember } from "@/lib/api/members";
 import { solutionReportFormPath } from "@/lib/api/reports";
 import {
+  logInToSolutionPath,
   solutionEditFormPath,
   solutionPath,
   solutionRemovalFormPath,
@@ -86,12 +89,12 @@ export async function generateMetadata({
   };
 }
 
-// One Solution's page: its name, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
+// One Solution's page: its name with its count of Votes, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
 // if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
 // that says it addresses another, and the way to report it, with "Editar", "Agregar una imagen" and
 // "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
 // received, the changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
-// poster reads, says so instead of offering the Report, an edit, an Image or another Problem, none
+// poster reads, says so instead of offering a Vote, the Report, an edit, an Image or another Problem, none
 // of which the API would take; its poster may still remove it and delete its Images.
 export default async function SolutionPage({
   params,
@@ -116,6 +119,8 @@ export default async function SolutionPage({
   const editHidden = solution.hidden && error === "edicion-oculto";
   const editable = solution.postedByMe && !solution.hidden;
   const imageAddable = offersImageAdding(solution);
+  // As on a Problem's page: a Blocked Member's refused press of the pill comes back here.
+  const voteBlocked = member !== null && error === "voto-bloqueado";
   return (
     <main className="page">
       {notice !== null && (
@@ -138,11 +143,24 @@ export default async function SolutionPage({
           })}
         </p>
       )}
+      {voteBlocked && <VoteBlockedNotice />}
       <p className="back-link">
         <Link href={solutionListPath()}>{t("back")}</Link>
       </p>
       <header className="page-header">
-        <h1>{solution.name}</h1>
+        <div className="solution-title">
+          <h1>{solution.name}</h1>
+          {/* Pressed here, the pill sends no `desde`, so the API answers back on this page. */}
+          {!solution.hidden && (
+            <VotePill
+              post="Solution"
+              on={solution}
+              loggedIn={member !== null}
+              loginPath={logInToSolutionPath(solution.number)}
+              spelled
+            />
+          )}
+        </div>
         <SolutionFiling solution={solution} />
       </header>
       <dl className="fact-sheet">

@@ -33,7 +33,7 @@ impl PillPressed {
         Self {
             member,
             post,
-            from: VotedFrom::from_code(&form.from),
+            from: VotedFrom::from_form(form),
         }
     }
 
@@ -67,7 +67,7 @@ impl PillPressed {
                     post,
                     title: Some(&title),
                 };
-                Ok(vote_outcome::voted(self.from, &on))
+                Ok(vote_outcome::voted(&self.from, &on))
             }
             Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
             Err(VoteError::Blocked) => {
@@ -92,7 +92,7 @@ impl PillPressed {
         let post = self.post;
         if self.from != VotedFrom::PostPage {
             let on = VotedOn { post, title: None };
-            return Ok(vote_outcome::blocked(self.from, &on));
+            return Ok(vote_outcome::blocked(&self.from, &on));
         }
         let Some(title) = visible_title.await? else {
             return Ok(vote_outcome::no_post(post));
@@ -101,6 +101,6 @@ impl PillPressed {
             post,
             title: Some(&title),
         };
-        Ok(vote_outcome::blocked(self.from, &on))
+        Ok(vote_outcome::blocked(&self.from, &on))
     }
 }

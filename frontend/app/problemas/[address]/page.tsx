@@ -163,7 +163,8 @@ export default async function ProblemPage({
   // leads to the login page, which then lands on this Problem; logging in casts nothing.
   const pill = (
     <VotePill
-      problem={problem}
+      post="Problem"
+      on={problem}
       loggedIn={member !== null}
       loginPath={logInToProblemPath(problem.number)}
       spelled
