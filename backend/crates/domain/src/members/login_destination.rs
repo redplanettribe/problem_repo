@@ -25,8 +25,6 @@ pub enum LoginDestination {
     /// The form a **Member** posts a **Solution** with, started from no **Problem's** page:
     /// `publicar-solucion`.
     SolutionPostingForm,
-    /// The list of **Solutions** ordered by **Votes**, most first: `soluciones-mas-votadas`.
-    MostVotedSolutions,
 }
 
 /// The code of the posting form.
@@ -52,9 +50,6 @@ const ADDRESSING_BLOCK: &str = "otro-problema-";
 /// The code of the form that posts a **Solution** from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "publicar-solucion";
 
-/// The code of the list of **Solutions** ordered by **Votes**.
-const MOST_VOTED_SOLUTIONS: &str = "soluciones-mas-votadas";
-
 impl LoginDestination {
     /// The destination's code, as the login page passes it on and as it is stored.
     #[must_use]
@@ -67,7 +62,6 @@ impl LoginDestination {
             Self::SolutionPage(number) => format!("{SOLUTION_PAGE}{}", number.get()),
             Self::AddressingBlock(number) => format!("{ADDRESSING_BLOCK}{}", number.get()),
             Self::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
-            Self::MostVotedSolutions => MOST_VOTED_SOLUTIONS.to_owned(),
         }
     }
 
@@ -78,7 +72,6 @@ impl LoginDestination {
             POSTING_FORM => Some(Self::PostingForm),
             MOST_VOTED => Some(Self::MostVoted),
             SOLUTION_POSTING_FORM => Some(Self::SolutionPostingForm),
-            MOST_VOTED_SOLUTIONS => Some(Self::MostVotedSolutions),
             _ => {
                 let numbered =
                     |prefix| code.strip_prefix(prefix).and_then(DestinationNumber::parse);
@@ -140,7 +133,6 @@ mod tests {
             LoginDestination::AddressingBlock(DestinationNumber(12)),
             LoginDestination::AddressingBlock(DestinationNumber(i64::MAX)),
             LoginDestination::SolutionPostingForm,
-            LoginDestination::MostVotedSolutions,
         ] {
             assert_eq!(
                 LoginDestination::from_code(&destination.code()),
@@ -225,18 +217,6 @@ mod tests {
     }
 
     #[test]
-    fn the_list_of_solutions_by_votes_is_soluciones_mas_votadas() {
-        assert_eq!(
-            LoginDestination::from_code("soluciones-mas-votadas"),
-            Some(LoginDestination::MostVotedSolutions)
-        );
-        assert_eq!(
-            LoginDestination::MostVotedSolutions.code(),
-            "soluciones-mas-votadas"
-        );
-    }
-
-    #[test]
     fn a_code_off_the_list_names_no_destination() {
         for code in [
             "",
@@ -289,8 +269,6 @@ mod tests {
             "Publicar-solucion",
             "/publicar/solucion",
             "soluciones",
-            "soluciones-mas-votadas/",
-            "Soluciones-mas-votadas",
         ] {
             assert_eq!(LoginDestination::from_code(code), None, "{code:?}");
         }

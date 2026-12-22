@@ -2473,14 +2473,8 @@ async fn a_word_of_a_solutions_classification_is_found_with_and_without_its_acce
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_login_may_lead_to_the_form_of_a_solution_to_the_solutions_by_votes_and_to_ones_block(
-    pool: PgPool,
-) {
-    for destination in [
-        "publicar-solucion",
-        "soluciones-mas-votadas",
-        "otro-problema-12",
-    ] {
+async fn a_login_may_lead_to_the_form_of_a_solution_and_to_the_block_of_one(pool: PgPool) {
+    for destination in ["publicar-solucion", "otro-problema-12"] {
         start_login(&pool, destination).await.unwrap();
     }
 
@@ -2490,8 +2484,7 @@ async fn a_login_may_lead_to_the_form_of_a_solution_to_the_solutions_by_votes_an
         "Publicar-solucion",
         "/publicar/solucion",
         "soluciones",
-        "soluciones-mas-votadas/",
-        "soluciones-mas-votadas\n",
+        "soluciones-mas-votadas",
         "otro-problema",
         "otro-problema-0",
         "otro-problema-012",
@@ -2780,11 +2773,7 @@ async fn the_release_before_a_solutions_tags_deletes_a_tag_only_a_solution_carri
 async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(pool: PgPool) {
     // Its row must still be read: that release then takes a code it does not know for no
     // destination, and the login lands on the home page.
-    for destination in [
-        "publicar-solucion",
-        "soluciones-mas-votadas",
-        "otro-problema-12",
-    ] {
+    for destination in ["publicar-solucion", "otro-problema-12"] {
         start_login(&pool, destination).await.unwrap();
 
         let row = sqlx::query(

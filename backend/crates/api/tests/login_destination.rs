@@ -204,23 +204,14 @@ async fn a_login_on_the_way_to_say_a_solution_addresses_another_problem_lands_on
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_login_on_the_way_to_post_a_solution_or_to_vote_on_one_lands_where_it_was_going(
-    pool: PgPool,
-) {
+async fn a_login_on_the_way_to_post_a_solution_lands_on_its_form(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "Vecina").await;
+    let cookie = ask_for_code(&site, &vecina.email, "&destination=publicar-solucion").await;
 
-    for (code, page) in [
-        ("publicar-solucion", "/publicar/solucion"),
-        ("soluciones-mas-votadas", "/soluciones?orden=votos"),
-    ] {
-        let cookie = ask_for_code(&site, &vecina.email, &format!("&destination={code}")).await;
+    let returned = type_the_code(&site, &cookie, &vecina.email).await;
 
-        let returned = type_the_code(&site, &cookie, &vecina.email).await;
-
-        assert_logged_in_at(&returned, page);
-        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
-    }
+    assert_logged_in_at(&returned, "/publicar/solucion");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -353,7 +344,6 @@ async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
         "solucion-para-12",
         "solucion-12",
         "publicar-solucion",
-        "soluciones-mas-votadas",
     ]
     .into_iter()
     .enumerate()
@@ -382,7 +372,6 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         "solucion-para-12",
         "solucion-12",
         "publicar-solucion",
-        "soluciones-mas-votadas",
     ] {
         let on_the_list = press(&site, SEND, format!("email=no&destination={code}"), None).await;
 

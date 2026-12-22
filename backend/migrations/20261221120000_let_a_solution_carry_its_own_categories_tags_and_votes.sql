@@ -2,8 +2,8 @@
 -- expand (ADR 0007): the release before this one names its columns in every read and write and
 -- never names these tables or `classification`. It posts a Solution with no Category, so nothing
 -- here asks for one: that rule and the other limits belong to the `domain` crate, as a Problem's
--- do. No code reads or writes any of this yet. It removes a Solution, erases a Member and deletes a Tag with plain deletes, so every reference
--- below says what its rows do then.
+-- do. The release before this one removes a Solution, erases a Member and deletes a Tag knowing
+-- nothing of these rows, so every reference below says what they do then.
 --
 -- Creating the references to `solutions`, `members`, `categories` and `tags`, rewriting
 -- `solutions` for its search text and altering `login_attempts` lock those tables, so the wait is
@@ -31,8 +31,8 @@ CREATE INDEX solution_categories_category_slug_solution_id_idx
 -- no Problem carries it, on a removal or an edit of a Problem, hourly, and to refuse or merge
 -- one, and does not know a Solution may carry it: refusing that delete would fail the whole
 -- write after a rollback. So the database does not stop a Tag a Solution carries from being
--- deleted: the code that deletes one must look here first, and rewrite the `classification` of
--- the Solutions it takes one off.
+-- deleted: the code of this release looks here before it deletes one, and rewrites the
+-- `classification` of the Solutions it takes one off.
 CREATE TABLE solution_tags (
     solution_id uuid NOT NULL
         CONSTRAINT solution_tags_solution_id_fkey REFERENCES solutions (id) ON DELETE CASCADE,
@@ -59,15 +59,15 @@ CREATE TABLE solution_votes (
 );
 
 -- The Votes of one Member, for deleting them all, as `votes_member_id_idx` serves. It also serves
--- the reference to `members`, whose cascade a Member who leaves relies on until the code names
--- this table.
+-- the reference to `members`, whose cascade deletes them when the release before this one, which
+-- does not name this table, erases a Member who leaves.
 CREATE INDEX solution_votes_member_id_idx ON solution_votes (member_id);
 
 -- The words a Solution's Categories and Tags add to its search text, held as those of a Problem
--- are in `problems.classification`: a copy the code is to write beside the rows it mirrors, since
--- a generated column reads no other table (ADR 0023). Empty by default, which is right for every
--- Solution until the code writes them, and for one the release before this one posts. A constant
--- default, so no row is rewritten.
+-- are in `problems.classification`: a copy the code writes beside the rows it mirrors, since a
+-- generated column reads no other table (ADR 0023). Empty by default, which is right for every
+-- Solution stored when this runs and for one the release before this one posts: neither has a
+-- Category or a Tag. A constant default, so no row is rewritten.
 ALTER TABLE solutions ADD COLUMN classification text NOT NULL DEFAULT '';
 
 -- The search text of migration 20261216120000, with `classification` at weight B, that of the
@@ -90,9 +90,8 @@ ALTER TABLE solutions ALTER COLUMN search SET EXPRESSION AS (
 );
 
 -- A login on the way to posting a Solution from no Problem's page returns to that form
--- (`publicar-solucion`), and one on the way to a Vote in the list of Solutions ordered by Votes
--- to that list (`soluciones-mas-votadas`). A Vote pressed anywhere else returns to the Solution's
--- page, which the check already accepts. The release before this one reads either code as none.
+-- (`publicar-solucion`). One on the way to a Vote on a Solution returns to the Solution's page,
+-- which the check already accepts. The release before this one reads the new code as none.
 -- Re-created under its own name in one statement, so no moment goes without it.
 ALTER TABLE login_attempts
     -- A wider guarantee is added back under the same name in this statement.
@@ -102,7 +101,6 @@ ALTER TABLE login_attempts
     -- squawk-ignore constraint-missing-not-valid
     ADD CONSTRAINT login_attempts_destination_is_known
         CHECK (
-            destination IN
-                ('publicar', 'mas-votados', 'publicar-solucion', 'soluciones-mas-votadas')
+            destination IN ('publicar', 'mas-votados', 'publicar-solucion')
             OR destination ~ '^(problema|solucion|solucion-para)-[1-9][0-9]{0,18}$'
         );

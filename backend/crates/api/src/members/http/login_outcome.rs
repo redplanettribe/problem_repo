@@ -44,9 +44,6 @@ const MOST_VOTED: &str = "/problemas?orden=votos";
 /// The form a **Member** posts a **Solution** with, started from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "/publicar/solucion";
 
-/// The list of **Solutions** ordered by **Votes**, most first.
-const MOST_VOTED_SOLUTIONS: &str = "/soluciones?orden=votos";
-
 /// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
 /// change to it (ADR 0014).
 const RECONSENT_PAGE: &str = "/privacidad/aceptar";
@@ -229,7 +226,6 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
             LoginDestination::SolutionPage(number) => solution_number_path(number.get()),
             LoginDestination::AddressingBlock(number) => addressing_block_path(number.get()),
             LoginDestination::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
-            LoginDestination::MostVotedSolutions => MOST_VOTED_SOLUTIONS.to_owned(),
         },
     )
 }

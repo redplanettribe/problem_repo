@@ -1911,9 +1911,8 @@ export interface components {
              *     number, written in digits with no leading zero; `solucion-para-<number>`, the block on
              *     that page that proposes a Solution; `solucion-<number>`, the page of the Solution with
              *     that number; `otro-problema-<number>`, the block on that page that says it addresses
-             *     another Problem; `publicar-solucion`, the form a Member posts a Solution with from no
-             *     Problem's page; or `soluciones-mas-votadas`, the list of Solutions ordered by Votes. It is
-             *     a code, never an address. Any other value is ignored, never refused.
+             *     another Problem; or `publicar-solucion`, the form a Member posts a Solution with from no
+             *     Problem's page. It is a code, never an address. Any other value is ignored, never refused.
              *     Without one on the list, the destination of the login attempt this browser's code replaces
              *     is kept, else the home page.
              */

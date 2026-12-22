@@ -16,7 +16,6 @@ ALTER TABLE login_attempts
     -- squawk-ignore constraint-missing-not-valid
     ADD CONSTRAINT login_attempts_destination_is_known
         CHECK (
-            destination IN
-                ('publicar', 'mas-votados', 'publicar-solucion', 'soluciones-mas-votadas')
+            destination IN ('publicar', 'mas-votados', 'publicar-solucion')
             OR destination ~ '^(problema|solucion|solucion-para|otro-problema)-[1-9][0-9]{0,18}$'
         );
