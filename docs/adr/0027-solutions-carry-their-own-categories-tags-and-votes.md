@@ -20,5 +20,6 @@ Decided 2026-12-20, before any spec builds it.
   Editing a Problem's Categories no longer changes which list a Solution appears in.
 - The list of every Solution narrows by the Solution's own Category and Tag and is ordered by newest or by Votes, as the list of Problems is; a Solution that addresses no Problem anyone sees keeps its place in the narrowed lists.
 - Tags are one pool for both kinds: a Tag exists while a Problem or a Solution that can be seen carries it, a refusal or a merge applies to both, and a Member's cap on new Tags a day counts both.
+  As built, a Tag that only **Hidden** posts carry keeps its row, so showing one again brings its Tags back, but nobody finds it: it narrows no list.
 - When this was decided no Solution was on the site, so none is given Categories after the fact; the sample Solutions of the local stack are.
 - Hard to reverse once Members have voted and tagged: dropping either erases their work.

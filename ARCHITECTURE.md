@@ -1009,7 +1009,8 @@ crates/api/src/
                            lands, solution_number_path, where one on the way to a Solution's
                            page does, and addressing_block_path, where one on the way to its
                            block for another Problem does; visible_tag, which the Problems
-                           feature's Narrowed asks for a Tag of the list; solution_path and by_number, for a Report about
+                           feature's Narrowed asks for a Tag of the list; solution_path and
+                           by_number, for a Report about
                            a Solution and for an Image of one; image_seen_by, whether an Image
                            hangs from a Solution the reader sees; count_of_each_problem, how
                            many Solutions every read of a Problem
@@ -1450,7 +1451,8 @@ frontend/
                            never changes, and the second step's form filled with the Solution as
                            stored, or with what was typed after a refusal; its address, and a block, answer as on a Problem's
     soluciones/[address]/eliminar/page.tsx  the confirmation of removing a Solution, with how many
-                           Votes it holds and Problems it addresses; its address answers as a Problem's does
+                           Votes it holds and Problems it addresses; its address answers as a
+                           Problem's does
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -1668,7 +1670,8 @@ frontend/
                            CHECK_STANDALONE_REPOSITORY_PATH, where its form posts, and
                            readSolutionPostingState() and readStandaloneProposal(), what it and
                            the step after it read, SOLUTION_POSTING_FORM_PATH, that step's
-                           page, and POST_STANDALONE_SOLUTION_PATH, where it posts; repositoryIn(), the address a second step's
+                           page, and POST_STANDALONE_SOLUTION_PATH, where it posts;
+                           repositoryIn(), the address a second step's
                            `repositorio` names; readProposal(), what the second
                            step shows, and proposalPath(), its address; postSolutionPath(),
                            sayItAddressesPath() and withdrawStatementPath(), where the
@@ -1877,8 +1880,8 @@ Written `visible_problems!(to reader, ...)`, it is what one reader sees, with th
 The list, its count, the search, its count and its similar **Problems**, and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 A **Report** about a **Solution** calls the Solutions feature's `by_number` the same way, and the list of every **Solution**, its count, the search of **Solutions**, its count and its similar ones use the plain form too.
 A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**, on a page and on a card alike: `addressed_by_each` and `count_of_each_problem` read what the cards of a whole page say of the other kind, each through its own feature's macro.
-Three places read `solutions` directly: the Operator's list of **Reports**, as it reads `problems`; and two since a **Hidden** one still holds its **Repository**, the adapter **Solutions** are posted, edited, hidden, shown again and removed through, which also tells a poster that theirs is **Hidden** and removes it all the same, and `proposed_solution`, which tells the second step of proposing that it is not available.
-Three exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again; and the adapter **Solutions** are posted through (`solutions/infrastructure/solution_repository.rs`), which asks whether an existing one addresses the **Problem**, to post one, to withdraw that it does or to delete that statement for a maintainer, locks the **Problem** of a post or of a new statement through `lock_visible_problem`, and judges and stores a new **Problem** posted with a **Solution** through the parts of that adapter's own post.
+Four places read `solutions` directly: the Operator's list of **Reports**, as it reads `problems`; and two since a **Hidden** one still holds its **Repository**, the adapter **Solutions** are posted, edited, hidden, shown again and removed through, which also tells a poster that theirs is **Hidden** and removes it all the same, and `proposed_solution`, which tells the second step of proposing that it is not available; and the adapter of the **Tags**, below.
+Four exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again; and the adapter **Solutions** are posted through (`solutions/infrastructure/solution_repository.rs`), which asks whether an existing one addresses the **Problem**, to post one, to withdraw that it does or to delete that statement for a maintainer, locks the **Problem** of a post or of a new statement through `lock_visible_problem`, and judges and stores a new **Problem** posted with a **Solution** through the parts of that adapter's own post; and the adapter a maintainer refuses and merges **Tags** through (`problems/infrastructure/tag_repository.rs`), which locks the posts of both kinds that carry one, **Hidden** ones included.
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted, of both kinds (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it, and their **Solutions** in `solutions` with it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 

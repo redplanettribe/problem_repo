@@ -62,7 +62,7 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   The hourly cleanup deletes the rows older than a day, and a Member who leaves takes their rows with them.
   Of two Members who type the same new Tag at once, one creates it and the other reuses it, and only the first is counted.
   Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a **Solution** carries **Tags** of its own from the same pool ([ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md)), so the one log and its 20 a day count the Tags created on both kinds of post together, and a Tag's row goes with the last post of either kind that carries it.
-  A **Solution** posted with a new **Problem** files both under the same Tags, and each new one is created, and counted, once.
+  A **Solution** posted with a new **Problem** carries the same Tags as it, and each new one is created, and counted, once.
 - Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): a **Member** may say that a **Solution** already on the site addresses another **Problem** once a minute and 10 times a day, or 5 during their first day.
   There is no site-wide cap, so nothing about it closes the site or emails the **Operator**.
   The statement stored by posting a **Solution** is not counted, since the post itself is.
