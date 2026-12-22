@@ -524,6 +524,9 @@
     "label": "Categorías",
     "all": "Todas"
   },
+  "UnknownRefusal": {
+    "notDone": "No se pudo completar lo que pediste."
+  },
   "ServerError": {
     "status": "Error 500",
     "title": "Algo salió mal",

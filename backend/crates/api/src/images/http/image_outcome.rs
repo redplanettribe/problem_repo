@@ -21,8 +21,8 @@ use crate::http::wait::wait_in_query;
 use crate::problems::{problem_number_path, problem_path};
 use crate::solutions::{solution_number_path, solution_path};
 
-/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
+pub use crate::http::site_pages::accept_privacy_notice_first;
+pub use crate::http::site_pages::log_in_to_return_to as log_in_first;
 
 /// The page of the post an **Image** hangs from, at its address as stored.
 pub struct PostPage {
@@ -72,21 +72,6 @@ pub fn added(page: &PostPage) -> Response {
 /// `aviso=imagen-eliminada` for a **Solution**.
 pub fn deleted(page: &PostPage) -> Response {
     see_other(format!("{}?aviso={}-eliminada", page.path, page.word()))
-}
-
-/// The login page, told to come back to the post once the person is logged in, as for an
-/// edit: `problema-<number>` and `solucion-<number>` are destinations login already has.
-pub fn log_in_first(post: PostNumber) -> Response {
-    let destination = match post.kind {
-        PostKind::Problem => "problema",
-        PostKind::Solution => "solucion",
-    };
-    see_other(format!("/entrar?destino={destination}-{}", post.number))
-}
-
-/// The page that asks the **Member** to accept the **Privacy notice** in force first.
-pub fn accept_privacy_notice_first() -> Response {
-    see_other(RECONSENT_PAGE.to_owned())
 }
 
 /// As the edit route answers a **Blocked** **Member**: the edit page, which says they are

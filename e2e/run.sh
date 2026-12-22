@@ -33,7 +33,8 @@
 #
 # The Member this run logs in sets an Avatar from /perfil, which their Public page then shows,
 # changes it, removes it and sets it again, the third of the day, so /perfil then says the
-# daily cap; once Blocked, they remove it.
+# daily cap; once Blocked, they remove it. An `error` /perfil does not know shows one generic
+# line at its top, and an `aviso` it does not know shows nothing.
 #
 # "Soluciones" on a Problem's page is read from the seed's Problem 1, which three sample Solutions
 # address, and 5, which none does. The second Member logs in through the block "Proponer una
@@ -2175,6 +2176,22 @@ avatar_row="${E2E_BODY#*"${AVATAR_LABEL}"}"
 avatar_row="${avatar_row%%name=\"file\"*}"
 [[ "${avatar_row}" == *'<p id="avatar-error" class="form-error" role="alert">No pudimos leer esa imagen. Usa JPG, PNG o WebP.</p>'* ]] ||
     fail "/perfil shows no \"No pudimos leer esa imagen.\" in the row \"Foto de perfil\" above the file control"
+pass
+
+UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
+
+check "/perfil shows one generic line at its top for an unknown error, none for a block shown from the Member's read, and nothing for an unknown aviso"
+open_page '/perfil?error=no-existe'
+above_heading="${E2E_BODY%%<h1>*}"
+[[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "/perfil shows no generic refusal above its title for an unknown error"
+shown="${E2E_BODY%%</footer>*}"
+[[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "/perfil shows a second refusal for an unknown error"
+for query in error=bloqueado error=limite-sitio 'error=limite-diario&horas=24' aviso=no-existe; do
+    open_page "/perfil?${query}"
+    shown="${E2E_BODY#*</header>}"
+    shown="${shown%%</footer>*}"
+    [[ "${shown}" != *'role="alert"'* && "${shown}" != *'role="status"'* ]] || fail "/perfil?${query} shows a refusal or a notice"
+done
 pass
 
 # Attaches the Avatar's file on /perfil and presses "Subir la foto" or, with one already,

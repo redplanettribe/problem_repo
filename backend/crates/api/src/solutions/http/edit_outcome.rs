@@ -7,7 +7,7 @@
 //! since the redirect from a bare number drops the query string.
 
 use axum::response::Response;
-use domain::problems::TagCapReached;
+use domain::problems::{PostNumber, TagCapReached};
 use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
@@ -15,10 +15,10 @@ use super::proposing_outcome::form_refusal_code;
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::see_other;
+use crate::http::site_pages::log_in_to_return_to;
 use crate::problems::tag_cap_code;
 
-// A consent to an older Privacy notice is answered as for posting.
-pub use super::proposing_outcome::accept_privacy_notice_first;
+pub use crate::http::site_pages::accept_privacy_notice_first;
 
 /// The page of the **Solution**, slug from its name as stored now, which says the changes were
 /// saved: they were, or there was nothing to change.
@@ -29,7 +29,7 @@ pub fn saved(solution: &EditedSolution) -> Response {
 
 /// To the login page, which then leads back to the **Solution's** page: nobody is logged in.
 pub fn log_in_first(number: i64) -> Response {
-    see_other(format!("/entrar?destino=solucion-{number}"))
+    log_in_to_return_to(PostNumber::solution(number))
 }
 
 /// To the page of the number, which shows the **Solution** if the **Member** may see it and

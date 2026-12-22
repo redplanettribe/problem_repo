@@ -9,6 +9,7 @@
 //! (`typed_in_query.rs`); the page picks the Spanish copy.
 
 use axum::response::Response;
+use domain::members::{DestinationNumber, LoginDestination};
 use domain::problems::CapReached;
 use domain::solutions::application::{
     CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionFormError,
@@ -19,18 +20,18 @@ use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{percent_encoded, see_other};
+use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
 use crate::problems::{
     category_refusal_code, posting_cap_code, problem_number_path, problem_path, tag_cap_code,
     tag_refusal,
 };
 
+pub use crate::http::site_pages::accept_privacy_notice_first;
+
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
 const PROPOSING_BLOCK: &str = "#proponer";
-
-/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
 
 /// The block that proposes a **Solution**, on the page of the **Problem** numbered `number`
 /// whatever its slug: the page redirects to its current address, or renders the `404` page.
@@ -193,12 +194,8 @@ const fn text_refusal_code(error: SolutionError) -> &'static str {
 
 /// To the login page, which then leads back to the block: nobody is logged in.
 pub fn log_in_first(number: i64) -> Response {
-    see_other(format!("/entrar?destino=solucion-para-{number}"))
-}
-
-/// To the page that asks the **Member** to accept the **Privacy notice** in force first.
-pub fn accept_privacy_notice_first() -> Response {
-    see_other(RECONSENT_PAGE.to_owned())
+    let block = DestinationNumber::new(number).map(LoginDestination::ProposingBlock);
+    site_pages::log_in_first(block)
 }
 
 /// Back to the block, which says the **Member** is **Blocked** and whom to write to.

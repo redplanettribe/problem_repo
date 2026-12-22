@@ -251,15 +251,13 @@ export interface paths {
          *     centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
          *     and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
          *     `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
-         *     `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
-         *     8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
-         *     it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
-         *     `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
-         *     `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
-         *     `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
-         *     counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
-         *     and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
-         *     outcome, the sizes in and out and the time the decode took, never the file's name.
+         *     `/privacidad/aceptar`. The rest lead to `/perfil`, with a code of `ProfilePageError` as
+         *     `error`: the Member is Blocked; the file is refused; the whole site's cap on uploads is
+         *     reached; the Member's own cap on changes is, with the wait rounded up as `minutos=<n>` or
+         *     `horas=<n>`. A refused file counts toward no cap. Set, the old Avatar's address answers `404`
+         *     and its object is deleted, and `Location` is `/perfil` with a code of `ProfilePageNotice` as
+         *     `aviso`. The log line of an upload holds its outcome, the sizes in and out and the time the
+         *     decode took, never the file's name.
          */
         post: operations["setAvatar"];
         delete?: never;
@@ -1753,6 +1751,11 @@ export interface components {
             wait: components["schemas"]["Wait"] | null;
         };
         /**
+         * @description Why the **Member** may not set an **Avatar** now, whatever the file.
+         * @enum {string}
+         */
+        AvatarSettingCode: "bloqueado" | "limite-sitio" | "limite-diario";
+        /**
          * @description Why setting an **Avatar** would be refused now. A block comes before the caps, and the
          *     whole site's cap before the Member's.
          * @enum {string}
@@ -2093,6 +2096,11 @@ export interface components {
          */
         PendingLogin: "none" | "live" | "expired";
         /**
+         * @description Why the file of a form that uploads a picture was not kept.
+         * @enum {string}
+         */
+        PictureCode: "pesada" | "ilegible" | "ocupado";
+        /**
          * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
          *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
          */
@@ -2387,6 +2395,13 @@ export interface components {
              */
             votes: number;
         };
+        /** @description Why a form sent from `/perfil` was refused. */
+        ProfilePageError: components["schemas"]["PictureCode"] | components["schemas"]["AvatarSettingCode"];
+        /**
+         * @description What a form sent from `/perfil` did.
+         * @enum {string}
+         */
+        ProfilePageNotice: "foto-guardada";
         /**
          * @description What the second step of proposing a **Solution** shows: the **Repository** the **Member**
          *     checked, with the **Solution** it already is, if it is one; or why they must go back to the
@@ -3417,7 +3432,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or `/perfil` with an `error`. */
+            /** @description The Avatar was set, and `Location` is `/perfil` with an `aviso` of `ProfilePageNotice`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or `/perfil` with an `error` of `ProfilePageError`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

@@ -92,6 +92,12 @@ impl LoginDestination {
 pub struct DestinationNumber(i64);
 
 impl DestinationNumber {
+    /// `number`, or `None` when it is not positive, which no post's is.
+    #[must_use]
+    pub fn new(number: i64) -> Option<Self> {
+        (number > 0).then_some(Self(number))
+    }
+
     /// The number written as the site writes it: digits only, no sign, no leading zero, and
     /// small enough for the column. Any other spelling names no number, so one destination
     /// is never stored under two codes.
@@ -102,10 +108,7 @@ impl DestinationNumber {
         if !as_the_site_writes_it {
             return None;
         }
-        text.parse()
-            .ok()
-            .filter(|&number: &i64| number > 0)
-            .map(Self)
+        text.parse().ok().and_then(Self::new)
     }
 
     /// The number.
@@ -214,6 +217,14 @@ mod tests {
             LoginDestination::SolutionPostingForm.code(),
             "publicar-solucion"
         );
+    }
+
+    #[test]
+    fn a_number_no_post_has_names_no_destination() {
+        assert_eq!(DestinationNumber::new(12), Some(DestinationNumber(12)));
+        for number in [0, -1, i64::MIN] {
+            assert_eq!(DestinationNumber::new(number), None, "{number}");
+        }
     }
 
     #[test]

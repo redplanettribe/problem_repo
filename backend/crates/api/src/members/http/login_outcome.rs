@@ -19,15 +19,13 @@ use time::Duration;
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
 use crate::http::redirect::{percent_encoded, see_other};
+use crate::http::site_pages::{self, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
 use crate::members::infrastructure::{LoginToken, SessionToken};
 use crate::problems::problem_number_path;
 use crate::solutions::{addressing_block_path, proposing_block_path, solution_number_path};
 
 /// The home page, where a **Member** lands once logged in.
 const HOME_PAGE: &str = "/";
-
-/// The page with the form that asks for a code.
-const LOGIN_PAGE: &str = "/entrar";
 
 /// The page that says the code was sent and asks for it.
 const CODE_PAGE: &str = "/entrar/codigo";
@@ -43,10 +41,6 @@ const MOST_VOTED: &str = "/problemas?orden=votos";
 
 /// The form a **Member** posts a **Solution** with, started from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "/publicar/solucion";
-
-/// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
-/// change to it (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
 
 /// To the code page, with the cookie that names the attempt.
 pub fn code_sent(token: &LoginToken) -> Response {
@@ -159,7 +153,7 @@ pub fn left_the_site() -> Response {
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
 /// send a logged-out person there too.
 pub fn nobody_to_leave() -> Response {
-    see_other(LOGIN_PAGE.to_owned())
+    site_pages::log_in_first(None)
 }
 
 /// To the home page: the **Member**'s consent is to the **Privacy notice** in force, so the
@@ -177,7 +171,7 @@ pub fn consent_box_not_ticked() -> Response {
 /// To the form that asks for a code: nobody is logged in, so nobody accepted anything. The
 /// private pages send a logged-out person there too.
 pub fn nobody_to_accept() -> Response {
-    see_other(LOGIN_PAGE.to_owned())
+    site_pages::log_in_first(None)
 }
 
 /// Back to the code page: what was typed is not 6 digits.
@@ -231,11 +225,10 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
 }
 
 /// Back to the login page with `why`, the `error` code and any value of its own that follows
-/// it, and with `destination`'s code, so the form passes it on again. The code comes from the
-/// list, so it needs no encoding.
+/// it, and with `destination`'s code, so the form passes it on again.
 fn back_to_login_page(why: &str, destination: Option<LoginDestination>) -> Response {
     let destination = destination.map_or_else(String::new, |destination| {
-        format!("&destino={}", destination.code())
+        format!("&{}", destination_in_query(destination))
     });
     see_other(format!("{LOGIN_PAGE}?error={why}{destination}"))
 }

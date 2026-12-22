@@ -8,14 +8,15 @@
 //! since the redirect from a bare number drops the query string.
 
 use axum::response::Response;
+use domain::members::{DestinationNumber, LoginDestination};
 use domain::solutions::application::StatementRefusal;
 
 use super::address::{solution_number_path, solution_path};
 use super::proposing_outcome::statement_cap_code;
 use crate::http::redirect::see_other;
+use crate::http::site_pages;
 
-// A consent to an older Privacy notice is answered as on a Problem's page.
-pub use super::proposing_outcome::accept_privacy_notice_first;
+pub use crate::http::site_pages::accept_privacy_notice_first;
 
 /// The id of the block on a **Solution's** page where a **Member** says that it addresses another
 /// **Problem**, which the page gives it, as a fragment.
@@ -41,7 +42,8 @@ pub fn to_the_block(number: i64, name: &str) -> Response {
 
 /// To the login page, which then leads back to the block: nobody is logged in.
 pub fn log_in_first(number: i64) -> Response {
-    see_other(format!("/entrar?destino=otro-problema-{number}"))
+    let block = DestinationNumber::new(number).map(LoginDestination::AddressingBlock);
+    site_pages::log_in_first(block)
 }
 
 /// To the page of the **Solution**, which says that it was said to address another **Problem**.

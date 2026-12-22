@@ -7,23 +7,19 @@
 //! the form comes back empty.
 
 use axum::response::Response;
+use domain::members::LoginDestination;
 use domain::problems::application::PostedProblem;
 use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError};
 
 use super::address::problem_path;
 use crate::http::redirect::{percent_encoded, see_other};
+use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
+
+pub use crate::http::site_pages::accept_privacy_notice_first;
 
 /// The form that posts a **Problem**.
 const POSTING_PAGE: &str = "/publicar";
-
-/// The login page, told to come back to the form once the person is logged in. The login
-/// pages read `destino`; `publicar` names the posting form.
-const LOGIN_PAGE_BACK_TO_POSTING: &str = "/entrar?destino=publicar";
-
-/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014); the
-/// Members feature answers what is posted there.
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
 
 /// To the page of the **Problem** the post led to, which says it was posted: the one just
 /// stored, or the one the Member posted moments before.
@@ -34,12 +30,7 @@ pub fn posted(problem: &PostedProblem) -> Response {
 
 /// To the login page, which then leads back to the form: nobody is logged in.
 pub fn log_in_first() -> Response {
-    see_other(LOGIN_PAGE_BACK_TO_POSTING.to_owned())
-}
-
-/// To the page that asks the **Member** to accept the **Privacy notice** in force first.
-pub fn accept_privacy_notice_first() -> Response {
-    see_other(RECONSENT_PAGE.to_owned())
+    site_pages::log_in_first(Some(LoginDestination::PostingForm))
 }
 
 /// Back to the form, which says the **Member** is **Blocked** and whom to write to.

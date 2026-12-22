@@ -9,6 +9,7 @@
 //! What was typed travels back to the form in the query string (`typed_in_query.rs`).
 
 use axum::response::Response;
+use domain::members::LoginDestination;
 use domain::solutions::application::{
     CheckRefusal, NamedSolution, NewProblemRefusal, PublicRepository, SolutionRefusal,
 };
@@ -21,12 +22,12 @@ use super::proposing_outcome::{
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::see_other;
+use crate::http::site_pages;
 use crate::problems::{posting_cap_code, problem_refusal_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
 pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
-// A consent to an older Privacy notice is answered as on a Problem's page.
-pub use super::proposing_outcome::accept_privacy_notice_first;
+pub use crate::http::site_pages::accept_privacy_notice_first;
 
 /// The page of the first step, which asks for the address of the **Repository**.
 const FIRST_STEP: &str = "/publicar/solucion";
@@ -40,7 +41,7 @@ const PROBLEM_SECTION: &str = "#problema";
 
 /// To the login page, which then leads back to the first step: nobody is logged in.
 pub fn log_in_first() -> Response {
-    see_other("/entrar?destino=publicar-solucion".to_owned())
+    site_pages::log_in_first(Some(LoginDestination::SolutionPostingForm))
 }
 
 /// Back to the first step, which says the **Member** is **Blocked** and whom to write to.

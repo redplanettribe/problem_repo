@@ -17,8 +17,8 @@ use super::requests::VoteForm;
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::solutions::{solution_number_path, solution_path};
 
-/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
+pub use crate::http::site_pages::accept_privacy_notice_first;
+pub use crate::http::site_pages::log_in_to_return_to as log_in_first;
 
 /// The code a refusal of a **Blocked** **Member** carries, for the page to say so.
 const BLOCKED: &str = "voto-bloqueado";
@@ -115,16 +115,6 @@ pub fn blocked(from: &VotedFrom, on: &VotedOn<'_>) -> Response {
     see_other(back(from, on, Some(BLOCKED)))
 }
 
-/// To the login page, which then leads back to the post's page: nobody is logged in.
-pub fn log_in_first(post: PostNumber) -> Response {
-    see_other(format!("/entrar?destino={}", name_on_the_site(post)))
-}
-
-/// To the page that asks the **Member** to accept the **Privacy notice** in force first.
-pub fn accept_privacy_notice_first() -> Response {
-    see_other(RECONSENT_PAGE.to_owned())
-}
-
 /// To the page of the number the pill named, which renders the `404` page: no post of the kind
 /// anyone can see has it, so one hidden while the page was open looks like one that never
 /// existed.
@@ -140,9 +130,8 @@ const fn list_path(kind: PostKind) -> &'static str {
     }
 }
 
-/// `problema-<number>` or `solucion-<number>`: the id of the post's card in a list, and the code
-/// of its page among the places a login returns to.
-fn name_on_the_site(post: PostNumber) -> String {
+/// `problema-<number>` or `solucion-<number>`: the id of the post's card in a list.
+fn card_id(post: PostNumber) -> String {
     let kind = match post.kind {
         PostKind::Problem => "problema",
         PostKind::Solution => "solucion",
@@ -169,11 +158,11 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, error: Option<&str>) -> String {
     match from {
         VotedFrom::List(list) => {
             let address = list.address(post.kind, error);
-            format!("{address}#{}", name_on_the_site(post))
+            format!("{address}#{}", card_id(post))
         }
         VotedFrom::HomePage => {
             let query = error.map_or_else(String::new, |error| format!("?error={error}"));
-            format!("/{query}#{}", name_on_the_site(post))
+            format!("/{query}#{}", card_id(post))
         }
         VotedFrom::PostPage => {
             let page = on

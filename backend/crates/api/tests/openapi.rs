@@ -1619,3 +1619,95 @@ fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holdi
         json!(["number", "slug", "updatedAt"])
     );
 }
+
+/// The codes `schema` can be, those of the enums nested in it included, each as often as it is
+/// stated.
+fn codes(document: &Value, schema: &Value) -> Vec<String> {
+    if let Some(reference) = schema["$ref"].as_str() {
+        let nested = document.pointer(reference.trim_start_matches('#'));
+        return codes(document, nested.expect("a $ref names a schema"));
+    }
+    if let Some(nested) = schema["oneOf"].as_array() {
+        return nested
+            .iter()
+            .flat_map(|schema| codes(document, schema))
+            .collect();
+    }
+    let stated = schema["enum"].as_array().expect("a set holds only enums");
+    stated
+        .iter()
+        .map(|code| code.as_str().expect("a code is a string").to_owned())
+        .collect()
+}
+
+/// Every set of outcome codes a page of the site can receive, by the name of its schema, which
+/// ends in `PageError` or `PageNotice` (ADR 0028).
+fn page_sets(document: &Value) -> Vec<(String, Vec<String>)> {
+    let schemas = document["components"]["schemas"].as_object().unwrap();
+    schemas
+        .iter()
+        .filter(|(name, _)| name.ends_with("PageError") || name.ends_with("PageNotice"))
+        .map(|(name, schema)| (name.clone(), codes(document, schema)))
+        .collect()
+}
+
+/// The codes `stated` holds more than once.
+fn repeated(mut stated: Vec<String>) -> Vec<String> {
+    stated.sort_unstable();
+    let mut repeated: Vec<String> = stated
+        .windows(2)
+        .filter(|pair| pair[0] == pair[1])
+        .map(|pair| pair[0].clone())
+        .collect();
+    repeated.dedup();
+    repeated
+}
+
+#[test]
+fn no_outcome_code_is_stated_twice_within_one_pages_set() {
+    let sets = page_sets(&document());
+
+    assert!(!sets.is_empty());
+    for (page, stated) in sets {
+        assert_eq!(repeated(stated), [""; 0], "{page}");
+    }
+}
+
+#[test]
+fn a_code_two_nested_enums_state_is_found_as_repeated() {
+    let document = json!({ "components": { "schemas": {
+        "SomePageError": { "oneOf": [
+            { "$ref": "#/components/schemas/TextCode" },
+            { "$ref": "#/components/schemas/CapCode" },
+        ] },
+        "TextCode": { "type": "string", "enum": ["titulo", "limite"] },
+        "CapCode": { "type": "string", "enum": ["limite"] },
+    } } });
+
+    let sets = page_sets(&document);
+
+    assert_eq!(sets.len(), 1);
+    assert_eq!(repeated(sets[0].1.clone()), ["limite"]);
+}
+
+#[test]
+fn the_profile_pages_outcome_codes_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("ProfilePageError"),
+        [
+            "pesada",
+            "ilegible",
+            "ocupado",
+            "bloqueado",
+            "limite-sitio",
+            "limite-diario"
+        ]
+    );
+    assert_eq!(set("ProfilePageNotice"), ["foto-guardada"]);
+}

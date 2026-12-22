@@ -16,6 +16,7 @@ use domain::members::application::{
 use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, Member, MemberId};
 use domain::problems::CapReached;
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -23,6 +24,7 @@ use uuid::Uuid;
 use super::avatar_outcome;
 use super::login_cookie::login_token;
 use super::login_outcome;
+use super::outcome_codes::{ProfilePageError, ProfilePageNotice};
 use super::requests::{ConsentForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
 use super::responses::{AvatarSettingResponse, CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
@@ -31,6 +33,7 @@ use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
 use crate::http::redirect::see_other;
+use crate::http::site_pages;
 use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 // Through the Images feature's surface: the cleaner and the cap's read are pictures' business.
 use crate::images::{Cleaning, MeasuredCleaner, avatar_change_cap_reached};
@@ -42,12 +45,18 @@ use crate::members::infrastructure::{
 use crate::members::{CONSENT_VERSION, CurrentMember};
 use crate::solutions;
 
+/// The outcome codes of the feature's pages, which no route returns: a `303` carries one in its
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(ProfilePageError, ProfilePageNotice)))]
+struct OutcomeCodes;
+
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 ///
 /// The upload's own body limit sits above the 10 MiB Next.js forwards, as the Image's does, so
 /// that Rust decides what is too heavy, not axum's 2 MB default.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(set_avatar))
         .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
         .routes(routes!(remove_avatar))
@@ -710,15 +719,13 @@ async fn leave_the_site(
 /// centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
 /// and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
 /// `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
-/// `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
-/// 8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
-/// it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
-/// `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
-/// `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
-/// `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
-/// counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
-/// and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
-/// outcome, the sizes in and out and the time the decode took, never the file's name.
+/// `/privacidad/aceptar`. The rest lead to `/perfil`, with a code of `ProfilePageError` as
+/// `error`: the Member is Blocked; the file is refused; the whole site's cap on uploads is
+/// reached; the Member's own cap on changes is, with the wait rounded up as `minutos=<n>` or
+/// `horas=<n>`. A refused file counts toward no cap. Set, the old Avatar's address answers `404`
+/// and its object is deleted, and `Location` is `/perfil` with a code of `ProfilePageNotice` as
+/// `aviso`. The log line of an upload holds its outcome, the sizes in and out and the time the
+/// decode took, never the file's name.
 #[utoipa::path(
     post,
     path = "/me/avatar",
@@ -729,9 +736,10 @@ async fn leave_the_site(
     responses(
         (
             status = SEE_OTHER,
-            description = "The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; \
-                           or it was refused and `Location` is the login page, the page that \
-                           asks to accept the Privacy notice, or `/perfil` with an `error`.",
+            description = "The Avatar was set, and `Location` is `/perfil` with an `aviso` of \
+                           `ProfilePageNotice`; or it was refused and `Location` is the login \
+                           page, the page that asks to accept the Privacy notice, or `/perfil` \
+                           with an `error` of `ProfilePageError`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
         (
@@ -767,7 +775,7 @@ async fn set_avatar(
     } = read_upload(multipart).await?;
     let Some(CurrentMember(member)) = member else {
         log_avatar_upload(None, "logged-out", file_bytes, None);
-        return Ok(avatar_outcome::log_in_first());
+        return Ok(site_pages::log_in_first(None));
     };
     let request = SetAvatarRequest {
         member: &member,
@@ -807,9 +815,9 @@ async fn set_avatar(
             }
             Ok(avatar_outcome::saved())
         }
-        Err(SetAvatarError::ConsentNotCurrent) => Ok(avatar_outcome::accept_privacy_notice_first()),
+        Err(SetAvatarError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(SetAvatarError::Blocked) => Ok(avatar_outcome::blocked()),
-        Err(SetAvatarError::NoMember) => Ok(avatar_outcome::log_in_first()),
+        Err(SetAvatarError::NoMember) => Ok(site_pages::log_in_first(None)),
         Err(SetAvatarError::CapReached(reached)) => Ok(avatar_outcome::cap_reached(reached)),
         Err(SetAvatarError::Refused(refusal)) => Ok(avatar_outcome::refused(refusal)),
         // The store logged why; to the browser it is the site's failure, as storage's is.
@@ -899,7 +907,7 @@ async fn remove_avatar(
     member: Option<CurrentMember>,
 ) -> Result<Response, AppError> {
     let Some(CurrentMember(member)) = member else {
-        return Ok(avatar_outcome::log_in_first());
+        return Ok(site_pages::log_in_first(None));
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let member_id = member.id();
