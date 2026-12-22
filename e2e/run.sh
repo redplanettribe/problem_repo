@@ -2797,8 +2797,14 @@ expect_long_descriptions() {
     done
     expect_field description "${long_solution}"
     expect_field problem_description "${long_problem}"
-    # As the browser sends them next.
-    fill description "$(with_browser_line_breaks "${long_solution}")"
+}
+
+# Checks the two long descriptions in the form read last, then writes their line breaks as the browser
+# does when it sends them next, whether the field is shown or hidden.
+expect_and_resend_long_descriptions() {
+    expect_long_descriptions
+    form_has description
+    E2E_FORM_VALUES[E2E_FIELD]="$(with_browser_line_breaks "${long_solution}")"
     form_has problem_description
     E2E_FORM_VALUES[E2E_FIELD]="$(with_browser_line_breaks "${long_problem}")"
 }
@@ -2809,20 +2815,20 @@ long_problem="$(long_text "La basura se quedó aquí: ¿quién avisó?")"
 fill description "$(with_browser_line_breaks "${long_solution}")"
 fill problem_description "$(with_browser_line_breaks "${long_problem}")"
 switch_problem_section "Volver a buscar un Problema"
-expect_long_descriptions
+expect_and_resend_long_descriptions
 search_in_the_form turnos
-expect_long_descriptions
+expect_and_resend_long_descriptions
 choose_problem 5
-expect_long_descriptions
+expect_and_resend_long_descriptions
 switch_problem_section "No encuentro el Problema"
-expect_long_descriptions
+expect_and_resend_long_descriptions
 file_under "" "turnos, Filas"
 press
 expect_location '&error=categoria&'
 follow
 [[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "the form says how to recover a text it holds"
 read_form where_to_use
-expect_long_descriptions
+expect_and_resend_long_descriptions
 expect_field name "${typed_name}"
 expect_new_problem_fields
 file_under "salud comunidad" "turnos, Filas"

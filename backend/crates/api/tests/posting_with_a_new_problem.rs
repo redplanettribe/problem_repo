@@ -494,14 +494,14 @@ fn long_text(line: &str, characters: usize) -> String {
     format!("{text}.").replace('\n', "\r\n")
 }
 
-/// The whole form of [`MAP`] with those two descriptions, as the browser writes it and as a refusal
+/// The whole form of [`MAP`] with those two descriptions and `tags`, as the browser writes it and as a refusal
 /// carries it back, without the fields `left_out`.
-fn long_form(solution: &str, problem: &str, left_out: &[&str]) -> (String, String) {
+fn long_form(solution: &str, problem: &str, tags: &str, left_out: &[&str]) -> (String, String) {
     let fields = [
         ("name", "Mapa de la basura"),
         ("description", solution),
         ("where_to_use", "https://mapa.example.org/quito"),
-        ("tags", "Reciclaje, rutas, niñez"),
+        ("tags", tags),
         ("problem_title", "No pasa el camión"),
         ("problem_description", problem),
         ("problem_place", "Guamaní"),
@@ -534,7 +534,7 @@ async fn a_duplicate_with_two_descriptions_of_full_length_comes_back_with_every_
         .posted_ago(Duration::minutes(2));
     let his = with_problem(&pool, &jose, same).await;
 
-    let (sent, back) = long_form(&solution, &problem, &[]);
+    let (sent, back) = long_form(&solution, &problem, "Reciclaje, niñez", &[]);
     let refused = post_standalone_solution_as(&pool, &jose, &sent).await;
 
     assert_sent_to(
@@ -556,12 +556,8 @@ async fn a_refusal_leaves_out_only_the_text_an_address_cannot_hold(pool: PgPool)
         (&endless, &ordinary, &["description"]),
         (&endless, &endless, &["description", "problem_description"]),
     ] {
-        let (sent, back) = long_form(solution, problem, left_out);
         // Refused for its Tags, whatever the texts.
-        let (sent, back) = (
-            sent.replace("tags=", "tags=%23mal%2C"),
-            back.replace("tags=", "tags=%23mal%2C"),
-        );
+        let (sent, back) = long_form(solution, problem, "#mal, niñez", left_out);
         let refused = post_standalone_solution_as(&pool, &jose, &sent).await;
         let error = "etiqueta-forma&etiqueta=%23mal";
         assert_sent_to(
