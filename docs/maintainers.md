@@ -496,7 +496,7 @@ Losing or replacing it voids the list: every departed **Blocked** **Login** on i
 
 The **Categories** are a fixed list that maintainers own ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)): the table `categories`, filled by migrations, never by the seed or a command.
 Each has a slug that is in every address and never changes, a Spanish name that may, and a position in the list.
-A **Category** is never deleted while a **Problem** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
+A **Category** is never deleted while a **Problem** or a **Solution** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
 
 Both changes are a new migration in `backend/migrations/` in a pull request, as any schema change is ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)); a migration already on `main` is never edited.
 Begin it with the `SET LOCAL lock_timeout` and `statement_timeout` lines the other migrations carry, run `just gen` after writing it, and `just check`.

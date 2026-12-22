@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems**, **Solutions**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems**, **Solutions**, **Members**, **Votes**, **Categories**, **Tags**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -178,7 +178,7 @@ In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` a
 | `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
 
 The public ones above are no **Solution** of the seed, so each can be posted.
-These are the sample **Solutions**' own, so giving one on a **Problem** it does not address leads to the confirmation that it does too:
+These are the sample **Solutions**' own, so giving one on a **Problem** it does not address leads to the confirmation that it does too, and giving one at `/publicar/solucion` leads to that **Solution's** page:
 
 | Address | The sample **Solution** |
 |---|---|

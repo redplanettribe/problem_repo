@@ -32,8 +32,12 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
   A **Member** files a **Problem** under one to three **Categories** and may give it up to six **Tags**; the list narrows by either, and keyword search finds a **Problem** by them ([spec #311](https://github.com/redplanettribe/problem_repo/issues/311)).
 - **A Member posts a Solution.**
   A **Solution** has a public source **Repository** and **addresses** at least one **Problem** on the site, and each **Problem's** page lists its **Solutions**; its poster edits and removes it, and adds up to three **Images** to it, and a **Member's** **Public page** lists the **Solutions** they posted.
-  Search finds **Solutions** apart from **Problems**, by their name, their **Repository's** path and their description, and a list of every **Solution** narrows by the **Categories** of the **Problems** each addresses.
+  Search finds **Solutions** apart from **Problems**, by their name, their **Repository's** path and their description, and one list holds every **Solution**.
   With it the site is open for posting, ready to be announced in Quito ([spec #333](https://github.com/redplanettribe/problem_repo/issues/333)).
+- **Solutions beside Problems, and Votes on them.**
+  A **Member** gives a **Solution** a **Vote**, which says it deserves to be used, and the list of every **Solution** can be ordered by **Votes**: this is what the roadmap called "Rating Solutions".
+  A **Solution** carries **Categories** and **Tags** of its own, by which its list narrows and search finds it.
+  A **Member** posts one starting from its **Repository**, for a **Problem** on the site or a new one written in the same form, and the home page shows the most voted **Problems** and **Solutions** side by side ([spec #402](https://github.com/redplanettribe/problem_repo/issues/402)).
 
 ## Now
 
@@ -51,7 +55,6 @@ Committed, and built once the site is open for posting, when the catalogue has c
 Wanted, in no order, and not yet specified.
 
 - A **Member** offers to help with a **Problem** or a **Solution**.
-- Rating **Solutions**.
 - Linking a GitHub account to a **Member**.
 - Links to a **Solution's** social networks, and the roles of the people behind it.
 - Search by meaning rather than by keyword, and then a feed that follows a **Member's** preferences.
