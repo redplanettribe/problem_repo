@@ -1188,6 +1188,16 @@ expect_page '<a href="/entrar?destino=solucion-para-5">Entra para proponer una S
 expect_no_proposing_field nobody
 pass
 
+UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
+
+# Opens $1 and checks that it shows the generic refusal above its title, no other, and its form.
+expect_unknown_refusal() {
+    open_page "$1"
+    local above_heading="${E2E_BODY%%<h1>*}" shown="${E2E_BODY%%</footer>*}"
+    [[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "$1 shows no generic refusal above its title"
+    [[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "$1 shows a second refusal"
+}
+
 check "the login page, and the code page of a browser that asked for no code, show one generic line at their top for an unknown error"
 expect_unknown_refusal '/entrar?error=no-existe'
 read_form email
@@ -1279,16 +1289,6 @@ expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».'
 # The seed's Tags carried by the most visible posts, of either kind, lead the line.
 expect_page '>Las más usadas: sin respuesta, buses, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
 pass
-
-UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
-
-# Opens $1 and checks that it shows the generic refusal above its title, no other, and its form.
-expect_unknown_refusal() {
-    open_page "$1"
-    local above_heading="${E2E_BODY%%<h1>*}" shown="${E2E_BODY%%</footer>*}"
-    [[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "$1 shows no generic refusal above its title"
-    [[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "$1 shows a second refusal"
-}
 
 check "/publicar shows one generic line at its top for an unknown error, over the form"
 expect_unknown_refusal '/publicar?error=no-existe'
