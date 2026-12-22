@@ -50,18 +50,20 @@ export type SolutionPostingPageError =
 /** The same, to the form it leads to. */
 export type SolutionPostingFormPageError =
   components["schemas"]["SolutionPostingFormPageError"];
-/** Why what a form of a Solution holds was refused, a group of codes every one of those forms has. */
+/** Why what a form of a Solution holds was refused, a group of codes the set of every such form nests. */
 export type SolutionFieldsCode = components["schemas"]["SolutionFieldsCode"];
-/** Why the new Problem written in that form was refused, another. */
+/** Why the new Problem written in a Solution's form was refused, a group SolutionPostingFormPageError
+ * nests. */
 export type NewProblemCode = components["schemas"]["NewProblemCode"];
-/** Those of a rule a Solution's text breaks, a group the first nests. */
+/** Those of a rule a Solution's text breaks, a group SolutionFieldsCode nests. */
 export type SolutionTextCode = components["schemas"]["SolutionTextCode"];
 /** Why the check of a Repository was refused, a group the first steps nest. */
 export type RepositoryCheckCode = components["schemas"]["RepositoryCheckCode"];
-/** Why a Repository checked before cannot be posted, another. */
+/** Why a Repository checked before cannot be posted, a group the first steps nest too. */
 export type UnusableRepositoryCode =
   components["schemas"]["UnusableRepositoryCode"];
-/** Why the second step cannot go on, the last one included, which the step's read answers too. */
+/** Why the second step cannot go on, UnusableRepositoryCode included, which the step's read answers
+ * too. */
 export type ProposalRefusal = components["schemas"]["ProposalRefusal"];
 /** The caps on saying that a Solution addresses a Problem, another. */
 export type StatementCapCode = components["schemas"]["StatementCapCode"];

@@ -34,7 +34,7 @@ const FIELD_IDS = {
 // The codes of a cap, by the posting form's sentence. No field is to be changed.
 const cap = <Copy extends string>(copy: Copy) => ({ copy, field: null });
 
-const DUPLICATE = "duplicate";
+const DUPLICATE = Symbol("the Problem it repeats");
 
 /** What the fields show for each code that refuses the new Problem: the posting form's sentence of
  * the same refusal and the field it is about, or the Problem it repeats. */
@@ -123,7 +123,7 @@ export async function NewProblemFields({
               <p>{t("duplicateUnavailable")}</p>
             ) : (
               <>
-                <p>{t(DUPLICATE)}</p>
+                <p>{t("duplicate")}</p>
                 {/* In a new tab, so reading it does not lose what was typed. */}
                 <Link
                   className="problem-choice-title"

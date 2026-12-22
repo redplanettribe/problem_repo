@@ -1184,7 +1184,8 @@ export interface paths {
          *     blank has no title. Once the Solution's own fields keep their rules, the Problem's text breaks
          *     one. Once no cap on Solutions is reached, the Member already posted a Problem with the same title
          *     and description, however long ago, a Hidden one included: its number travels as `numero`, the one
-         *     the Solution may address in its place. Then a cap on posting Problems is reached, with its wait.
+         *     the Solution may address in its place, unless it is Hidden. Then a cap on posting Problems is
+         *     reached, with its wait. The cap on new Tags is judged last, and leads to the form as above.
          *     Each post counts toward the caps of its own kind, and a new Tag counts once.
          *
          *     A Solution posted, with a new Problem or not, is answered with its own page,
@@ -2510,8 +2511,8 @@ export interface components {
          */
         ProposalPageError: components["schemas"]["SolutionFieldsCode"];
         /**
-         * @description Why the second step of proposing a **Solution** cannot go on: what its read answers, and the code
-         *     the page of the first step takes as its `error`.
+         * @description Why the second step of posting a **Solution**, wherever it started, cannot go on: what its read
+         *     answers, and the code the page of the first step takes as its `error`.
          */
         ProposalRefusal: components["schemas"]["UnusableRepositoryCode"] | components["schemas"]["AddressingSolutionCode"];
         /**

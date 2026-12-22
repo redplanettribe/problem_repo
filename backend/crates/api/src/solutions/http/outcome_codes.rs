@@ -231,7 +231,7 @@ pub enum ProblemChoiceCode {
 /// `problema-`, since this form has a description and caps of the **Solution's** too.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum NewProblemCode {
-    /// The request names a **Problem** on the site too, and does not say which of the two its form
+    /// The request has the number of a **Problem** too, whether or not one has it, and does not say which of the two its form
     /// shows. The form of the site always says it, so only a request made by hand has this. Judged
     /// before what was typed.
     #[serde(rename = "problema-doble")]
@@ -253,7 +253,7 @@ pub enum NewProblemCode {
     PlaceTooLong,
     /// The **Member** already posted a **Problem** with the same title and description, however long
     /// ago, a **Hidden** one included. Its number travels with the code: the **Solution** may address
-    /// that one in its place. Not sent when the same **Repository** was posted with it within the last
+    /// that one in its place, unless it is **Hidden**. Not sent when the same **Repository** was posted with it within the last
     /// 10 minutes, which is answered as a success.
     #[serde(rename = "problema-duplicado")]
     Duplicate,
@@ -354,8 +354,8 @@ pub enum RepositoryCheckCode {
     HostCouldNotAnswer,
 }
 
-/// Why the second step of proposing a **Solution** cannot go on: what its read answers, and the code
-/// the page of the first step takes as its `error`.
+/// Why the second step of posting a **Solution**, wherever it started, cannot go on: what its read
+/// answers, and the code the page of the first step takes as its `error`.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum ProposalRefusal {
