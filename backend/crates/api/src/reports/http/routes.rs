@@ -136,7 +136,7 @@ async fn send_report(
 /// and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
 /// emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
 /// `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
-/// is answered to the Solution's page with `aviso=reporte`, and so is one that fills the
+/// is answered to the Solution's page with an `aviso` of `SolutionPageNotice`, and so is one that fills the
 /// honeypot, which is discarded, and a second one of the same Solution from the same client
 /// within 24 hours, which is not stored twice. The checks run in the order of a Report about a
 /// Problem: a number no visible Solution has is answered to `/soluciones/<number>`, which renders
@@ -153,7 +153,7 @@ async fn send_report(
         (
             status = SEE_OTHER,
             description = "The Report was received and `Location` is the Solution's page with \
-                           `aviso=reporte`; or it was refused and `Location` is the Report \
+                           an `aviso`; or it was refused and `Location` is the Report \
                            form with an `error`; or no visible Solution has the number and \
                            `Location` is `/soluciones/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),

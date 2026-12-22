@@ -12,6 +12,7 @@ const TAG = "etiqueta";
 const USERNAME = "nombre";
 /** The site writes this one too, when the second step of proposing leads back to the first. */
 export const ADDRESSING_SOLUTION = "solucion";
+const ADDRESSED_PROBLEM = "problema";
 
 // No wait is longer than a day, which the login page says in minutes: four digits.
 const COUNT = /^[1-9][0-9]{0,3}$/;
@@ -44,6 +45,11 @@ export function postedBeforeIn(query: Query): number | null {
 /** The number of the Solution that already addresses the Problem it was proposed for. */
 export function addressingSolutionIn(query: Query): number | null {
   return numberIn(query[ADDRESSING_SOLUTION]);
+}
+
+/** The number of the Problem that the Solution it was picked for already addresses. */
+export function addressedProblemIn(query: Query): number | null {
+  return numberIn(query[ADDRESSED_PROBLEM]);
 }
 
 // How much of the Tag a refusal names a page shows: the API cuts it to 40 characters already, and

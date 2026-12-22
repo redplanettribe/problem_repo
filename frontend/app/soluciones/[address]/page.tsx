@@ -8,6 +8,7 @@ import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
 import { RepositoryLink } from "@/components/repository-link";
 import { SolutionFiling } from "@/components/solution-filing";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   VOTE_ERRORS,
   VoteRefusedNotice,
@@ -21,29 +22,29 @@ import {
   solutionImageFormPath,
 } from "@/lib/api/images";
 import { currentMember } from "@/lib/api/members";
+import type { HiddenPostCode } from "@/lib/api/problems";
 import { solutionReportFormPath } from "@/lib/api/reports";
 import {
   logInToSolutionPath,
   solutionEditFormPath,
+  type SolutionPageError,
+  type SolutionPageNotice,
   solutionPath,
   solutionRemovalFormPath,
 } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { isKeyOf } from "@/lib/is-key-of";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { OPERATOR_EMAIL } from "@/lib/operator";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { solutionAt } from "@/lib/solution-address";
 import { solutionListPath } from "@/lib/solution-list-address";
 import { AddressedProblems } from "./_components/addressed-problems";
-import { AddressingBlock } from "./_components/addressing-block";
+import {
+  ADDRESSING_ERRORS,
+  AddressingBlock,
+} from "./_components/addressing-block";
 
-// What the API's 303 says in `aviso` once something was done, and the line the page says it with,
-// as a Problem's page does: `reporte` once it received a Report, stored or not, `editado` once
-// its poster saved the edit form, changed or not, `solucion-publicada` once it was posted from its
-// Repository and not from a Problem's page, which says so itself,
-// `solucion-y-problema-publicados` once a new Problem was posted with it, `imagen-agregada` and `imagen-eliminada` once
-// an Image was added or deleted, and `solucion-enlazada` once a Member said in the block here that
-// it addresses another Problem.
+// The line the page says each notice with.
 const NOTICES = {
   reporte: "reported",
   editado: "edited",
@@ -52,7 +53,19 @@ const NOTICES = {
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",
-} as const;
+} as const satisfies OutcomeCopy<SolutionPageNotice>;
+
+const HIDDEN_ERRORS = {
+  "edicion-oculto": "editHidden",
+} as const satisfies OutcomeCopy<HiddenPostCode>;
+
+// The whole set, which tells an unknown code, as on a Problem's page: every block reads the same
+// `error`, each against its own part, so only the page can say that none knows it.
+const ERRORS = {
+  ...ADDRESSING_ERRORS,
+  ...VOTE_ERRORS,
+  ...HIDDEN_ERRORS,
+} as const satisfies OutcomeCopy<SolutionPageError>;
 
 export async function generateMetadata({
   params,
@@ -116,26 +129,30 @@ export default async function SolutionPage({
   // A Member who declines a new Privacy notice still reads a Solution they posted, to reach its
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, solution.postedByMe);
-  const { aviso, error } = query;
+  const { error } = query;
   const { repository, whereToUse, editedAt } = solution;
-  const notice = isKeyOf(NOTICES, aviso) ? t(NOTICES[aviso]) : null;
-  // The API sends the browser here with `error=edicion-oculto` when the edit was refused because
-  // the Solution is Hidden, which only its poster reads.
-  const editHidden = solution.hidden && error === "edicion-oculto";
+  const notice = readOutcome(NOTICES, query.aviso).copy;
+  const { unknown } = readOutcome(ERRORS, error);
+  // Not once it is shown again, when an old address would be wrong.
+  const hiddenError = solution.hidden
+    ? readOutcome(HIDDEN_ERRORS, error).copy
+    : null;
   const editable = solution.postedByMe && !solution.hidden;
   const imageAddable = offersImageAdding(solution);
-  // As on a Problem's page: a Blocked Member's refused press of the pill comes back here.
-  const voteBlocked = member !== null && error === "voto-bloqueado";
+  // As on a Problem's page, only somebody logged in can have pressed the pill.
+  const voteError =
+    member !== null ? readOutcome(VOTE_ERRORS, error).copy : null;
   return (
     <main className="page">
+      {unknown && <UnknownRefusal />}
       {notice !== null && (
         <p className="form-status" role="status">
-          {notice}
+          {t(notice)}
         </p>
       )}
-      {editHidden && (
+      {hiddenError !== null && (
         <p className="form-status" role="status">
-          {t("editHidden")}
+          {t(hiddenError)}
         </p>
       )}
       {solution.hidden && (
@@ -148,9 +165,7 @@ export default async function SolutionPage({
           })}
         </p>
       )}
-      {voteBlocked && (
-        <VoteRefusedNotice copy={VOTE_ERRORS["voto-bloqueado"]} />
-      )}
+      {voteError !== null && <VoteRefusedNotice copy={voteError} />}
       <p className="back-link">
         <Link href={solutionListPath()}>{t("back")}</Link>
       </p>

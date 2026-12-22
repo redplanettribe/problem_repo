@@ -1,13 +1,104 @@
-//! The groups of outcome codes that forms about a **Solution** are refused with, which the sets of
-//! the pages that receive them nest (ADR 0028): so far a **Problem's** page, whose set is in the
-//! Problems feature. When a code is sent is said on its variant.
+//! The outcome codes a **Solution's** page can receive, one enum per kind (ADR 0028), and the
+//! groups of codes that forms about a **Solution** are refused with, which the sets of the pages
+//! that receive them nest: this one's, and that of a **Problem's** page, which is in the Problems
+//! feature. When a code is sent is said on its variant.
 
 use domain::problems::CapReached;
 use domain::solutions::WithdrawalRefusal;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::problems::PostingCapCode;
+use crate::http::redirect::{OutcomeCode, OutcomeKind};
+use crate::problems::{HiddenPostCode, PostingCapCode, VoteCode};
+
+/// Why a form that leads to the page of a **Solution** was refused. The browser does not send the
+/// fragment, so every block of the page reads the same `error`: each has an enum of its own here.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum SolutionPageError {
+    /// The **Solution** was not said to address another **Problem**, which the block "¿Atiende otro
+    /// Problema?" says.
+    Addressing(AddressingCode),
+    /// The pill of the page was pressed, and its **Vote** neither cast nor withdrawn.
+    Vote(VoteCode),
+    /// What its poster sent would change a **Hidden** **Solution**.
+    Edit(HiddenPostCode),
+}
+
+impl OutcomeCode for SolutionPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+/// What was done just before the browser was sent to the page of a **Solution**. The Images and the
+/// Reports features send theirs too.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum SolutionPageNotice {
+    /// The site received a **Report** about it, stored or not, so that a script cannot tell which.
+    #[serde(rename = "reporte")]
+    Reported,
+    /// Its poster saved the edit form, whether or not it changed anything.
+    #[serde(rename = "editado")]
+    Edited,
+    /// The **Member** posted it from its **Repository**, for a **Problem** on the site, or the same
+    /// one within the last 10 minutes. One posted from a **Problem's** page leads to that page.
+    #[serde(rename = "solucion-publicada")]
+    Posted,
+    /// The same, with a new **Problem** posted with it.
+    #[serde(rename = "solucion-y-problema-publicados")]
+    PostedWithProblem,
+    /// Its poster added an **Image**.
+    #[serde(rename = "imagen-agregada")]
+    ImageAdded,
+    /// Its poster deleted an **Image**.
+    #[serde(rename = "imagen-eliminada")]
+    ImageDeleted,
+    /// A **Member** said on the page that it addresses another **Problem**, or said the same within
+    /// the last 10 minutes.
+    #[serde(rename = "solucion-enlazada")]
+    AddressesAnother,
+}
+
+impl OutcomeCode for SolutionPageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// Why the block "¿Atiende otro Problema?" of a **Solution's** page sent back the **Problem** picked.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum AddressingCode {
+    /// There is no **Problem** to say it of.
+    Problem(ProblemChoiceCode),
+    /// The **Member** may not say it at all.
+    Form(SolutionFormCode),
+    /// It was said of the **Problem** before.
+    Addressed(AddressedProblemCode),
+    /// A cap on saying that a **Solution** addresses a **Problem** is reached.
+    StatementCap(StatementCapCode),
+}
+
+/// Why the **Problem** chosen on the site for a **Solution** was refused, at the block of a
+/// **Solution's** page and in the form that posts one from its **Repository**.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum ProblemChoiceCode {
+    /// The form names none, or no number one could have.
+    #[serde(rename = "problema")]
+    NoneChosen,
+    /// Nobody can see it: it is **Hidden**, **Removed** or never was, which the person is not told
+    /// apart.
+    #[serde(rename = "problema-no-disponible")]
+    Unavailable,
+}
+
+/// Why the **Problem** picked at the block of a **Solution's** page needs no statement. Not
+/// [`ProposalRefusal::AlreadyAddresses`], though spelled the same: there the **Problem** is the
+/// page's, and what travels with the code is the **Solution's** number.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum AddressedProblemCode {
+    /// The **Solution** already addresses it, whoever said so, unless the same **Member** did within
+    /// the last 10 minutes, which is answered as a success. Its number travels with the code.
+    #[serde(rename = "ya-atiende")]
+    AlreadyAddresses,
+}
 
 /// Why the block "Proponer una Solución" of a **Problem's** page sent back what a step of proposing
 /// one sent: the check of its **Repository**, the post or the statement that one addresses the

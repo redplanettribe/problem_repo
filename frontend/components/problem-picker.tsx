@@ -6,15 +6,20 @@ import {
   searchedProblems,
 } from "@/components/problem-search";
 import type { Problem } from "@/lib/api/problems";
-import { SOLUTION_POSTING_FORM_PATH } from "@/lib/api/solutions";
-import { isKeyOf } from "@/lib/is-key-of";
+import {
+  type ProblemChoiceCode,
+  SOLUTION_POSTING_FORM_PATH,
+} from "@/lib/api/solutions";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { NEW_PROBLEM, PROBLEM_SECTION_FIELD } from "@/lib/solution-form-values";
+
+const UNAVAILABLE = "problema-no-disponible" satisfies ProblemChoiceCode;
 
 // The codes about the Problem that a refused post comes back with.
 const ERRORS = {
   problema: "errors.noneChosen",
-  "problema-no-disponible": "errors.unavailable",
-} as const;
+  [UNAVAILABLE]: "errors.unavailable",
+} as const satisfies OutcomeCopy<ProblemChoiceCode>;
 
 /** The id of the Categories' field of a Solution's form. */
 export const SOLUTION_CATEGORIES_ID = "solution-categories";
@@ -68,8 +73,8 @@ export async function ProblemPicker({
   ]);
   const pickedIsFound =
     found?.items.some((problem) => problem.number === picked?.number) ?? false;
-  const refusal = pickedIsGone ? "problema-no-disponible" : code;
-  const error = isKeyOf(ERRORS, refusal) ? t(ERRORS[refusal]) : null;
+  const { copy } = readOutcome(ERRORS, pickedIsGone ? UNAVAILABLE : code);
+  const error = copy && t(copy);
   return (
     <>
       {/* The id is here, not on the part below, so that the label shows too. */}

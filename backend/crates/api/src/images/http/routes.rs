@@ -137,11 +137,12 @@ async fn add_image(
 /// Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent
 /// is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
 /// `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
-/// number: `/soluciones/<number>`. The Solution is Hidden: its page with
-/// `error=edicion-oculto`. It already holds three Images: the form,
+/// number: `/soluciones/<number>`. The Solution is Hidden: its page with an
+/// `error` of `SolutionPageError`. It already holds three Images: the form,
 /// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an
 /// `error` of `ImagePageError`, as for a Problem. An Image added marks the Solution
-/// edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
+/// edited and is answered with its page, `/soluciones/<number>-<slug>`, with an `aviso` of
+/// `SolutionPageNotice`.
 #[utoipa::path(
     post,
     path = "/{number}/images",
@@ -154,7 +155,7 @@ async fn add_image(
         (
             status = SEE_OTHER,
             description = "The Image was added, and `Location` is the Solution's page with \
-                           `aviso=imagen-agregada`; or it was refused and `Location` is the login \
+                           an `aviso`; or it was refused and `Location` is the login \
                            page, the page that asks to accept the Privacy notice, the edit page \
                            or the Solution's page with an `error`, the form with or without an \
                            `error`, or `/soluciones/<number>`.",
@@ -461,7 +462,7 @@ async fn delete_image(
 /// Blocked or not, and whether the Solution is Hidden or not; the Image is gone from the
 /// Solution's read, both its addresses answer `404` at once, its two objects are deleted from
 /// the store, and the Solution is marked edited. Answers
-/// `/soluciones/<number>-<slug>?aviso=imagen-eliminada`. Nobody is logged in:
+/// `/soluciones/<number>-<slug>` with an `aviso` of `SolutionPageNotice`. Nobody is logged in:
 /// `/entrar?destino=solucion-<number>`. No Image of a Solution this Member posted has the key,
 /// as when the button is pressed twice, or when the key is an Image of a Problem:
 /// `/soluciones/<number>`.
@@ -479,7 +480,7 @@ async fn delete_image(
         (
             status = SEE_OTHER,
             description = "The Image was deleted, and `Location` is the Solution's page with \
-                           `aviso=imagen-eliminada`; or nothing changed and `Location` is the \
+                           an `aviso`; or nothing changed and `Location` is the \
                            login page or `/soluciones/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),

@@ -16,10 +16,12 @@ use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use super::outcome_codes::{SolutionPageError, SolutionPageNotice};
 use super::requests::{
     AddressForm, ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm,
     SolutionListParams, TypedSolution,
@@ -59,9 +61,15 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(withdraw_statement))
 }
 
+/// The outcome codes the feature's pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(SolutionPageError, SolutionPageNotice)))]
+struct OutcomeCodes;
+
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(list))
         .routes(routes!(read))
         .routes(routes!(search))
@@ -721,16 +729,16 @@ async fn said_and_logged(
 /// has the number, as when it is Hidden: `/soluciones/<number>`, which renders the `404` page, or
 /// the Hidden Solution to its poster.
 ///
-/// Every other refusal returns to the block,
-/// `/soluciones/<number>-<slug>?error=<code>#otro-problema`. `problem` names no Problem, which is
-/// answered before the rules are asked: `problema`. The Member is Blocked: `bloqueado`. No Problem
-/// anyone can see has the number, as when it is Hidden or Removed: `problema-no-disponible`. The
-/// Solution already addresses it: `ya-atiende&problema=<n>`, its number. The Member's cap is
-/// reached: `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, each
-/// with the wait until one more fits, as `minutos=<n>` or `horas=<n>`.
+/// Every other refusal returns to the block, `/soluciones/<number>-<slug>#otro-problema`, with an
+/// `error` of `AddressingCode`, which `SolutionPageError` nests, before the fragment. `problem`
+/// names no Problem, which is answered before the rules are asked, the consent included. The
+/// Member is Blocked. No Problem anyone can see has the number, as when it is Hidden or Removed.
+/// The Solution already addresses it, whose number follows as `problema`. The Member's cap is
+/// reached, the one with the longest wait if more than one is: the wait until one more fits
+/// follows, as `minutos=<n>` or `horas=<n>`.
 ///
-/// Once said, `Location` is the Solution's page,
-/// `/soluciones/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same Member says
+/// Once said, `Location` is the Solution's page, `/soluciones/<number>-<slug>`, with an `aviso` of
+/// `SolutionPageNotice`, and so it is when the same Member says
 /// the same again within 10 minutes, which stores nothing more. It is undone on the Problem's page.
 #[utoipa::path(
     post,
@@ -747,7 +755,7 @@ async fn said_and_logged(
         (
             status = SEE_OTHER,
             description = "The Solution addresses the Problem, or the Member said so moments before, and \
-                           `Location` is the Solution's page with `aviso=solucion-enlazada`; or it \
+                           `Location` is the Solution's page with an `aviso`; or it \
                            was refused and `Location` is the login page, the page that asks to \
                            accept the Privacy notice, the block on the Solution's page with an \
                            `error`, or `/soluciones/<number>`.",
@@ -854,7 +862,7 @@ async fn at_visible_name(
 /// `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
 /// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
 /// where the pill was pressed, with an `error` of `VoteCode` before the fragment, which
-/// `HomePageError` and `PostListPageError` nest. No Solution anyone can see
+/// `HomePageError`, `PostListPageError` and `SolutionPageError` nest. No Solution anyone can see
 /// has the number, as when it is Hidden, even to the Member who posted it: it is
 /// `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
 #[utoipa::path(
@@ -1586,8 +1594,8 @@ async fn categories(
 /// to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit
 /// page, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has
 /// the number: it is `/soluciones/<number>`, which shows the Solution if they may see it and
-/// renders the `404` page otherwise. The Solution is Hidden: it is its page, with
-/// `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
+/// renders the `404` page otherwise. The Solution is Hidden: it is its page, with an
+/// `error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page with the
 /// code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
 /// `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one
 /// of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
@@ -1598,8 +1606,8 @@ async fn categories(
 ///
 /// A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
 /// nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
-/// Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
-/// no posting cap.
+/// Solution's page, its slug from the name now stored, with an `aviso` of
+/// `SolutionPageNotice`. An edit counts toward no posting cap.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -1612,7 +1620,7 @@ async fn categories(
         (
             status = SEE_OTHER,
             description = "The edit was saved, or changed nothing, and `Location` is the \
-                           Solution's page with `aviso=editado`; or it was refused and \
+                           Solution's page with an `aviso`; or it was refused and \
                            `Location` is the login page, the page that asks to accept the \
                            Privacy notice, the edit page with an `error`, the Solution's page \
                            with an `error`, or `/soluciones/<number>`.",

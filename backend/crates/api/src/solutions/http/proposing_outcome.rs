@@ -20,8 +20,7 @@ use domain::solutions::application::{
 use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
 use super::outcome_codes::{
-    ProposalRefusal, ProposingCode, RepositoryCheckCode, SolutionFormCode, StatementCapCode,
-    WithdrawalCode,
+    ProposalRefusal, ProposingCode, RepositoryCheckCode, SolutionFormCode, WithdrawalCode,
 };
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
@@ -284,10 +283,4 @@ fn back_to_the_block(number: i64, title: &str, refused: Refused) -> Response {
 pub fn check_refusal_code(refusal: CheckRefusal) -> String {
     let refused = Refused::from(refusal);
     with_parameter(bare_code(refused.code), refused.parameter)
-}
-
-/// The code of a refusal by the cap on statements, with its wait.
-pub fn statement_cap_code(reached: CapReached) -> String {
-    let code = bare_code(StatementCapCode::from(reached));
-    format!("{code}&{}", wait_in_query(reached.wait()))
 }

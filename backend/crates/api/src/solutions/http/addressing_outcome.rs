@@ -2,30 +2,27 @@
 //! another **Problem** (spec #402, "Saying it addresses another Problem, from the Solution's
 //! page"): that page again, with the notice or, at its block, why not.
 //!
-//! The form is a plain HTML one, so every answer is a `303` to a page of the site. The codes are
-//! those of saying it on a **Problem's** page, and the two about the **Problem** those of posting
-//! a **Solution** that starts from its **Repository**. The page is named by its current address,
-//! since the redirect from a bare number drops the query string.
+//! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal names
+//! why with a code of [`AddressingCode`]; that of a cap carries its wait, and that of a **Problem**
+//! the **Solution** already addresses its number. The page is named by its current address, since
+//! the redirect from a bare number drops the query string.
 
 use axum::response::Response;
 use domain::members::{DestinationNumber, LoginDestination};
 use domain::solutions::application::StatementRefusal;
 
 use super::address::{solution_number_path, solution_path};
-use super::proposing_outcome::statement_cap_code;
-use crate::http::redirect::see_other;
+use super::outcome_codes::{
+    AddressedProblemCode, AddressingCode, ProblemChoiceCode, SolutionFormCode, SolutionPageError,
+    SolutionPageNotice,
+};
+use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 use crate::http::site_pages;
+use crate::http::wait::wait_in_query;
 
 /// The id of the block on a **Solution's** page where a **Member** says that it addresses another
 /// **Problem**, which the page gives it, as a fragment.
 const ADDRESSING_BLOCK: &str = "#otro-problema";
-
-/// The code of a form with no **Problem** chosen.
-pub const NO_PROBLEM_CHOSEN: &str = "problema";
-
-/// The code of a **Problem** nobody can see: **Hidden**, **Removed** or one that never was, which
-/// it does not tell apart.
-pub const PROBLEM_UNAVAILABLE: &str = "problema-no-disponible";
 
 /// The block on the page of the **Solution** numbered `number`, whatever its slug: the page
 /// redirects to its current address, or renders the `404` page.
@@ -46,34 +43,47 @@ pub fn log_in_first(number: i64) -> Response {
 
 /// To the page of the **Solution**, which says that it was said to address another **Problem**.
 pub fn said(number: i64, name: &str) -> Response {
-    let page = solution_path(number, name);
-    see_other(format!("{page}?aviso=solucion-enlazada"))
+    see_other_with_code(
+        &solution_path(number, name),
+        SolutionPageNotice::AddressesAnother,
+    )
 }
 
 /// Back to the block, which asks for a **Problem**: the form named none.
 pub fn no_problem_chosen(number: i64, name: &str) -> Response {
-    back_to_the_block(number, name, NO_PROBLEM_CHOSEN)
+    problem_refused(number, name, ProblemChoiceCode::NoneChosen)
 }
 
 /// Back to the block, which says that nobody can see the **Problem**.
 pub fn problem_unavailable(number: i64, name: &str) -> Response {
-    back_to_the_block(number, name, PROBLEM_UNAVAILABLE)
+    problem_refused(number, name, ProblemChoiceCode::Unavailable)
+}
+
+fn problem_refused(number: i64, name: &str, code: ProblemChoiceCode) -> Response {
+    back_to_the_block(number, name, AddressingCode::Problem(code), None)
 }
 
 /// Back to the block, which says the **Member** is **Blocked** and whom to write to.
 pub fn blocked(number: i64, name: &str) -> Response {
-    back_to_the_block(number, name, "bloqueado")
+    let code = AddressingCode::Form(SolutionFormCode::Blocked);
+    back_to_the_block(number, name, code, None)
 }
 
 /// Back to the block, naming why the **Solution** may not be said to address the **Problem**
 /// numbered `problem`.
 pub fn not_said(number: i64, name: &str, problem: i64, refusal: StatementRefusal) -> Response {
-    let error = match refusal {
+    let (code, parameter) = match refusal {
         StatementRefusal::NoSolution => return no_solution(number),
-        StatementRefusal::AlreadyAddresses(_) => format!("ya-atiende&problema={problem}"),
-        StatementRefusal::CapReached(reached) => statement_cap_code(reached),
+        StatementRefusal::AlreadyAddresses(_) => (
+            AddressingCode::Addressed(AddressedProblemCode::AlreadyAddresses),
+            format!("problema={problem}"),
+        ),
+        StatementRefusal::CapReached(reached) => (
+            AddressingCode::StatementCap(reached.into()),
+            wait_in_query(reached.wait()),
+        ),
     };
-    back_to_the_block(number, name, &error)
+    back_to_the_block(number, name, code, Some(parameter))
 }
 
 /// To the page of the number, which renders the `404` page, or a **Hidden** **Solution** to its
@@ -82,7 +92,15 @@ pub fn no_solution(number: i64) -> Response {
     see_other(solution_number_path(number))
 }
 
-fn back_to_the_block(number: i64, name: &str, error: &str) -> Response {
+/// To the block, told `code` and what travels beside it.
+fn back_to_the_block(
+    number: i64,
+    name: &str,
+    code: AddressingCode,
+    parameter: Option<String>,
+) -> Response {
     let page = solution_path(number, name);
-    see_other(format!("{page}?error={error}{ADDRESSING_BLOCK}"))
+    let address = with_code(&page, SolutionPageError::Addressing(code));
+    let address = with_parameter(address, parameter);
+    see_other(format!("{address}{ADDRESSING_BLOCK}"))
 }

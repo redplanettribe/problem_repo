@@ -18,7 +18,9 @@
 //! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, its address on the site, and the outcome codes of its
 //! page, where the forms about its **Images**, its **Reports** and its **Solutions** lead, and of its
-//! edit page, where a **Blocked** **Member** who sends an **Image** is led, and the notices of the
+//! edit page, where a **Blocked** **Member** who sends an **Image** is led, that of a
+//! refused **Vote** and that of an edit of a **Hidden** post, which a **Solution's** page receives
+//! too, and the notices of the
 //! home page, where joining, leaving the site and removing a **Solution** lead too; the
 //! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
 //! of the Tags a post of either kind carries, created and deleted, how a new **Problem** is judged,
@@ -44,7 +46,7 @@ pub use cleanup::clean_up;
 pub use http::{
     CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed, PillPressed,
     PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode, ProblemPageError,
-    ProblemPageNotice, SearchParams, VoteAction, VoteForm, category_refusal_code,
+    ProblemPageNotice, SearchParams, VoteAction, VoteCode, VoteForm, category_refusal_code,
     duplicate_in_query, log_posting_cap, log_problem_posted, post_number, posting_cap_code,
     problem_number_path, problem_path, problem_refusal_code, public_page_routes, routes,
     tag_cap_code, tag_refusal,

@@ -258,8 +258,8 @@ async fn posting_state(
 /// first step, `/publicar/solucion?error=bloqueado`.
 ///
 /// `problem` names exactly one Problem. With none, `Location` is the form,
-/// `/publicar/solucion/formulario?repositorio=<address>&error=problema`, at `#problema`; with one
-/// that nobody can see, as when it is Hidden or Removed, the same with `problema-no-disponible`. The Member has no
+/// `/publicar/solucion/formulario?repositorio=<address>`, at `#problema`, with an `error` of
+/// `ProblemChoiceCode`, and so it is with one that nobody can see, as when it is Hidden or Removed. The Member has no
 /// check of the Repository from the last hour that found it public, whatever `problem` is: the
 /// first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
 /// the block where a Member says that it addresses another Problem,
@@ -286,9 +286,8 @@ async fn posting_state(
 /// `problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward
 /// the caps of its own kind, and a new Tag counts once.
 ///
-/// A Solution posted is answered with its own page,
-/// `/soluciones/<number>-<slug>?aviso=solucion-publicada`, or, posted with a new Problem, with
-/// `aviso=solucion-y-problema-publicados`. So is the same Member posting the same
+/// A Solution posted, with a new Problem or not, is answered with its own page,
+/// `/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice`. So is the same Member posting the same
 /// Repository for the same Problem again, new or not, within 10 minutes, which stores nothing more.
 #[utoipa::path(
     post,
@@ -304,10 +303,9 @@ async fn posting_state(
         (
             status = SEE_OTHER,
             description = "The Solution was posted, or the same one was moments before, and \
-                           `Location` is its page with `aviso=solucion-publicada`, or \
-                           `aviso=solucion-y-problema-publicados` with a new Problem; or it was \
-                           refused and `Location` is the login page, the page that asks to accept \
-                           the Privacy notice, the first step or the form with an `error`, or the \
+                           `Location` is its page with an `aviso`; or it was refused and \
+                           `Location` is the login page, the page that asks to accept the \
+                           Privacy notice, the first step or the form with an `error`, or the \
                            page of the Solution the Repository already is.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
@@ -365,18 +363,12 @@ async fn post_solution(
         }
         Err(PostSolutionError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(PostSolutionError::Blocked) => Ok(standalone_outcome::blocked()),
-        Err(PostSolutionError::NoProblemChosen { checked }) => {
-            Ok(standalone_outcome::without_a_problem(
-                checked.as_ref(),
-                standalone_outcome::NO_PROBLEM_CHOSEN,
-                &form,
-            ))
-        }
-        Err(PostSolutionError::NoProblem { checked }) => Ok(standalone_outcome::without_a_problem(
-            checked.as_ref(),
-            standalone_outcome::PROBLEM_UNAVAILABLE,
-            &form,
-        )),
+        Err(PostSolutionError::NoProblemChosen { checked }) => Ok(
+            standalone_outcome::no_problem_chosen(checked.as_ref(), &form),
+        ),
+        Err(PostSolutionError::NoProblem { checked }) => Ok(
+            standalone_outcome::problem_unavailable(checked.as_ref(), &form),
+        ),
         Err(PostSolutionError::Refused { refusal, .. }) => {
             Ok(standalone_outcome::not_posted(&refusal, &form))
         }

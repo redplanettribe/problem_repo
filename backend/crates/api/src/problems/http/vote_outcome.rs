@@ -15,9 +15,9 @@ use domain::problems::{PostKind, PostNumber};
 use super::address::{problem_number_path, problem_path};
 use super::outcome_codes::{HomePageError, PostListPageError, ProblemPageError, VoteCode};
 use super::requests::VoteForm;
-use crate::http::redirect::{bare_code, percent_encoded, see_other, with_code};
+use crate::http::redirect::{percent_encoded, see_other, with_code};
 use crate::http::site_pages::HOME_PAGE;
-use crate::solutions::{solution_number_path, solution_path};
+use crate::solutions::{SolutionPageError, solution_number_path, solution_path};
 
 /// Where the pill was pressed, as its form names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,8 +173,7 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String
                 .map_or_else(|| number_path(post), |title| page_path(post, title));
             match (refused, post.kind) {
                 (Some(code), PostKind::Problem) => with_code(&page, ProblemPageError::Vote(code)),
-                // Built by hand until the page of a Solution has a set (spec #388).
-                (Some(code), PostKind::Solution) => format!("{page}?error={}", bare_code(code)),
+                (Some(code), PostKind::Solution) => with_code(&page, SolutionPageError::Vote(code)),
                 (None, _) => page,
             }
         }

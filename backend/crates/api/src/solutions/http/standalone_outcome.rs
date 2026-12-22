@@ -16,16 +16,13 @@ use domain::solutions::application::{
 
 use super::address::solution_path;
 use super::addressing_outcome;
-use super::outcome_codes::ProposalRefusal;
+use super::outcome_codes::{ProblemChoiceCode, ProposalRefusal, SolutionPageNotice};
 use super::proposing_outcome::{check_refusal_code, form_refusal_code, repository_in_query};
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
-use crate::http::redirect::{bare_code, see_other};
+use crate::http::redirect::{bare_code, see_other, see_other_with_code};
 use crate::http::site_pages;
 use crate::problems::{duplicate_in_query, posting_cap_code, problem_refusal_code, tag_cap_code};
-
-// The codes about the Problem are those of saying it on a Solution's page.
-pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
 
 /// The page of the first step, which asks for the address of the **Repository**.
 const FIRST_STEP: &str = "/publicar/solucion";
@@ -66,14 +63,27 @@ pub fn refused(refusal: CheckRefusal) -> Response {
 
 /// To the page of the **Solution** posted, which says it was.
 pub fn posted(solution: &NamedSolution) -> Response {
-    let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}?aviso=solucion-publicada"))
+    to_the_page(solution, SolutionPageNotice::Posted)
 }
 
 /// To the page of the **Solution** posted, which says that it and its **Problem** were.
 pub fn posted_with_its_problem(solution: &NamedSolution) -> Response {
-    let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}?aviso=solucion-y-problema-publicados"))
+    to_the_page(solution, SolutionPageNotice::PostedWithProblem)
+}
+
+fn to_the_page(solution: &NamedSolution, notice: SolutionPageNotice) -> Response {
+    see_other_with_code(&solution_path(solution.number, &solution.name), notice)
+}
+
+/// Back to the form for the **Repository** `checked`, or to the first step when there is none, as
+/// [`without_a_problem`] does, which asks for a **Problem**: the form named none.
+pub fn no_problem_chosen(checked: Option<&PublicRepository>, typed: &TypedSolution) -> Response {
+    without_a_problem(checked, &bare_code(ProblemChoiceCode::NoneChosen), typed)
+}
+
+/// The same, which says that nobody can see the **Problem**.
+pub fn problem_unavailable(checked: Option<&PublicRepository>, typed: &TypedSolution) -> Response {
+    without_a_problem(checked, &bare_code(ProblemChoiceCode::Unavailable), typed)
 }
 
 /// Back to the form for `repository` with what was `typed`, at its **Problem**, naming why the new
@@ -100,7 +110,7 @@ pub fn new_problem_refused(
 /// Back to the form for the **Repository** `checked` with what was `typed`, at its **Problem**,
 /// naming with `error` what is wrong with that; or to the first step, when no usable check is left
 /// to show the form for.
-pub fn without_a_problem(
+fn without_a_problem(
     checked: Option<&PublicRepository>,
     error: &str,
     typed: &TypedSolution,

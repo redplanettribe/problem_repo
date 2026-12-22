@@ -24,7 +24,9 @@ use crate::problems::{
     HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
     problem_number_path, problem_path,
 };
-use crate::solutions::{solution_number_path, solution_path};
+use crate::solutions::{
+    SolutionPageError, SolutionPageNotice, solution_number_path, solution_path,
+};
 
 /// The page of the post an **Image** hangs from, at its address as stored.
 pub struct PostPage {
@@ -60,8 +62,7 @@ impl PostPage {
 pub fn added(page: &PostPage) -> Response {
     match page.kind {
         PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageAdded),
-        // The page of a Solution has no set of codes yet, here and below (spec #388).
-        PostKind::Solution => see_other(format!("{}?aviso=imagen-agregada", page.path)),
+        PostKind::Solution => see_other_with_code(&page.path, SolutionPageNotice::ImageAdded),
     }
 }
 
@@ -69,7 +70,7 @@ pub fn added(page: &PostPage) -> Response {
 pub fn deleted(page: &PostPage) -> Response {
     match page.kind {
         PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageDeleted),
-        PostKind::Solution => see_other(format!("{}?aviso=imagen-eliminada", page.path)),
+        PostKind::Solution => see_other_with_code(&page.path, SolutionPageNotice::ImageDeleted),
     }
 }
 
@@ -95,7 +96,10 @@ pub fn hidden(page: &PostPage) -> Response {
             &page.path,
             ProblemPageError::Edit(HiddenPostCode::NotEditable),
         ),
-        PostKind::Solution => see_other(format!("{}?error=edicion-oculto", page.path)),
+        PostKind::Solution => see_other_with_code(
+            &page.path,
+            SolutionPageError::Edit(HiddenPostCode::NotEditable),
+        ),
     }
 }
 

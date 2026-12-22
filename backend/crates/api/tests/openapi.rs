@@ -1880,3 +1880,39 @@ fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_ano
         ]
     );
 }
+
+#[test]
+fn a_solutions_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("SolutionPageError"),
+        [
+            "problema",
+            "problema-no-disponible",
+            "bloqueado",
+            "ya-atiende",
+            "limite-enlazar-minuto",
+            "limite-enlazar-primer-dia",
+            "limite-enlazar-diario",
+            "voto-bloqueado",
+            "edicion-oculto",
+        ]
+    );
+    assert_eq!(
+        set("SolutionPageNotice"),
+        [
+            "reporte",
+            "editado",
+            "solucion-publicada",
+            "solucion-y-problema-publicados",
+            "imagen-agregada",
+            "imagen-eliminada",
+            "solucion-enlazada"
+        ]
+    );
+}

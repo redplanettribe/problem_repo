@@ -47,6 +47,14 @@ export type ProposalRefusal = components["schemas"]["ProposalRefusal"];
 export type StatementCapCode = components["schemas"]["StatementCapCode"];
 /** The outcome codes that refuse "Quitar de este Problema". */
 export type WithdrawalCode = components["schemas"]["WithdrawalCode"];
+/** The outcome codes the API sends the browser to a Solution's page with, as `error` and `aviso`. */
+export type SolutionPageError = components["schemas"]["SolutionPageError"];
+export type SolutionPageNotice = components["schemas"]["SolutionPageNotice"];
+/** Those that refuse a Problem picked at the block of that page, a group of codes it nests. */
+export type AddressingCode = components["schemas"]["AddressingCode"];
+/** Why the Problem chosen on the site for a Solution was refused, another, which the form that
+ * starts from a Repository receives too. */
+export type ProblemChoiceCode = components["schemas"]["ProblemChoiceCode"];
 /** What the second step of proposing a Solution shows, or why it cannot go on. */
 export type Proposal = components["schemas"]["Proposal"];
 /** Whether the Member asking may post a Solution that starts from its Repository, the wait until

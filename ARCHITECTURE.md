@@ -831,7 +831,8 @@ crates/api/src/
                            of the outcome codes, HomePageNotice, which the Members and the
                            Solutions features send too, ProblemPageError and ProblemPageNotice,
                            which the Images, the Reports and the Solutions features do, with
-                           HiddenPostCode, PostingCapCode, which the Solutions' codes nest, and
+                           HiddenPostCode and VoteCode, which a Solution's page receives too,
+                           PostingCapCode, which the Solutions' codes nest, and
                            ProblemEditPageError with ProblemFormCode, for a Blocked Member's
                            Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
@@ -1045,7 +1046,10 @@ crates/api/src/
                            hangs from a Solution the reader sees; count_of_each_problem, how
                            many Solutions every read of a Problem
                            says it has, and count_posted_by_member, how many a Member posted,
-                           for the read of their Problems and their own; clean_up(); and, for
+                           for the read of their Problems and their own; of the outcome codes,
+                           ProposingCode and WithdrawalCode, which a Problem's page nests, and
+                           SolutionPageError and SolutionPageNotice, for the features whose
+                           forms lead to a Solution's page; clean_up(); and, for
                            `server`, the commands of operator.rs
     cleanup.rs             clean_up(), which deletes the old checks of Repositories and the old
                            log of statements, and lets the records of Removed Solutions forget
@@ -1101,8 +1105,7 @@ crates/api/src/
                            proposal and the post with routes.rs
       standalone_outcome.rs  where the browser is sent after each of those steps: the form,
                            /publicar/solucion/formulario, the page of the Solution posted with
-                           `aviso=solucion-publicada`, or `aviso=solucion-y-problema-publicados`
-                           with a new Problem, or that of the one the Repository already
+                           a SolutionPageNotice, or that of the one the Repository already
                            is, at its block `#otro-problema`; and on a refusal the login page,
                            the re-consent page, or /publicar/solucion or the form with an
                            `error`, in the codes of outcome_codes.rs, the form with what was
@@ -1117,15 +1120,21 @@ crates/api/src/
       edit_outcome.rs      where the browser is sent after saving a Solution's edit form, as a
                            Problem's edit_outcome.rs does: its page at its new address, the edit
                            page at its address as stored with an `error` and what was typed, its
-                           page with `edicion-oculto`, `/soluciones/<number>`, or the login or
+                           page with a HiddenPostCode, `/soluciones/<number>`, or the login or
                            re-consent page
-      outcome_codes.rs     the groups of outcome codes that forms about a Solution are refused
+      outcome_codes.rs     the sets of outcome codes a Solution's page can receive,
+                           SolutionPageError, which nests an enum per block of the page, and
+                           SolutionPageNotice, which the Images and the Reports features send
+                           too; and the groups that forms about a Solution are refused
                            with: ProposingCode, all those of the block "Proponer una Solución",
                            which nests SolutionFormCode, a block, RepositoryCheckCode,
                            ProposalRefusal, which the second step's read answers too,
-                           StatementCapCode and the Problems feature's PostingCapCode; and
-                           WithdrawalCode, of undoing a statement. ProblemPageError nests the
-                           first and the last
+                           StatementCapCode and the Problems feature's PostingCapCode;
+                           WithdrawalCode, of undoing a statement, which ProblemPageError nests
+                           beside it; and AddressingCode, all those of the block "¿Atiende otro
+                           Problema?", which nests SolutionFormCode, StatementCapCode,
+                           AddressedProblemCode and ProblemChoiceCode, the Problem chosen,
+                           which standalone_outcome.rs sends too
       removal_outcome.rs   where the browser is sent after removing a Solution: the home page
                            with a HomePageNotice of the Problems feature, `/soluciones/<number>` or the login
                            page
@@ -1167,12 +1176,10 @@ crates/api/src/
                            slugs of the Categories whose list holds a Solution);
                            private to http
       addressing_outcome.rs  where the browser is sent after saying on a Solution's page that it
-                           addresses another Problem: that page with
-                           `aviso=solucion-enlazada`, its block `#otro-problema` with an
-                           `error` in the codes of outcome_codes.rs (`ya-atiende` carries
-                           the Problem's number) or its own two about the Problem, which
-                           standalone_outcome.rs shares, `/soluciones/<number>`, or the login or
-                           re-consent page; and the block's address
+                           addresses another Problem: that page with a SolutionPageNotice,
+                           its block `#otro-problema` with an AddressingCode (a cap's
+                           carries its wait, `ya-atiende` the Problem's number),
+                           `/soluciones/<number>`, or the login or re-consent page; and the block's address
       proposing_outcome.rs where the browser is sent after each step: after the first, the
                            second; after the second, or after undoing it, the Problem's page
                            with a ProblemPageNotice, or with a WithdrawalCode at its top; and
@@ -1182,7 +1189,7 @@ crates/api/src/
                            second step with the code of the rule the form breaks or of the cap
                            on new Tags, those of a Problem's form for its Categories and Tags;
                            and, as strings until the pages of a Solution's forms have sets,
-                           check_refusal_code(), statement_cap_code() and form_refusal_code()
+                           check_refusal_code() and form_refusal_code()
     infrastructure/
       check_repository.rs  PgRepositoryCheckRepository, the sqlx implementation of
                            RepositoryCheckRepository: a check locks its Member's row, so two at
@@ -1476,7 +1483,8 @@ frontend/
                            the Problems, its words in `q`, and returns to the block with the
                            first page of what the search finds as radio buttons, one it already
                            addresses marked and disabled, in a form posted to the API; above
-                           them the sentence of the `error` it came back with; a link to the
+                           them the sentence of the `error` it came back with, from
+                           ADDRESSING_ERRORS, the block's part of the page's map; a link to the
                            login page that lands back on the block for nobody logged in, and
                            the block or the limit the read's `addressing` names in place of the
                            search; and the way to report it, with "Editar", "Agregar una
@@ -1800,8 +1808,8 @@ frontend/
                            the one way to read one, OutcomeCopy, the type of a page's map, and
                            SHOWN_FROM_STATE (outcome-code.ts), what travels beside a code:
                            waitIn(), the one reader of `minutos` and `horas`, postedBeforeIn(),
-                           addressingSolutionIn(), refusedTagIn() and refusedUsernameIn()
-                           (outcome-parameters.ts), the login page told that a Pending login
+                           addressingSolutionIn(), addressedProblemIn(), refusedTagIn() and
+                           refusedUsernameIn() (outcome-parameters.ts), the login page told that a Pending login
                            expired (expired-login.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
   i18n/                    next-intl wiring
@@ -2100,22 +2108,22 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 
 An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
 `error` says what was sent was refused, `aviso` that what was asked for was done.
-The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the login, code, **Username** and consent pages, the home page, both lists, a **Problem's** page, the pages that post and edit one, and the forms that add an **Image** and send a **Report** are converted, and spec #388 converts the rest.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)); the profile page, the login, code, **Username** and consent pages, the home page, both lists, a **Problem's** page and a **Solution's**, the pages that post and edit one, and the forms that add an **Image** and send a **Report** are converted, and spec #388 converts the rest.
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
   A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
-  A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`.
-  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`).
+  A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`, and `SolutionPageError` nests `AddressingCode` and the second and the last of those.
+  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`), beside `SolutionPageError` and `SolutionPageNotice`, which the Images, the Reports and, for a refused **Vote**, the Problems features send.
   The two lists are one page over two kinds of post, so they share `PostListPageError`; so are the two forms that add an **Image**, with `ImagePageError`, and the two that send a **Report**, with `ReportPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
 - **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
-- **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs` or `solutions/http/proposing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
+- **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion`, `problema` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs`, or `solutions/http/proposing_outcome.rs` and `addressing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
   A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`).
-  Each block of a **Problem's** page reads the code against its own part of the map, and the page against the whole, so that it alone tells an unknown code, once.
-  A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps, and the form that adds an **Image** the caps.
+  Each block of a **Problem's** page, or of a **Solution's**, reads the code against its own part of the map, and the page against the whole, so that it alone tells an unknown code, once.
+  A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps, the form that adds an **Image** the caps, and the block of a **Solution's** page that says it addresses another **Problem** a block and the caps on that.
   The code page shows a code only where its map says it belongs, over the form or in its place, by whether the browser has a login attempt.
   An `error` the page does not know shows `<UnknownRefusal>` at its top, and an unknown `aviso` nothing.
 
@@ -2148,7 +2156,7 @@ Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **P
 `PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
 Other features take the shape: a **Solution** takes `PostingCaps::POSTS`, counted apart from **Problems**, which `check_repository` and `check_standalone_repository` ask for a new **Repository** and `SolutionRepository::post` and `post_with_new_problem` ask again, the second with those on **Problems** too, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, counted from a log since undoing one deletes it, which `check_repository` asks for a **Repository** that is a **Solution** already, `addressing_state` for the block on a **Solution's** page, and `SolutionRepository::say_it_addresses` asks again, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
-`posting_outcome.rs` answers a `CapReached` as a `PostingCapCode` with its `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` nests in its `ProposingCode` beside a `StatementCapCode` of its own, and which `standalone_outcome.rs` and `addressing_outcome.rs` take as the strings `posting_cap_code` and `statement_cap_code`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
+`posting_outcome.rs` answers a `CapReached` as a `PostingCapCode` with its `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` nests in its `ProposingCode` beside a `StatementCapCode` of its own, which `addressing_outcome.rs` nests in its `AddressingCode` too, and which `standalone_outcome.rs` takes as the string `posting_cap_code`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
 New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with the last post that carries them, and it counts both kinds of post: `claim_tags`, which the adapters of **Problems** and **Solutions** share, locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 
 **The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

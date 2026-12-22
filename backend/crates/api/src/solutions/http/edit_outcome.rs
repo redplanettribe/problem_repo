@@ -11,18 +11,19 @@ use domain::problems::{PostNumber, TagCapReached};
 use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
+use super::outcome_codes::{SolutionPageError, SolutionPageNotice};
 use super::proposing_outcome::form_refusal_code;
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
-use crate::http::redirect::see_other;
+use crate::http::redirect::{see_other, see_other_with_code};
 use crate::http::site_pages::log_in_to_return_to;
-use crate::problems::tag_cap_code;
+use crate::problems::{HiddenPostCode, tag_cap_code};
 
 /// The page of the **Solution**, slug from its name as stored now, which says the changes were
 /// saved: they were, or there was nothing to change.
 pub fn saved(solution: &EditedSolution) -> Response {
     let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}?aviso=editado"))
+    see_other_with_code(&page, SolutionPageNotice::Edited)
 }
 
 /// To the login page, which then leads back to the **Solution's** page: nobody is logged in.
@@ -66,7 +67,7 @@ pub fn tag_cap_reached(
 /// The **Solution's** page, which says a **Hidden** **Solution** cannot be edited.
 pub fn hidden(number: i64, name: &str) -> Response {
     let page = solution_path(number, name);
-    see_other(format!("{page}?error=edicion-oculto"))
+    see_other_with_code(&page, SolutionPageError::Edit(HiddenPostCode::NotEditable))
 }
 
 fn back_to_the_form(number: i64, name: &str, error: &str, typed: &TypedSolution) -> Response {

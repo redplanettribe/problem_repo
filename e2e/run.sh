@@ -3363,6 +3363,15 @@ expect_address_refused 5 'ya-atiende&problema=5' \
     "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
 pass
 
+check "a Solution's page shows one generic line at its top for an unknown error, and nothing for an unknown aviso or a code the API's answer of now contradicts"
+expect_unknown_refusal "${solution_page}?error=no-existe"
+for query in aviso=no-existe error=bloqueado 'error=limite-enlazar-minuto&minutos=1' error=edicion-oculto; do
+    open_page "${solution_page}?${query}"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${E2E_PAGE} shows a notice at its top"
+    [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows a refusal"
+done
+pass
+
 check "a press of the block's form left open after the session ended answers 303 to the login that comes back to it"
 search_another_problem turnos
 read_form problem
