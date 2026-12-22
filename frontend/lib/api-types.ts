@@ -1085,7 +1085,8 @@ export interface paths {
          *     older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
          *     pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError` and
          *     `PostListPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
-         *     to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page.
+         *     to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page, and
+         *     where a Blocked Member who pressed the pill on the Problem's own page is led too.
          */
         post: operations["castVote"];
         delete?: never;

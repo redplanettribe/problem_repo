@@ -161,10 +161,10 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String
             format!("{address}#{}", card_id(post))
         }
         VotedFrom::HomePage => {
-            let address = refused.map_or_else(
-                || HOME_PAGE.to_owned(),
-                |code| with_code(HOME_PAGE, HomePageError::Vote(code)),
-            );
+            let address = match refused {
+                Some(code) => with_code(HOME_PAGE, HomePageError::Vote(code)),
+                None => HOME_PAGE.to_owned(),
+            };
             format!("{address}#{}", card_id(post))
         }
         VotedFrom::PostPage => {

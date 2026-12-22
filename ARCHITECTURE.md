@@ -821,7 +821,10 @@ crates/api/src/
                            lock_visible_problem; and PgProblemRepository and
                            PgVoteRepository, for the tests that arrange a Problem and a Vote;
                            PgVoteRepository is also for the Members feature's command that
-                           removes a Blocked Member's Votes, on Problems and on Solutions
+                           removes a Blocked Member's Votes, on Problems and on Solutions; and,
+                           of the outcome codes, HomePageNotice, which the Members and the
+                           Solutions features send too, and ProblemEditPageError with
+                           ProblemFormCode, for a Blocked Member's Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            forget_old_posters and clean_up_tags
     operator.rs            what the `backend problem` commands run for the Operator:
@@ -2078,7 +2081,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
   The two lists are one page over two kinds of post, so they share `PostListPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
 - **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
-- **The redirect** is built with `see_other_with_code()`, or `with_code()` when a value such as the wait follows the code.
+- **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
 - **What travels beside a code**, `minutos`, `horas`, `numero` or `etiqueta`, is not in the contract: each name is written once in the API, in `http/wait.rs` or `problems/http/posting_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.

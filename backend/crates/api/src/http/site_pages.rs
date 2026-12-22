@@ -8,7 +8,8 @@ use domain::problems::{PostKind, PostNumber};
 
 use super::redirect::see_other;
 
-/// The home page, where a **Member** lands once logged in, and once a post of theirs is removed.
+/// The home page. It is here since several features lead to it: logging in and **Leaving the site**,
+/// removing a post of either kind, and pressing the pill of one of its cards.
 pub const HOME_PAGE: &str = "/";
 
 /// The page with the form that asks for a **Login code**, where a person who is not logged in is

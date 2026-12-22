@@ -104,7 +104,8 @@ impl OutcomeCode for PostListPageError {
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum VoteCode {
     /// The **Member** is **Blocked**: they neither cast a **Vote** nor withdraw one. Judged before
-    /// the post is looked for.
+    /// the post is looked for. Not sent when the pill was pressed on the page of a post nobody can
+    /// see any more: that page is the `404` one, with no code.
     #[serde(rename = "voto-bloqueado")]
     Blocked,
 }
