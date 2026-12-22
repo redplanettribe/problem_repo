@@ -55,9 +55,9 @@ function code(text,    kept, end) {
             if (!in_body && line ~ /;$/) in_test = 0
         } else if (line ~ /^[ \t]*\)\]$/) {
             in_body = 0 # The end of an attribute over several lines; the item follows.
-        } else if (line ~ /[{(\[]$/) {
+        } else if (line ~ /[{([]$/) {
             in_body = 1
-        } else if (in_body ? line ~ /^[ \t]*[})\]]/ : line ~ /[;},]$/) {
+        } else if (in_body ? line ~ /^[ \t]*[]})]/ : line ~ /[;},]$/) {
             in_test = 0
         }
         next
