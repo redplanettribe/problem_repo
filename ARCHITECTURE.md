@@ -1560,7 +1560,7 @@ frontend/
                            its page, in paragraphs;
                            posting-limits.tsx, the sentence that a Blocked Member may not post
                            and a limit's wait in words, for /publicar and wherever a Solution is
-                           posted from, and the sentence of each limit on a Solution;
+                           posted from, and the sentence of each limit on a Problem or a Solution;
                            repository-form.tsx, the first step of posting a Solution: the
                            address of its Repository and the sentence of each refusal, for the
                            block "Proponer una Solución" and /publicar/solucion;

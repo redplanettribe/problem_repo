@@ -5,7 +5,7 @@
 //! its page reads its fields there already, and the other two forms do the same; no draft is stored
 //! (ADR 0019). The request logs of Node and of the API leave the query string out.
 
-use super::requests::TypedSolution;
+use super::requests::{ProblemSection, TypedSolution};
 use crate::http::redirect::percent_encoded;
 
 /// The longest address a form is sent back to with what was typed. Node refuses a request whose
@@ -22,7 +22,10 @@ pub fn with_what_was_typed(form: String, typed: &TypedSolution) -> String {
         .map(|category| ("category", category.as_str()))
         .chain([
             ("problem", typed.problem.trim()),
-            ("problem_section", typed.problem_section.trim()),
+            (
+                "problem_section",
+                typed.problem_section.map_or("", ProblemSection::name),
+            ),
             ("filled_from", typed.filled_from.trim()),
         ]);
     let text = [

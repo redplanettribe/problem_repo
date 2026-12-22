@@ -386,8 +386,8 @@ async fn post_solution(
     }
 }
 
-/// Posts `solution` with the new **Problem** typed in `form`, whose number, if it names one too, is
-/// refused.
+/// Posts `solution` with the new **Problem** typed in `form`; a number beside it is refused,
+/// unless the form says that it shows the new one.
 async fn post_with_new_problem(
     state: &AppState,
     solution: PostSolutionRequest<'_>,

@@ -425,7 +425,7 @@ press() {
 
 # Presses the button of the form read last that says $1 and names where it goes itself, as a browser
 # does: its action and method take the place of the form's, and its name and value, if it has them, go
-# with the fields, after them, as every such button of the site comes after the field it repeats.
+# with the fields, after them: every such button of the site comes after any field of its name.
 press_button() {
     local pattern="<button([^>]*)>$1</button>" action method name
     [[ "${E2E_FORM_MARKUP}" =~ ${pattern} ]] ||

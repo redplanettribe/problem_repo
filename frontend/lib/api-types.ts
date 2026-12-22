@@ -2832,7 +2832,8 @@ export interface components {
             /**
              * @description The title of a new Problem, posted with the Solution and addressed by it, filed under the
              *     same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required
-             *     when any field of a new Problem is filled in; the three blank or missing are no new Problem.
+             *     when `problem_section` is `new`, or, with none, when any field of a new Problem is filled in:
+             *     the three blank or missing are then no new Problem.
              */
             problem_title?: string;
             /** @description The words last searched for that Problem, which only travel back to the form. */

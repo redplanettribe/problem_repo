@@ -78,7 +78,8 @@ export default async function SolutionPostingFormPage({
     asked.writing ? problemLimit() : null,
   ]);
   const writing =
-    asked.writing && (limit === null || !isBlankProblem(typedProblem));
+    asked.writing &&
+    (limit === null || duplicate !== null || !isBlankProblem(typedProblem));
   const typed = typedSolutionIn(query);
   const filledBefore = postNumberIn(fieldIn(query, "filled_from"));
   // A refused form comes back as it was sent, so that it never shows filled in what its sentence
@@ -109,6 +110,7 @@ export default async function SolutionPostingFormPage({
         problem={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
           picked,
+          pickedIsGone: asked.picked !== null && picked === null,
           filledFrom,
           writing,
           typed: typedProblem,

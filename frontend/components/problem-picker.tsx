@@ -8,7 +8,7 @@ import {
 import type { Problem } from "@/lib/api/problems";
 import { SOLUTION_POSTING_FORM_PATH } from "@/lib/api/solutions";
 import { isKeyOf } from "@/lib/is-key-of";
-import { PROBLEM_SECTION_FIELD } from "@/lib/solution-form-values";
+import { NEW_PROBLEM, PROBLEM_SECTION_FIELD } from "@/lib/solution-form-values";
 
 // The codes about the Problem that a refused post comes back with.
 const ERRORS = {
@@ -46,16 +46,19 @@ export const BACK_TO_THE_SECTION = {
  * not find it. "Elegir este Problema" is the same GET, landing at the Categories: a choice alone
  * sends nothing, and the page then fills the Categories and the Tags in from the one picked.
  * "No encuentro el Problema" is that GET too, and opens the fields of a new one, unless the Member is
- * at the `limit` on Problems, which is said here before they write any.
+ * at the `limit` on Problems, which is said here before they write any. `pickedIsGone` says that the
+ * one picked can be seen by nobody any more, as the API's refusal does.
  */
 export async function ProblemPicker({
   words,
   picked,
+  pickedIsGone,
   limit,
   error: code,
 }: {
   words: string;
   picked: Problem | null;
+  pickedIsGone: boolean;
   limit: string | null;
   error: string | string[] | undefined;
 }) {
@@ -65,7 +68,8 @@ export async function ProblemPicker({
   ]);
   const pickedIsFound =
     found?.items.some((problem) => problem.number === picked?.number) ?? false;
-  const error = isKeyOf(ERRORS, code) ? t(ERRORS[code]) : null;
+  const refusal = pickedIsGone ? "problema-no-disponible" : code;
+  const error = isKeyOf(ERRORS, refusal) ? t(ERRORS[refusal]) : null;
   return (
     <>
       {/* The id is here, not on the part below, so that the label shows too. */}
@@ -119,7 +123,7 @@ export async function ProblemPicker({
             className="problem-choose"
             {...BACK_TO_THE_SECTION}
             name={PROBLEM_SECTION_FIELD}
-            value="new"
+            value={NEW_PROBLEM}
           >
             {t("notFound")}
           </button>

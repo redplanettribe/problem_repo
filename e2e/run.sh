@@ -165,8 +165,9 @@ restore_the_pairing() {
     "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
 }
 restore_the_pairing
-# And the Problem 2, which the walk of the form at /publicar/solucion/formulario hides for a moment.
+# And the Problems 2 and 9, which the walk of the form at /publicar/solucion/formulario hides for a moment.
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test', 'ciclista@example.test')" ||
@@ -2663,15 +2664,16 @@ switch_problem_section() {
     read_form where_to_use
 }
 
-# The form fetched last shows the fields of a new Problem, or, given `closed`, the search.
+# The form fetched last shows the fields of a new Problem, and no search.
 expect_new_problem_fields() {
-    if [[ "${1:-}" == closed ]]; then
-        [[ "${E2E_BODY}" != *'id="new-problem-title"'* ]] || fail "${E2E_PAGE} shows the fields of a new Problem"
-        expect_page 'id="solution-problem-search"' 'search of the Problems'
-    else
-        expect_page 'id="new-problem-title"' 'fields of a new Problem'
-        [[ "${E2E_BODY}" != *'id="solution-problem-search"'* ]] || fail "${E2E_PAGE} shows the search beside the fields of a new Problem"
-    fi
+    expect_page 'id="new-problem-title"' 'fields of a new Problem'
+    [[ "${E2E_BODY}" != *'id="solution-problem-search"'* ]] || fail "${E2E_PAGE} shows the search beside the fields of a new Problem"
+}
+
+# The form fetched last shows the search of the Problems, and no fields of a new one.
+expect_problem_search() {
+    expect_page 'id="solution-problem-search"' 'search of the Problems'
+    [[ "${E2E_BODY}" != *'id="new-problem-title"'* ]] || fail "${E2E_PAGE} shows the fields of a new Problem"
 }
 
 # How many posts of tendera's Repository or of the new Problem the site holds.
@@ -2697,7 +2699,7 @@ fill problem_title "${new_title}"
 fill problem_description "${new_description}"
 fill problem_place "Guamaní"
 switch_problem_section "Volver a buscar un Problema"
-expect_new_problem_fields closed
+expect_problem_search
 expect_new_problem_typed
 expect_typed ""
 search_in_the_form turnos
@@ -2757,8 +2759,19 @@ expect_typed 2
 expect_field problem_title "Parque sin bancas ni sombra"
 expect_filing "salud comunidad" "turnos, Filas"
 [[ "$(count_new_posts)" == 0 ]] || fail "the Solution of a repeated Problem was posted"
+offer="${E2E_BODY}"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 9 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
 switch_problem_section "Elegir este Problema"
-expect_new_problem_fields closed
+expect_problem_search
+expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem taken is gone'
+expect_typed ""
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+E2E_BODY="${offer}"
+read_form where_to_use
+switch_problem_section "Elegir este Problema"
+expect_problem_search
 expect_typed 9
 expect_field problem_title "Parque sin bancas ni sombra"
 expect_filing "salud comunidad" "turnos, Filas"
@@ -2810,13 +2823,13 @@ check "a Member at a limit on Problems reads which and the wait on opening the f
 open_standalone_form
 fill name "${typed_name}"
 switch_problem_section "No encuentro el Problema"
-expect_new_problem_fields closed
+expect_problem_search
 expect_page 'role="alert">Acabas de publicar. Espera un minuto antes de publicar otro. Mientras tanto, puedes elegir uno que ya esté en el sitio.</p>' 'limit of one a minute'
 expect_field name "${typed_name}"
 remove_the_new_problem
 use_up_the_problems_of_the_day
 switch_problem_section "No encuentro el Problema"
-expect_new_problem_fields closed
+expect_problem_search
 expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas. Mientras tanto' 'limit of the day with its wait'
 forget_what_tendera_posted problem
 switch_problem_section "No encuentro el Problema"

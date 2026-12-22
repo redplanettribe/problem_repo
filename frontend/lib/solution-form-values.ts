@@ -74,6 +74,8 @@ export function isBlankProblem(typed: ProblemText): boolean {
 /** The field that says which part asks for the Problem: `new`, the fields of a new one, or
  * `search`. The API posts what that part holds and carries the rest back. */
 export const PROBLEM_SECTION_FIELD = "problem_section";
+export const NEW_PROBLEM = "new";
+export const PROBLEM_SEARCH = "search";
 
 /** The field of the button that takes the Problem a new one repeats, by its number. */
 export const TAKEN_PROBLEM_FIELD = "problem_taken";
@@ -90,7 +92,7 @@ export function problemAskedIn(query: Query): {
   const taken = postNumberIn(fieldIn(query, TAKEN_PROBLEM_FIELD));
   if (taken !== null) return { writing: false, picked: taken };
   return {
-    writing: [query[PROBLEM_SECTION_FIELD]].flat().at(-1) === "new",
+    writing: [query[PROBLEM_SECTION_FIELD]].flat().at(-1) === NEW_PROBLEM,
     picked: postNumberIn(fieldIn(query, "problem")),
   };
 }

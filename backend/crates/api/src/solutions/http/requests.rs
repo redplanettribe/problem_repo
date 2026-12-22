@@ -18,7 +18,7 @@ pub struct RepositoryCheckForm {
 #[derive(Debug, Default)]
 pub struct TypedSolution {
     pub problem: String,
-    pub problem_section: String,
+    pub problem_section: Option<ProblemSection>,
     pub problem_title: String,
     pub problem_description: String,
     pub problem_place: String,
@@ -40,7 +40,7 @@ impl TypedSolution {
         for (name, value) in fields {
             match name.as_str() {
                 "problem" => typed.problem = value,
-                "problem_section" => typed.problem_section = value,
+                "problem_section" => typed.problem_section = ProblemSection::named(&value),
                 "problem_title" => typed.problem_title = value,
                 "problem_description" => typed.problem_description = value,
                 "problem_place" => typed.problem_place = value,
@@ -67,10 +67,10 @@ impl TypedSolution {
     /// keeps the text of the fields closed. From a form that does not say, anything typed in them is
     /// a new **Problem**, and fields sent blank are as good as left out.
     pub fn has_a_new_problem(&self) -> bool {
-        match self.problem_section.as_str() {
-            NEW_PROBLEM => true,
-            PROBLEM_SEARCH => false,
-            _ => [
+        match self.problem_section {
+            Some(ProblemSection::New) => true,
+            Some(ProblemSection::Search) => false,
+            None => [
                 &self.problem_title,
                 &self.problem_description,
                 &self.problem_place,
@@ -83,7 +83,7 @@ impl TypedSolution {
     /// The **Problem** picked on the site, as typed; none when the form says that a new one is
     /// written in its place, which keeps the one picked before.
     pub fn picked_problem(&self) -> &str {
-        if self.problem_section == NEW_PROBLEM {
+        if self.problem_section == Some(ProblemSection::New) {
             ""
         } else {
             self.problem.trim()
@@ -91,11 +91,29 @@ impl TypedSolution {
     }
 }
 
-/// `problem_section` when the form shows the fields of a new **Problem**.
-const NEW_PROBLEM: &str = "new";
+/// Which part of the form asks for the **Problem**: the other keeps what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemSection {
+    /// The fields of a new one.
+    New,
+    /// The search of those on the site.
+    Search,
+}
 
-/// `problem_section` when it shows the search of those on the site.
-const PROBLEM_SEARCH: &str = "search";
+impl ProblemSection {
+    fn named(name: &str) -> Option<Self> {
+        [Self::New, Self::Search]
+            .into_iter()
+            .find(|section| section.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Search => "search",
+        }
+    }
+}
 
 /// What the form "Proponer una Solución", the second step, posts.
 #[derive(ToSchema)]
@@ -151,7 +169,8 @@ pub struct StandaloneSolutionForm {
     pub problem_section: String,
     /// The title of a new Problem, posted with the Solution and addressed by it, filed under the
     /// same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required
-    /// when any field of a new Problem is filled in; the three blank or missing are no new Problem.
+    /// when `problem_section` is `new`, or, with none, when any field of a new Problem is filled in:
+    /// the three blank or missing are then no new Problem.
     #[schema(required = false)]
     pub problem_title: String,
     /// The description of the new Problem, required with its title: at most 5,000 characters, once

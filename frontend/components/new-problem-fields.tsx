@@ -19,6 +19,7 @@ import {
 import { type Problem, problemPath } from "@/lib/api/problems";
 import {
   NEW_PROBLEM_FIELDS,
+  PROBLEM_SEARCH,
   PROBLEM_SECTION_FIELD,
   type ProblemText,
   TAKEN_PROBLEM_FIELD,
@@ -143,7 +144,7 @@ export async function NewProblemFields({
           className="problem-choose"
           {...BACK_TO_THE_SECTION}
           name={PROBLEM_SECTION_FIELD}
-          value="search"
+          value={PROBLEM_SEARCH}
         >
           {t("backToSearch")}
         </button>

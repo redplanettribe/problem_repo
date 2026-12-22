@@ -6100,7 +6100,7 @@
           },
           "problem_title": {
             "type": "string",
-            "description": "The title of a new Problem, posted with the Solution and addressed by it, filed under the\nsame Categories and carrying the same Tags: at most 120 characters, once cleaned. Required\nwhen any field of a new Problem is filled in; the three blank or missing are no new Problem."
+            "description": "The title of a new Problem, posted with the Solution and addressed by it, filed under the\nsame Categories and carrying the same Tags: at most 120 characters, once cleaned. Required\nwhen `problem_section` is `new`, or, with none, when any field of a new Problem is filled in:\nthe three blank or missing are then no new Problem."
           },
           "q": {
             "type": "string",

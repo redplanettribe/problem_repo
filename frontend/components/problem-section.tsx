@@ -4,7 +4,9 @@ import type { Problem } from "@/lib/api/problems";
 import { REPOSITORY_PARAMETER } from "@/lib/api/solutions";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
+  NEW_PROBLEM,
   NEW_PROBLEM_FIELDS,
+  PROBLEM_SEARCH,
   PROBLEM_SECTION_FIELD,
   type ProblemText,
 } from "@/lib/solution-form-values";
@@ -15,6 +17,8 @@ export type ProblemAsked = {
   words: string;
   /** The Problem picked on the site, kept while a new one is written. */
   picked: Problem | null;
+  /** Whether one was picked that nobody can see any more. */
+  pickedIsGone: boolean;
   /** The number of the Problem the Categories and the Tags were last filled in from. */
   filledFrom: number | null;
   /** Whether it shows the fields of a new Problem in place of the search. */
@@ -54,7 +58,7 @@ export function ProblemSection({
   const hidden = {
     // The name the page reads the Repository by, where the post sends `repository`.
     [REPOSITORY_PARAMETER]: repositoryUrl,
-    [PROBLEM_SECTION_FIELD]: writing ? "new" : "search",
+    [PROBLEM_SECTION_FIELD]: writing ? NEW_PROBLEM : PROBLEM_SEARCH,
     filled_from: filledFrom ?? undefined,
     ...kept,
   };
@@ -78,6 +82,7 @@ export function ProblemSection({
         <ProblemPicker
           words={words}
           picked={picked}
+          pickedIsGone={asked.pickedIsGone}
           limit={limit}
           error={error}
         />
