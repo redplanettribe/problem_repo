@@ -43,6 +43,8 @@ E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
 E2E_FORM_TICKED=()
+# The form's markup as rendered, where `press_button` finds a button.
+E2E_FORM_MARKUP=""
 # The index of the field `form_has` found last.
 E2E_FIELD=""
 
@@ -211,6 +213,7 @@ read_form() {
         if [[ -z "${field}" ]] || form_has "${field}"; then
             E2E_FORM_ACTION="$(attribute "${form%%>*}>" action)"
             [[ -n "${E2E_FORM_ACTION}" ]] || fail "${which} on ${E2E_PAGE} has no action"
+            E2E_FORM_MARKUP="${form}"
             E2E_FORM_METHOD="$(attribute "${form%%>*}>" method)"
             [[ "${E2E_FORM_METHOD}" == post || "${E2E_FORM_METHOD}" == get ]] ||
                 fail "${which} on ${E2E_PAGE} names no method, post or get"
@@ -228,8 +231,8 @@ read_form() {
     fail "${E2E_PAGE} has no form${field:+ with a field named ${field}}"
 }
 
-# The fields of one form's markup: its <input>s and <textarea>s that have a name. A button's
-# name and value are not sent: no button of the site has a name.
+# The fields of one form's markup: its <input>s and <textarea>s that have a name. A button that has
+# one is sent only when it is pressed (press_button).
 read_fields() {
     local rest="$1" tag name kind value type
     local pattern='<(input|textarea)([[:space:]][^>]*)?>'
@@ -390,7 +393,10 @@ press() {
         for i in $(sent_fields); do
             query+="${query:+&}$(url_encode "${E2E_FORM_NAMES[${i}]}")=$(url_encode "${E2E_FORM_VALUES[${i}]}")"
         done
-        open_page "${E2E_FORM_ACTION}?${query}"
+        # The query goes before a fragment the action names, which a browser keeps.
+        local fragment=""
+        [[ "${E2E_FORM_ACTION}" == *"#"* ]] && fragment="#${E2E_FORM_ACTION#*#}"
+        open_page "${E2E_FORM_ACTION%%#*}?${query}${fragment}"
         return
     fi
     local args=(-H "Origin: ${E2E_URL}") i sent=0 name value
@@ -415,6 +421,28 @@ press() {
     [[ "${E2E_STATUS}" == 303 ]] ||
         fail "POST ${E2E_FORM_ACTION} answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
     [[ -n "${E2E_LOCATION}" ]] || fail "POST ${E2E_FORM_ACTION} answered 303 with no Location"
+}
+
+# Presses the button of the form read last that says $1 and names where it goes itself, as a browser
+# does: its action and method take the place of the form's, and its name and value, if it has them, go
+# with the fields, after them: every such button of the site comes after any field of its name.
+press_button() {
+    local pattern="<button([^>]*)>$1</button>" action method name
+    [[ "${E2E_FORM_MARKUP}" =~ ${pattern} ]] ||
+        fail "the form posting to ${E2E_FORM_ACTION} has no button \"$1\""
+    action="$(attribute "${BASH_REMATCH[0]%%>*}>" formAction)"
+    method="$(attribute "${BASH_REMATCH[0]%%>*}>" formMethod)"
+    [[ -n "${action}" && -n "${method}" ]] || fail "the button \"$1\" on ${E2E_PAGE} names no action and method"
+    name="$(attribute "${BASH_REMATCH[0]%%>*}>" name)"
+    if [[ -n "${name}" ]]; then
+        E2E_FORM_NAMES+=("${name}")
+        E2E_FORM_VALUES+=("$(attribute "${BASH_REMATCH[0]%%>*}>" value)")
+        E2E_FORM_KINDS+=(hidden)
+        E2E_FORM_TICKED+=(no)
+    fi
+    E2E_FORM_ACTION="${action}"
+    E2E_FORM_METHOD="${method}"
+    press
 }
 
 # Presses the form read last as a browser whose session ended while the page was open does: with

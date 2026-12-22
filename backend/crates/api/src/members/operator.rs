@@ -4,7 +4,7 @@ use domain::members::application::{
     reapply_leave, remove_avatar, unblock_login, unblock_member,
 };
 use domain::members::{EmailAddress, MemberId, Username};
-use domain::problems::application::{RemoveVotesError, remove_votes};
+use domain::problems::application::{RemoveVotesError, RemovedVotes, remove_votes};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::format_description::well_known::Rfc3339;
@@ -272,15 +272,16 @@ pub async fn unblock_by_username(
 }
 
 /// Removes every **Vote** of the **Member** known by `username`, in any capitals or accents,
-/// on every **Problem**, **Hidden** ones included, in one transaction: what a maintainer runs
-/// on a **Blocked** Member whose Votes were the abuse (spec #237). Answers how many were
-/// removed, 0 when they held none.
+/// on every **Problem** and every **Solution**, **Hidden** ones included, in one transaction: what
+/// a maintainer runs on a **Blocked** Member whose Votes were the abuse (specs #237 and #402).
+/// Answers how many were removed on each kind, 0 when they held none.
 ///
 /// It refuses a Member who may write, so a mistyped **Username** cannot erase an honest
 /// Member's Votes: a maintainer blocks first, then removes. A command of its own rather than
 /// an option of `backend member block`, since blocking again would renew the block.
 ///
-/// It logs the Member's id and how many Votes were removed, and never the name, as the other
+/// It logs the Member's id and how many Votes were removed, `votes_removed` on Problems and
+/// `solution_votes_removed` on Solutions, and never the name, as the other
 /// commands on a Member do; a refusal is logged by the binary with the error alone.
 ///
 /// # Errors
@@ -291,7 +292,7 @@ pub async fn remove_votes_by_username(
     pool: &PgPool,
     block_list_key: &BlockListKey,
     username: &str,
-) -> Result<u64, MemberCommandError> {
+) -> Result<RemovedVotes, MemberCommandError> {
     let member_id = member_known_as(pool, username)
         .await?
         .ok_or(MemberCommandError::NoMember)?;
@@ -303,10 +304,24 @@ pub async fn remove_votes_by_username(
             RemoveVotesError::MayWrite => MemberCommandError::MayWrite,
             RemoveVotesError::Repository(_) => MemberCommandError::Failed,
         })?;
-    if removed == 0 {
-        tracing::info!(%member_id, votes_removed = removed, "the Member held no Votes; nothing changed");
+    let RemovedVotes {
+        on_problems,
+        on_solutions,
+    } = removed;
+    if on_problems == 0 && on_solutions == 0 {
+        tracing::info!(
+            %member_id,
+            votes_removed = on_problems,
+            solution_votes_removed = on_solutions,
+            "the Member held no Votes; nothing changed"
+        );
     } else {
-        tracing::info!(%member_id, votes_removed = removed, "the Member's Votes are removed");
+        tracing::info!(
+            %member_id,
+            votes_removed = on_problems,
+            solution_votes_removed = on_solutions,
+            "the Member's Votes are removed"
+        );
     }
     Ok(removed)
 }

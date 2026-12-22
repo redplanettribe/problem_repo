@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
-import { RepositoryLink } from "@/components/repository-link";
+import { CheckedRepository } from "@/components/checked-repository";
 import { SolutionForm } from "@/components/solution-form";
 import { type Problem, problemPath } from "@/lib/api/problems";
 import {
@@ -14,11 +14,19 @@ import {
   proposingBlockPath,
   readProblemSolutions,
   readProposal,
+  repositoryIn,
   type Repository,
   repositoryUrl,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { problemAt } from "@/lib/problem-address";
+import {
+  backInTheForm,
+  filingValues,
+  isTextMissing,
+  textCameBack,
+  typedSolutionIn,
+} from "@/lib/solution-form-values";
 import { ExistingSolution } from "./_components/existing-solution";
 
 type Step = {
@@ -69,13 +77,6 @@ const stepAt = cache(
   },
 );
 
-type Query = Record<string, string | string[] | undefined>;
-
-// The address in `repositorio`; one missing or repeated is no address, so it has no check.
-function repositoryIn({ repositorio }: Query): string {
-  return typeof repositorio === "string" ? repositorio : "";
-}
-
 export async function generateMetadata({
   params,
   searchParams,
@@ -94,7 +95,8 @@ export async function generateMetadata({
 
 // The second step of proposing a Solution, at the Problem's address followed by /proponer, which
 // answers 308 and 404 by the same rules as the Problem's page: a sheet of what the first step
-// found, then the form that posts the Solution, or, for a Repository that is one already, the
+// found, then the form that posts the Solution, its Categories and Tags those of the Problem until
+// the Member changes them, or, for a Repository that is one already, the
 // confirmation that it addresses this Problem too.
 export default async function ProposalPage({
   params,
@@ -105,6 +107,7 @@ export default async function ProposalPage({
     stepAt(address, repositoryIn(query)),
     getTranslations("ProposalPage"),
   ]);
+  const typed = typedSolutionIn(query);
 
   return (
     <main className="page">
@@ -115,15 +118,12 @@ export default async function ProposalPage({
         <h1>{t("title")}</h1>
       </header>
       <dl className="fact-sheet">
-        <dt>{t("facts.problem")}</dt>
+        <dt>{t("problem")}</dt>
         <dd>{problem.title}</dd>
-        <dt>{t("facts.repository")}</dt>
-        <dd>
-          <RepositoryLink repository={repository} /> (
-          <Link href={proposingBlockPath(problem)}>{t("facts.change")}</Link>)
-        </dd>
-        <dt>{t("facts.licence")}</dt>
-        <dd>{repository.licence ?? t("facts.noLicence")}</dd>
+        <CheckedRepository
+          repository={repository}
+          changeHref={proposingBlockPath(problem)}
+        />
       </dl>
       {solution === null ? (
         <SolutionForm
@@ -131,7 +131,20 @@ export default async function ProposalPage({
           action={postSolutionPath(problem.number)}
           cancelHref={problemPath(problem)}
           repositoryUrl={repositoryUrl(repository)}
+          values={backInTheForm(typed, {
+            name: "",
+            description: "",
+            whereToUse: "",
+            ...filingValues(problem),
+          })}
+          justFilledIn={
+            !textCameBack(typed) &&
+            typed.categories.length === 0 &&
+            problem.categories.length > 0
+          }
+          textMissing={isTextMissing(query)}
           error={query.error}
+          tag={query.etiqueta}
         />
       ) : (
         <ExistingSolution problem={problem} solution={solution} />

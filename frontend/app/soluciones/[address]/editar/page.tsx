@@ -18,6 +18,13 @@ import {
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { solutionAt } from "@/lib/solution-address";
+import {
+  backInTheForm,
+  filingValues,
+  isTextMissing,
+  textCameBack,
+  typedSolutionIn,
+} from "@/lib/solution-form-values";
 
 // The Solution an edit page is for, by the rules of a Problem's: only the Member who posted it,
 // and never once it is Hidden, so a Hidden one, and anyone else's, is the 404 page. Nobody logged
@@ -51,8 +58,8 @@ export async function generateMetadata({
 // The edit page of a Solution, at its address followed by /editar, which answers 308 and 404 by
 // the same rules as the Solution's page: the Repository as text, since it never changes, and the
 // form of the second step of proposing filled with the Solution as stored. A block replaces the
-// form with why, and a refusal comes back here as an outcome code in the query string, over the
-// text as stored, as a Problem's edit page does.
+// form with why, and a refusal comes back here as an outcome code in the query string with what
+// was typed, but a text too long to travel, or over the text as stored when none came back.
 export default async function SolutionEditPage({
   params,
   searchParams,
@@ -60,7 +67,7 @@ export default async function SolutionEditPage({
   const { address } = await params;
   // Who may see the page first: the posting state answers only a logged-in Member.
   const solution = await editableAt(address);
-  const [state, { error }, t, copy] = await Promise.all([
+  const [state, query, t, copy] = await Promise.all([
     // Of posting a Problem, but a block is of the Member and not of a kind of post. An edit fills
     // no posting cap, so a cap in it leaves the form here.
     readPostingState(),
@@ -68,9 +75,12 @@ export default async function SolutionEditPage({
     getTranslations("SolutionEditPage"),
     formCopy("edit"),
   ]);
+  const { error } = query;
+  const typed = typedSolutionIn(query);
   const blockLifted = error === BLOCKED;
   const refused = blockLifted || isSolutionFieldError(error);
   const page = solutionPath(solution);
+  const typedBelow = isTextMissing(query) ? "typed-in-part" : "typed";
 
   return (
     <main className="page">
@@ -89,7 +99,7 @@ export default async function SolutionEditPage({
             <FormRefused
               purpose="edit"
               reason={blockLifted ? copy.blockLifted : undefined}
-              aboveForm
+              formBelow={textCameBack(typed) ? typedBelow : "stored"}
             />
           )}
           <dl className="fact-sheet">
@@ -105,12 +115,15 @@ export default async function SolutionEditPage({
             purpose="edit"
             action={saveSolutionEditPath(solution.number)}
             cancelHref={page}
-            values={{
+            values={backInTheForm(typed, {
               name: solution.name,
               description: solution.description,
               whereToUse: solution.whereToUse ?? "",
-            }}
+              // None ticked for one posted with no Category, as a rollback's are: its edit asks for one.
+              ...filingValues(solution),
+            })}
             error={error}
+            tag={query.etiqueta}
           />
         </>
       )}

@@ -71,7 +71,7 @@ async fn joses_solution(pool: &PgPool) -> People {
         with_problem(pool, poster, problem).await;
     }
     let form = format!(
-        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
+        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.&category=otro",
         percent_encoded(MAP)
     );
     check_repository_as(pool, &jose, 1, &form).await;

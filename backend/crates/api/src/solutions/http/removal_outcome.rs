@@ -11,10 +11,10 @@ use crate::http::redirect::see_other;
 // These two lead where an edit's do.
 pub use super::edit_outcome::{log_in_first, no_solution};
 
-/// The home list, which says "Tu Solución fue eliminada.".
+/// The home page, which says "Tu Solución fue eliminada.".
 const REMOVED: &str = "/?aviso=solucion-eliminada";
 
-/// To the list, which says the **Solution** was removed: it was, now or by an earlier press.
+/// To the home page, which says the **Solution** was removed: it was, now or by an earlier press.
 pub fn removed() -> Response {
     see_other(REMOVED.to_owned())
 }

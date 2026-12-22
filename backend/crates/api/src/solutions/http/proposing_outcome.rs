@@ -5,20 +5,25 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! names why with a short code in the query string and returns to the block, or, for what was
-//! typed in the second step, to that step with the checked address alone; the page picks the
-//! Spanish copy. Nothing typed travels back in a URL.
+//! typed in the second step, to that step with the checked address and what was typed
+//! (`typed_in_query.rs`); the page picks the Spanish copy.
 
 use axum::response::Response;
 use domain::problems::CapReached;
 use domain::solutions::application::{
-    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
-    StatementRefusal,
+    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionFormError,
+    SolutionRefusal, StatementRefusal,
 };
 use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
+use super::requests::TypedSolution;
+use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
-use crate::problems::{posting_cap_code, problem_number_path, problem_path};
+use crate::problems::{
+    category_refusal_code, posting_cap_code, problem_number_path, problem_path, tag_cap_code,
+    tag_refusal,
+};
 
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
@@ -42,12 +47,17 @@ pub fn checked(checked: &CheckedRepository) -> Response {
 /// The second step of proposing `repository` for `problem`.
 fn second_step_path(problem: &ProposalProblem, repository: &PublicRepository) -> String {
     let page = problem_path(problem.number, &problem.title);
+    format!("{page}/proponer?{}", repository_in_query(repository))
+}
+
+/// `repository` as the query string of a second step carries it, by the address its host gives.
+pub fn repository_in_query(repository: &PublicRepository) -> String {
     let address = format!(
         "https://{}/{}",
         repository.host.domain_name(),
         repository.path
     );
-    format!("{page}/proponer?repositorio={}", percent_encoded(&address))
+    format!("repositorio={}", percent_encoded(&address))
 }
 
 /// To the page of the **Problem** the **Solution** was posted for, which says it was posted.
@@ -96,8 +106,12 @@ fn to_the_page(problem: &ProposalProblem, outcome: &str) -> Response {
     see_other(format!("{page}?{outcome}"))
 }
 
-/// The block's code of a **Hidden** **Solution**, which says no more than that it is not available.
-const UNAVAILABLE: &str = "solucion-no-disponible";
+/// The first step's code of a **Hidden** **Solution**, which says no more than that it is not
+/// available.
+pub const UNAVAILABLE: &str = "solucion-no-disponible";
+
+/// The first step's code of a **Repository** the **Member** must check again.
+pub const NO_USABLE_CHECK: &str = "repositorio-vencido";
 
 /// The code of the **Solution** numbered `number` already addressing the **Problem**.
 fn already_addresses(number: i64) -> String {
@@ -106,7 +120,7 @@ fn already_addresses(number: i64) -> String {
 
 /// The code of a refusal by the cap on statements, with its wait. Not a posting cap's, since the
 /// page says another sentence.
-fn statement_cap_code(reached: CapReached) -> String {
+pub fn statement_cap_code(reached: CapReached) -> String {
     let code = match reached {
         CapReached::PerMinute(_) => "limite-enlazar-minuto",
         CapReached::FirstDay(_) => "limite-enlazar-primer-dia",
@@ -117,27 +131,50 @@ fn statement_cap_code(reached: CapReached) -> String {
 }
 
 /// Where a **Solution** not posted leads: back to the block, naming why, or to the second step,
-/// when there is something left to do there.
-pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Response {
+/// when there is something left to do there, with what was `typed` when that is what is wrong.
+pub fn not_posted(
+    problem: &ProposalProblem,
+    refusal: &SolutionRefusal,
+    typed: &TypedSolution,
+) -> Response {
     let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
+    let to_the_form = |repository, error: &str| {
+        let form = format!("{}&error={error}", second_step_path(problem, repository));
+        see_other(with_what_was_typed(form, typed))
+    };
     match refusal {
-        SolutionRefusal::NoUsableCheck => to_the_block("repositorio-vencido"),
-        SolutionRefusal::AlreadyAddresses(number) => to_the_block(&already_addresses(*number)),
+        SolutionRefusal::NoUsableCheck => to_the_block(NO_USABLE_CHECK),
+        SolutionRefusal::AlreadyAddresses(solution) => {
+            to_the_block(&already_addresses(solution.number))
+        }
         SolutionRefusal::Hidden => to_the_block(UNAVAILABLE),
         SolutionRefusal::CapReached(reached) => to_the_block(&posting_cap_code(*reached)),
-        SolutionRefusal::Text { repository, error } => {
-            let form = second_step_path(problem, repository);
-            see_other(format!("{form}&error={}", text_refusal_code(*error)))
+        SolutionRefusal::Form { repository, error } => {
+            to_the_form(repository, &form_refusal_code(error))
         }
+        SolutionRefusal::TagCapReached {
+            repository,
+            reached,
+        } => to_the_form(repository, &tag_cap_code(*reached)),
         // The second step is where an existing Solution may be said to address the Problem.
-        SolutionRefusal::AlreadyASolution(repository) => {
+        SolutionRefusal::AlreadyASolution { repository, .. } => {
             see_other(second_step_path(problem, repository))
         }
     }
 }
 
-/// The code that names the rule of the text what was typed breaks.
-pub const fn text_refusal_code(error: SolutionError) -> &'static str {
+/// The code that names the rule what was typed or ticked in the form breaks: of the text, or, with
+/// the codes of a **Problem's** form, of the **Categories** or the **Tags**, naming the first Tag to
+/// change.
+pub fn form_refusal_code(error: &SolutionFormError) -> String {
+    match error {
+        SolutionFormError::Text(error) => text_refusal_code(*error).to_owned(),
+        SolutionFormError::Categories(error) => category_refusal_code(*error).to_owned(),
+        SolutionFormError::Tags(error) => tag_refusal(error),
+    }
+}
+
+const fn text_refusal_code(error: SolutionError) -> &'static str {
     match error {
         SolutionError::BlankName => "nombre",
         SolutionError::NameTooLong => "nombre-largo",
@@ -169,10 +206,15 @@ pub fn blocked(number: i64, title: &str) -> Response {
     back_to_the_block(number, title, "bloqueado")
 }
 
-/// Back to the block, naming why the **Repository** may not be proposed, with the wait when the
-/// **Member** used up their checks or a cap on posting or on statements is reached.
+/// Back to the block, naming why the **Repository** may not be proposed.
 pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
-    let error = match refusal {
+    back_to_the_block(problem.number, &problem.title, &check_refusal_code(refusal))
+}
+
+/// The code of a refusal of the first step, with the wait when the **Member** used up their checks
+/// or a cap on posting or on statements is reached.
+pub fn check_refusal_code(refusal: CheckRefusal) -> String {
+    match refusal {
         CheckRefusal::Address(_) => "repositorio-otro-sitio".to_owned(),
         CheckRefusal::ChecksUsedUp(wait) => {
             format!("limite-comprobaciones&{}", wait_in_query(wait))
@@ -183,8 +225,7 @@ pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
         CheckRefusal::AlreadyAddresses(number) => already_addresses(number),
         CheckRefusal::StatementCapReached(reached) => statement_cap_code(reached),
         CheckRefusal::PostingCapReached(reached) => posting_cap_code(reached),
-    };
-    back_to_the_block(problem.number, &problem.title, &error)
+    }
 }
 
 /// To the page of the number the form named, which renders the `404` page: no **Problem**

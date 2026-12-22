@@ -149,6 +149,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "updatedAt": "2026-11-03T14:00:00.5Z",
             "votes": 0,
             "votedByMe": false,
+            "solutionCount": 0,
             "categories": [],
         })
     );

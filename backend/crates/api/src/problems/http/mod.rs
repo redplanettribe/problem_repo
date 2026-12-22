@@ -5,20 +5,29 @@
 //! This layer calls `infrastructure`'s read queries and maps their read models with `From`, and
 //! hands a post, an edit, a **Vote** or a removal to its use case with `infrastructure`'s
 //! adapters; nothing flows the other way. `responses` stays private to this module, so `infrastructure`
-//! cannot name a DTO: the compiler keeps that direction. The one DTO re-exported is
-//! `CategoryResponse`, which the list of **Solutions** names what narrowed it with.
+//! cannot name a DTO: the compiler keeps that direction. The list of **Solutions** looks up what
+//! narrows it with `Narrowed`, and names the **Category** with `CategoryResponse`; a **Vote** on a
+//! **Solution** is read and answered with what `voting` and `vote_outcome` hold.
 
 mod address;
 mod edit_outcome;
+mod narrowed;
 mod posting_outcome;
 mod removal_outcome;
 mod requests;
 mod responses;
 mod routes;
 mod vote_outcome;
+mod voting;
 
 pub use address::{post_number, problem_number_path, problem_path};
-pub use posting_outcome::posting_cap_code;
-pub use requests::SearchParams;
-pub use responses::CategoryResponse;
-pub use routes::{public_page_routes, routes};
+pub use narrowed::Narrowed;
+pub use posting_outcome::{
+    category_refusal_code, posting_cap_code, refusal_code as problem_refusal_code, tag_cap_code,
+    tag_refusal,
+};
+pub use requests::{ListOrderParams, SearchParams, VoteForm};
+pub use responses::{CategoryResponse, PostingStateResponse};
+pub use routes::{log_posting_cap, log_problem_posted, public_page_routes, routes};
+pub use vote_outcome::log_in_first as log_in_to_vote_first;
+pub use voting::{PillPressed, VoteAction};

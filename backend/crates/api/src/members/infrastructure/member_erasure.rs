@@ -139,14 +139,9 @@ async fn erase_what_is_kept_of(
     )
     .execute(&mut *connection)
     .await?;
-    // A Member's Votes go with them, so the counts drop at once (ADR 0017). Done here, as for
-    // every other reference to a Member; the reference's ON DELETE CASCADE is for an older
-    // release after a rollback, which does not know `votes`.
-    sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
-        .execute(&mut *connection)
-        .await?;
-    // After the Votes, the order in which the removal of a Problem locks the two, so that a
-    // removal and a leave at once never deadlock over them.
+    delete_their_votes(connection, member_id).await?;
+    // After the Votes, the order in which the removal of a Problem or of a Solution locks the
+    // two, so that a removal and a leave at once never deadlock over them.
     clear_who_made_their_statements(connection, member_id).await?;
     sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
         .execute(&mut *connection)
@@ -166,6 +161,24 @@ async fn erase_what_is_kept_of(
     .execute(&mut *connection)
     .await?;
     Ok(Some(erased))
+}
+
+/// Deletes the **Votes** of the **Member** `member_id`, on **Problems** and on **Solutions**, so
+/// the counts drop at once (ADR 0017). Done here, as for every other reference to a Member; the
+/// references' ON DELETE CASCADE is for an older release after a rollback, which does not know
+/// `votes` or `solution_votes`.
+async fn delete_their_votes(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<(), sqlx::Error> {
+    let id = member_id.as_uuid();
+    sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query!("DELETE FROM solution_votes WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
 }
 
 /// Keeps every statement the **Member** made that a **Solution** **addresses** a **Problem**, as

@@ -44,7 +44,7 @@ mod tests {
     use super::*;
     use crate::members::MemberId;
     use crate::members::application::fakes::{NOW, member};
-    use crate::problems::{PostKind, PostingCaps, RemovalRecord, Remover};
+    use crate::problems::{NewTagCap, PostKind, PostingCaps, RemovalRecord, Remover};
     use crate::reports::ReportReason;
 
     /// When the listed removals happened, after the backup was taken at [`NOW`].
@@ -96,7 +96,7 @@ mod tests {
         let mut solution = a_solution_by(ana(), NOW + Duration::days(3));
         solution.repository.host_repository_id = 77;
         let caps = PostingCaps::POSTS.in_force(NOW - Duration::days(30), NOW + Duration::days(3));
-        match block_on(solutions.post(&solution, 7, &caps)).unwrap() {
+        match block_on(solutions.post(&solution, 7, &caps, &NewTagCap::at(NOW))).unwrap() {
             SolutionPosting::Posted { number, .. } => number,
             refused => panic!("{refused:?}"),
         }

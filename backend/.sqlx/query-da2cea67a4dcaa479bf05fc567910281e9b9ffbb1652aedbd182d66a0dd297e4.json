@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH words AS (\n             SELECT concat_ws(' ',\n                 (SELECT string_agg(name, ' ' ORDER BY position)\n                  FROM categories\n                  WHERE slug IN (SELECT category_slug FROM problem_categories\n                                 WHERE problem_id = $1\n                                 UNION ALL\n                                 SELECT category_slug FROM solution_categories\n                                 WHERE solution_id = $1)),\n                 (SELECT string_agg(display, ' ' ORDER BY folded)\n                  FROM tags\n                  WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1\n                               UNION ALL\n                               SELECT tag_id FROM solution_tags WHERE solution_id = $1))\n             ) AS joined\n         ), problem AS (\n             UPDATE problems SET classification = joined FROM words WHERE id = $1\n         )\n         UPDATE solutions SET classification = joined FROM words WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da2cea67a4dcaa479bf05fc567910281e9b9ffbb1652aedbd182d66a0dd297e4"
+}

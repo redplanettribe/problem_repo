@@ -16,7 +16,7 @@ const _: () = assert!(MAX_TAGS <= NEW_TAGS_PER_DAY as usize);
 /// The cap on new **Tags** for one **Member** at one moment (spec #311, "Creating a Tag, and
 /// the cap"): [`NEW_TAGS_PER_DAY`] in a rolling day, counted from a log of the Tags they
 /// created, as ADR 0019's caps are counted from the posts. A Tag created and taken off again,
-/// or whose **Problem** was **Removed**, still counts: the log keeps no Tag, only when one was
+/// or whose post was **Removed**, still counts: the log keeps no Tag, only when one was
 /// created. There is no first-day number and no cap across the site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewTagCap {

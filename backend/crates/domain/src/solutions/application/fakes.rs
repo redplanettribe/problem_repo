@@ -3,23 +3,26 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
-    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
-    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
-    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
+    NewRepositoryCheck, NewSolution, PostingWithNewProblem, ProposalProblem, PublicCheck,
+    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent,
+    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState,
+    SolutionVoteRepository, Withdrawal,
 };
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
+use crate::problems::application::fakes::{CATEGORIES, InMemoryProblems, TagRows};
+use crate::problems::application::{CountedPosts, Posting, ProblemRepository, Voting};
 use crate::problems::{
-    CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
+    RemovalRecord, Remover, StoredPosts, Tag, Tags,
 };
 use crate::reports::ReportReason;
 use crate::solutions::{AddressStatement, RepositoryAddress, RepositoryHost, SolutionText};
@@ -296,6 +299,13 @@ impl KeptSolution {
         let hiding = self.hiding.clone();
         hiding.map_or(SolutionState::Shown, SolutionState::Hidden)
     }
+
+    fn named(&self) -> NamedSolution {
+        NamedSolution {
+            number: self.number,
+            name: self.solution.content.text.name().to_owned(),
+        }
+    }
 }
 
 /// The **Solutions** on the site, kept in memory, each with the statements of the **Problems** it
@@ -314,11 +324,18 @@ pub struct InMemorySolutions {
     reports: Cell<u64>,
     /// The keys of the **Images** the first **Solution** holds.
     images: RefCell<Vec<ImageKey>>,
+    votes: RefCell<Vec<(i64, MemberId)>>,
+    tag_rows: TagRows,
+    /// The **Problems** posted with a **Solution**, or before one, whose **Tags** are the pool
+    /// such a post creates its own in.
+    problems: InMemoryProblems,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
     departed: Vec<MemberId>,
     meanwhile: RefCell<Option<SolutionPosting>>,
+    meanwhile_with_a_problem: RefCell<Option<PostingWithNewProblem>>,
+    problem_not_yet_seen: Cell<bool>,
     meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
 }
@@ -377,6 +394,33 @@ impl InMemorySolutions {
         self
     }
 
+    /// Keeps a row for the **Tag** folded as `folded`, which no **Solution** here carries.
+    pub fn with_tag(self, folded: &str) -> Self {
+        self.tag_rows.folded.borrow_mut().insert(folded.to_owned());
+        self
+    }
+
+    /// Logs a **Tag** created by `member_id` at each moment of `at`, on whichever kind of post.
+    pub fn with_tags_created(
+        self,
+        member_id: MemberId,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        let created = at.into_iter().map(|created_at| (member_id, created_at));
+        self.tag_rows.creations.borrow_mut().extend(created);
+        self
+    }
+
+    /// The folded form of each **Tag** that has a row, in order.
+    pub fn tags(&self) -> Vec<String> {
+        self.tag_rows.folded.borrow().iter().cloned().collect()
+    }
+
+    /// The log of **Tags** created, in the order they were logged.
+    pub fn tag_creations(&self) -> Vec<(MemberId, OffsetDateTime)> {
+        self.tag_rows.creations.borrow().clone()
+    }
+
     /// Keeps `count` **Reports** about the first **Solution**.
     pub fn with_reports(self, count: u64) -> Self {
         self.reports.set(count);
@@ -414,6 +458,29 @@ impl InMemorySolutions {
     pub fn meanwhile(self, outcome: SolutionPosting) -> Self {
         *self.meanwhile.borrow_mut() = Some(outcome);
         self
+    }
+
+    /// Makes the next post with a new **Problem** store nothing and answer `outcome`.
+    pub fn meanwhile_with_a_problem(self, outcome: PostingWithNewProblem) -> Self {
+        *self.meanwhile_with_a_problem.borrow_mut() = Some(outcome);
+        self
+    }
+
+    /// Makes the next look for the **Problem** a **Member** already posted find none, as when the
+    /// same form, sent at once, stores it just after.
+    pub fn problem_not_yet_seen(&self) {
+        self.problem_not_yet_seen.set(true);
+    }
+
+    /// Keeps `problems` as the ones on the site when a **Solution** is posted with a new one.
+    pub fn beside(mut self, problems: InMemoryProblems) -> Self {
+        self.problems = problems;
+        self
+    }
+
+    /// The **Problems** on the site, those posted with a **Solution** included.
+    pub const fn problems(&self) -> &InMemoryProblems {
+        &self.problems
     }
 
     /// Makes the next statement store nothing and answer `outcome`.
@@ -463,6 +530,12 @@ impl InMemorySolutions {
             .unwrap_or_default()
     }
 
+    /// Every **Vote**, as the number of the **Solution** and the **Member** who holds it, in the
+    /// order they were cast.
+    pub fn votes(&self) -> Vec<(i64, MemberId)> {
+        self.votes.borrow().clone()
+    }
+
     /// Who made each statement in the log, and when, in the order they were stored.
     pub fn logged(&self) -> Vec<(MemberId, OffsetDateTime)> {
         self.logged.borrow().clone()
@@ -491,7 +564,11 @@ impl InMemorySolutions {
         number
     }
 
-    fn existing(&self, repository: &PublicRepository, problem: i64) -> Option<ExistingSolution> {
+    fn existing(
+        &self,
+        repository: &PublicRepository,
+        problem: Option<i64>,
+    ) -> Option<ExistingSolution> {
         self.solutions
             .borrow()
             .iter()
@@ -501,14 +578,14 @@ impl InMemorySolutions {
                     == (repository.host, repository.host_repository_id)
             })
             .map(|kept| ExistingSolution {
-                number: kept.number,
+                solution: kept.named(),
                 hidden: kept.hiding.is_some(),
-                statement: statement_of(&kept.statements, problem),
+                statement: problem.and_then(|problem| statement_of(&kept.statements, problem)),
             })
     }
 
-    /// Deletes the **Solution** at `index` with its statements, **Reports** and **Images**, and
-    /// keeps the record `record` builds of it. Answers what went.
+    /// Deletes the **Solution** at `index` with its **Votes**, statements, **Reports** and
+    /// **Images**, and keeps the record `record` builds of it. Answers what went.
     fn erase(
         &self,
         index: usize,
@@ -516,7 +593,11 @@ impl InMemorySolutions {
     ) -> RemovedSolution {
         let kept = self.solutions.borrow_mut().remove(index);
         self.records.borrow_mut().push(record(&kept));
+        let mut votes = self.votes.borrow_mut();
+        let held = votes.len();
+        votes.retain(|(on, _)| *on != kept.number);
         RemovedSolution {
+            votes: u64::try_from(held - votes.len()).unwrap_or(u64::MAX),
             statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
             reports: self.reports.take(),
             images: self.images.take(),
@@ -533,6 +614,24 @@ impl InMemorySolutions {
         let mut solutions = self.solutions.borrow_mut();
         let kept = solutions.iter_mut().find(|kept| kept.number == number)?;
         kept.hiding.is_none().then(|| write(&mut kept.statements))
+    }
+
+    /// The **Solution** numbered `number` if anyone can see it, or why a **Vote** on it by
+    /// `member_id` changes nothing.
+    fn votable(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<NamedSolution, Voting<NamedSolution>> {
+        if self.departed.contains(&member_id) {
+            return Err(Voting::NoMember);
+        }
+        self.solutions
+            .borrow()
+            .iter()
+            .find(|kept| kept.number == number && kept.hiding.is_none())
+            .map(KeptSolution::named)
+            .ok_or(Voting::NoPost)
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -554,7 +653,11 @@ pub fn a_solution_by(posted_by: MemberId, posted_at: OffsetDateTime) -> NewSolut
             path: "Ana/mapa".to_owned(),
             licence: Some("MIT".to_owned()),
         },
-        text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+        content: SolutionContent {
+            text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+            categories: CategoryChoice::new(&["otro"], &CATEGORIES).unwrap(),
+            tags: Tags::default(),
+        },
         posted_by,
         posted_at,
     }
@@ -575,11 +678,21 @@ fn statement_of(statements: &[(i64, AddressStatement)], problem: i64) -> Option<
         .map(|(_, statement)| *statement)
 }
 
+/// The folded forms of `tags`, in order, to compare two as sets.
+fn folded(tags: &Tags) -> BTreeSet<&str> {
+    tags.as_slice().iter().map(Tag::folded).collect()
+}
+
 impl SolutionRepository for InMemorySolutions {
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        self.check()?;
+        Ok(CATEGORIES.map(str::to_owned).to_vec())
+    }
+
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError> {
         self.check()?;
         Ok(self.existing(repository, problem))
@@ -590,12 +703,13 @@ impl SolutionRepository for InMemorySolutions {
         solution: &NewSolution,
         problem: i64,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError> {
         self.check()?;
         if let Some(outcome) = self.meanwhile.borrow_mut().take() {
             return Ok(outcome);
         }
-        if let Some(existing) = self.existing(&solution.repository, problem) {
+        if let Some(existing) = self.existing(&solution.repository, Some(problem)) {
             return Ok(SolutionPosting::AlreadyASolution(existing));
         }
         let counted = self
@@ -605,9 +719,83 @@ impl SolutionRepository for InMemorySolutions {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
         };
+        let created = self.tag_rows.create(
+            &solution.content.tags,
+            solution.posted_by,
+            new_tags,
+            solution.posted_at,
+        );
+        if let Err(reached) = created {
+            return Ok(SolutionPosting::TagCapReached(reached));
+        }
         Ok(SolutionPosting::Posted {
             number: self.store(solution.clone(), problem),
             fills_site_cap,
+        })
+    }
+
+    async fn problem_already_posted(
+        &self,
+        posted_by: MemberId,
+        problem: &Problem,
+    ) -> Result<Option<i64>, RepositoryError> {
+        self.check()?;
+        if self.problem_not_yet_seen.take() {
+            return Ok(None);
+        }
+        let posts = self.problems.posts();
+        let same = posts.iter().rev().find(|post| {
+            post.posted_by == posted_by
+                && post.problem.title() == problem.title()
+                && post.problem.description() == problem.description()
+        });
+        Ok(same.map(|post| post.number))
+    }
+
+    async fn post_with_new_problem(
+        &self,
+        solution: &NewSolution,
+        problem: &Problem,
+        caps: &CapsInForce,
+        new_tags: &NewTagCap,
+    ) -> Result<PostingWithNewProblem, RepositoryError> {
+        self.check()?;
+        if let Some(outcome) = self.meanwhile_with_a_problem.borrow_mut().take() {
+            return Ok(outcome);
+        }
+        let posted_by = solution.posted_by;
+        let earlier = self.problem_already_posted(posted_by, problem).await?;
+        if let Some(existing) = self.existing(&solution.repository, earlier) {
+            return Ok(PostingWithNewProblem::AlreadyASolution(existing));
+        }
+        let counted = self.counted_posts(posted_by, caps.counted_after()).await?;
+        let fills_solution_cap = match caps.judge(counted.stored()) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(PostingWithNewProblem::SolutionCapReached(reached)),
+        };
+        let SolutionContent {
+            categories, tags, ..
+        } = &solution.content;
+        let posting = self
+            .problems
+            .post(problem, categories, tags, posted_by, caps, new_tags)
+            .await?;
+        Ok(match posting {
+            Posting::Posted {
+                number,
+                fills_site_cap,
+            } => PostingWithNewProblem::Posted {
+                solution: self.store(solution.clone(), number),
+                fills_solution_cap,
+                problem: number,
+                fills_problem_cap: fills_site_cap,
+            },
+            Posting::AlreadyPosted(earlier) => {
+                PostingWithNewProblem::ProblemAlreadyPosted(earlier.number)
+            }
+            Posting::CapReached(reached) => PostingWithNewProblem::ProblemCapReached(reached),
+            Posting::TagCapReached(reached) => PostingWithNewProblem::TagCapReached(reached),
+            Posting::NoMember => PostingWithNewProblem::NoMember,
         })
     }
 
@@ -615,8 +803,9 @@ impl SolutionRepository for InMemorySolutions {
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Option<&SolutionText>,
+        content: Option<&SolutionContent>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError> {
         self.check()?;
         if self.departed.contains(&edited_by) {
@@ -635,13 +824,23 @@ impl SolutionRepository for InMemorySolutions {
         if hiding.is_some() {
             return Ok(SolutionEditing::Hidden);
         }
-        let Some(text) = text else {
+        let Some(content) = content else {
             return Ok(SolutionEditing::Refused);
         };
-        if solution.text == *text {
+        let stored = &solution.content;
+        if stored.text == content.text
+            && stored.categories == content.categories
+            && folded(&stored.tags) == folded(&content.tags)
+        {
             return Ok(SolutionEditing::Unchanged);
         }
-        solution.text = text.clone();
+        let created = self
+            .tag_rows
+            .create(&content.tags, edited_by, new_tags, edited_at);
+        if let Err(reached) = created {
+            return Ok(SolutionEditing::TagCapReached(reached));
+        }
+        solution.content = content.clone();
         self.edited_at.borrow_mut().insert(number, edited_at);
         Ok(SolutionEditing::Edited)
     }
@@ -878,5 +1077,41 @@ impl SolutionRepository for InMemorySolutions {
             .borrow_mut()
             .retain(|(_, said_at)| *said_at > said_at_or_before);
         Ok(())
+    }
+}
+
+impl SolutionVoteRepository for InMemorySolutions {
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        _cast_at: OffsetDateTime,
+    ) -> Result<Voting<NamedSolution>, RepositoryError> {
+        self.check()?;
+        let solution = match self.votable(number, member_id) {
+            Ok(solution) => solution,
+            Err(nothing_changed) => return Ok(nothing_changed),
+        };
+        let vote = (number, member_id);
+        if !self.votes.borrow().contains(&vote) {
+            self.votes.borrow_mut().push(vote);
+        }
+        Ok(Voting::Done(solution))
+    }
+
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<NamedSolution>, RepositoryError> {
+        self.check()?;
+        let solution = match self.votable(number, member_id) {
+            Ok(solution) => solution,
+            Err(nothing_changed) => return Ok(nothing_changed),
+        };
+        self.votes
+            .borrow_mut()
+            .retain(|vote| *vote != (number, member_id));
+        Ok(Voting::Done(solution))
     }
 }

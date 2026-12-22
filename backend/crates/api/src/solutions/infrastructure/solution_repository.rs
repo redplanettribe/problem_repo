@@ -1,23 +1,27 @@
 use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::application::CountedPosts;
+use domain::problems::application::{CountedPosts, ProblemRepository};
 use domain::problems::{
-    CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
+    CapsInForce, Hiding, ListedRemoval, NewTagCap, PostKind, Problem, RemovalRecord, Remover,
+    StoredPosts,
 };
 use domain::solutions::application::{
-    Addressing, ExistingSolution, NewAddressStatement, NewSolution, PublicRepository,
-    RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository,
-    SolutionState, Withdrawal,
+    Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
+    PostingWithNewProblem, PublicRepository, RemovedSolution, SolutionContent, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
-use domain::solutions::{AddressStatement, SolutionText, WhereToUse};
+use domain::solutions::{AddressStatement, WhereToUse};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::filing;
 use super::queries::lock_visible_solution;
 use super::storage::{failed, lock_member};
-use crate::problems;
+use crate::problems::{
+    self, NotPostable, PgProblemRepository, claim_tags, delete_unused_tags, store_problem,
+};
 
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
@@ -37,10 +41,14 @@ impl<'a> PgSolutionRepository<'a> {
 }
 
 impl SolutionRepository for PgSolutionRepository<'_> {
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        PgProblemRepository::new(self.pool).category_slugs().await
+    }
+
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError> {
         let read = async {
             let mut connection = self.pool.acquire().await?;
@@ -55,6 +63,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         solution: &NewSolution,
         problem: i64,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
@@ -69,7 +78,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             };
             // Looked for before the caps are judged, since no cap refuses what is never counted.
             // It sees what another post of this Member's stored, which the lock waited for.
-            let already = existing(&mut transaction, &solution.repository, problem).await?;
+            let already = existing(&mut transaction, &solution.repository, Some(problem)).await?;
             if let Some(existing) = already {
                 return Ok(SolutionPosting::AlreadyASolution(existing));
             }
@@ -81,22 +90,28 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                 Ok(fills_site_cap) => fills_site_cap,
                 Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
             };
-            let number = loop {
-                if let Some(number) = insert_solution(&mut transaction, solution).await? {
-                    break number;
-                }
-                // Read after the insert was refused, so it sees the post that won. It is gone
-                // only if it was removed in between, which frees the Repository.
-                let existing = existing(&mut transaction, &solution.repository, problem).await?;
-                if let Some(existing) = existing {
-                    return Ok(SolutionPosting::AlreadyASolution(existing));
-                }
+            let number = match insert_or_find(&mut transaction, solution, Some(problem)).await? {
+                Ok(number) => number,
+                Err(existing) => return Ok(SolutionPosting::AlreadyASolution(existing)),
             };
-            let statement = AddressStatement {
-                said_by: Some(solution.posted_by),
-                said_at: solution.posted_at,
+            // After the insert, so that a post waiting for another of the same Repository holds no
+            // Tag; a refusal leaves the transaction uncommitted, and the Solution with it.
+            let claimed = claim_tags(
+                &mut transaction,
+                solution.posted_by,
+                solution.posted_at,
+                &[],
+                &solution.content.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(SolutionPosting::TagCapReached(reached)),
             };
-            insert_statement(&mut transaction, solution.id, problem_id, statement).await?;
+            let categories = &solution.content.categories;
+            filing::file(&mut transaction, solution.id, categories, &tag_ids).await?;
+            insert_posters_statement(&mut transaction, solution, problem_id).await?;
             transaction.commit().await?;
             Ok(SolutionPosting::Posted {
                 number,
@@ -106,12 +121,98 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         post.await.map_err(failed("post the Solution"))
     }
 
+    async fn problem_already_posted(
+        &self,
+        posted_by: MemberId,
+        problem: &Problem,
+    ) -> Result<Option<i64>, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            already_posted(&mut connection, posted_by, problem).await
+        };
+        read.await
+            .map_err(failed("look for a Problem already posted"))
+    }
+
+    async fn post_with_new_problem(
+        &self,
+        solution: &NewSolution,
+        problem: &Problem,
+        caps: &CapsInForce,
+        new_tags: &NewTagCap,
+    ) -> Result<PostingWithNewProblem, RepositoryError> {
+        let post = async {
+            let mut transaction = self.pool.begin().await?;
+            // It serialises this with every post of theirs, of either kind: each takes this row.
+            let posted_by = solution.posted_by;
+            if !lock_member(&mut transaction, posted_by).await? {
+                return Ok(PostingWithNewProblem::NoMember);
+            }
+            // The same form sent at once stored both while the lock was waited for: beside that
+            // Problem, the Solution found is a repeat.
+            let earlier = already_posted(&mut transaction, posted_by, problem).await?;
+            let already = existing(&mut transaction, &solution.repository, earlier).await?;
+            if let Some(existing) = already {
+                return Ok(PostingWithNewProblem::AlreadyASolution(existing));
+            }
+            let counted = counted_posts(&mut transaction, posted_by, caps.counted_after()).await?;
+            let fills_solution_cap = match caps.judge(counted.stored()) {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(PostingWithNewProblem::SolutionCapReached(reached)),
+            };
+            let judged =
+                problems::judge_new_problem(&mut transaction, problem, posted_by, caps).await?;
+            let fills_problem_cap = match judged {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(NotPostable::AlreadyPosted(earlier)) => {
+                    return Ok(PostingWithNewProblem::ProblemAlreadyPosted(earlier.number));
+                }
+                Err(NotPostable::CapReached(reached)) => {
+                    return Ok(PostingWithNewProblem::ProblemCapReached(reached));
+                }
+            };
+            let number = match insert_or_find(&mut transaction, solution, None).await? {
+                Ok(number) => number,
+                Err(existing) => return Ok(PostingWithNewProblem::AlreadyASolution(existing)),
+            };
+            // Claimed once for both posts, so that a new Tag is counted and logged once.
+            let claimed = claim_tags(
+                &mut transaction,
+                posted_by,
+                solution.posted_at,
+                &[],
+                &solution.content.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(PostingWithNewProblem::TagCapReached(reached)),
+            };
+            let categories = &solution.content.categories;
+            filing::file(&mut transaction, solution.id, categories, &tag_ids).await?;
+            let problem_number =
+                store_problem(&mut transaction, problem, categories, &tag_ids, posted_by).await?;
+            insert_posters_statement(&mut transaction, solution, problem.id()).await?;
+            transaction.commit().await?;
+            Ok(PostingWithNewProblem::Posted {
+                solution: number,
+                fills_solution_cap,
+                problem: problem_number,
+                fills_problem_cap,
+            })
+        };
+        post.await
+            .map_err(failed("post the Solution with a new Problem"))
+    }
+
     async fn edit(
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Option<&SolutionText>,
+        content: Option<&SolutionContent>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError> {
         let edit = async {
             let mut transaction = self.pool.begin().await?;
@@ -139,16 +240,32 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             if solution.hidden {
                 return Ok(SolutionEditing::Hidden);
             }
-            let Some(text) = text else {
+            let Some(content) = content else {
                 return Ok(SolutionEditing::Refused);
             };
-            if text.is_stored_as(
+            let text = &content.text;
+            let same_text = text.is_stored_as(
                 &solution.name,
                 &solution.description,
                 solution.where_to_use.as_deref(),
-            ) {
+            );
+            if same_text && filing::is_filed_as(&mut transaction, solution.id, content).await? {
                 return Ok(SolutionEditing::Unchanged);
             }
+            let carried = filing::tags_on(&mut transaction, solution.id).await?;
+            let claimed = claim_tags(
+                &mut transaction,
+                edited_by,
+                edited_at,
+                &carried,
+                &content.tags,
+                new_tags,
+            )
+            .await?;
+            let tag_ids = match claimed {
+                Ok(tag_ids) => tag_ids,
+                Err(reached) => return Ok(SolutionEditing::TagCapReached(reached)),
+            };
             sqlx::query!(
                 "UPDATE solutions
                  SET name = $2, description = $3, where_to_use = $4, edited_at = $5,
@@ -162,6 +279,9 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
+            filing::unfile(&mut transaction, solution.id).await?;
+            filing::file(&mut transaction, solution.id, &content.categories, &tag_ids).await?;
+            delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
             Ok(SolutionEditing::Edited)
         };
@@ -559,9 +679,10 @@ async fn lock_to_remove(
     }))
 }
 
-/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, every
-/// statement that it addresses a **Problem**, its **Reports** and the rows of its **Images**
-/// first, by themselves rather than through the references, as a **Problem's** removal does.
+/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, its
+/// **Votes**, every statement that it addresses a **Problem**, its **Reports**, the rows of its
+/// **Images** and its links to its **Categories** and **Tags** first, with every Tag no other
+/// post carries, by themselves rather than through the references, as a **Problem's** removal does.
 /// Answers what went, the keys of the Images included, whose objects the caller deletes once
 /// this commits.
 async fn erase(
@@ -572,6 +693,14 @@ async fn erase(
     // Before the statements: storing it waits for a poster who is removing a Problem, and who may
     // themselves be waiting for a statement deleted here.
     problems::store_removal(transaction, record).await?;
+    // Before the statements, the order in which the erasure of a Member locks the two.
+    let votes = sqlx::query!(
+        "DELETE FROM solution_votes WHERE solution_id = $1",
+        solution_id
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
     // In the order of their key, as the erasure of a Member locks the ones they made.
     sqlx::query!(
         "SELECT FROM solution_addresses_problem WHERE solution_id = $1
@@ -604,10 +733,14 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
+    let carried = filing::lock_tags_on(transaction, solution_id).await?;
+    filing::unfile(transaction, solution_id).await?;
+    delete_unused_tags(transaction, &carried).await?;
     sqlx::query!("DELETE FROM solutions WHERE id = $1", solution_id)
         .execute(transaction)
         .await?;
     Ok(RemovedSolution {
+        votes,
         statements,
         reports,
         images,
@@ -615,14 +748,14 @@ async fn erase(
 }
 
 /// The **Solution** whose **Repository** is `repository`, beside the **Problem** numbered
-/// `problem`.
+/// `problem`, or beside none.
 async fn existing(
     connection: &mut PgConnection,
     repository: &PublicRepository,
-    problem: i64,
+    problem: Option<i64>,
 ) -> Result<Option<ExistingSolution>, sqlx::Error> {
     let row = sqlx::query!(
-        r#"SELECT solutions.number, solutions.hidden_at IS NOT NULL AS "hidden!",
+        r#"SELECT solutions.number, name, solutions.hidden_at IS NOT NULL AS "hidden!",
                said_by AS "said_by?", said_at AS "said_at?"
            FROM solutions
            LEFT JOIN solution_addresses_problem
@@ -636,7 +769,10 @@ async fn existing(
     .fetch_optional(connection)
     .await?;
     Ok(row.map(|row| ExistingSolution {
-        number: row.number,
+        solution: NamedSolution {
+            number: row.number,
+            name: row.name,
+        },
         hidden: row.hidden,
         statement: row.said_at.map(|said_at| AddressStatement {
             said_by: row.said_by.map(MemberId::new),
@@ -673,6 +809,37 @@ async fn counted_posts(
     })
 }
 
+/// The number of the **Problem** `posted_by` already posted with the text of `problem`, by the
+/// check a **Problem's** own post makes.
+async fn already_posted(
+    connection: &mut PgConnection,
+    posted_by: MemberId,
+    problem: &Problem,
+) -> Result<Option<i64>, sqlx::Error> {
+    let (title, description) = (problem.title(), problem.description());
+    let earlier = problems::earlier_post(connection, posted_by, title, description, None).await?;
+    Ok(earlier.map(|earlier| earlier.number))
+}
+
+/// Stores `solution` and answers the number it took, or the **Solution** its **Repository**
+/// already is, beside the **Problem** numbered `problem`.
+async fn insert_or_find(
+    transaction: &mut PgConnection,
+    solution: &NewSolution,
+    problem: Option<i64>,
+) -> Result<Result<i64, ExistingSolution>, sqlx::Error> {
+    loop {
+        if let Some(number) = insert_solution(transaction, solution).await? {
+            return Ok(Ok(number));
+        }
+        // Read after the insert was refused, so it sees the post that won. It is gone only if it
+        // was removed in between, which frees the Repository.
+        if let Some(existing) = existing(transaction, &solution.repository, problem).await? {
+            return Ok(Err(existing));
+        }
+    }
+}
+
 /// Stores `solution` and answers the number it took, or `None` when its **Repository** is a
 /// **Solution** already. Another post of it that is not stored yet is waited for.
 async fn insert_solution(
@@ -680,8 +847,11 @@ async fn insert_solution(
     solution: &NewSolution,
 ) -> Result<Option<i64>, sqlx::Error> {
     let NewSolution {
-        repository, text, ..
+        repository,
+        content,
+        ..
     } = solution;
+    let text = &content.text;
     sqlx::query_scalar!(
         "INSERT INTO solutions (id, host, host_repository_id, path, licence, name, description,
                                 where_to_use, posted_by, created_at, updated_at)
@@ -701,6 +871,20 @@ async fn insert_solution(
     )
     .fetch_optional(transaction)
     .await
+}
+
+/// Stores the statement posting `solution` makes: that it addresses the **Problem** `problem_id`,
+/// said by its poster as they post it.
+async fn insert_posters_statement(
+    transaction: &mut PgConnection,
+    solution: &NewSolution,
+    problem_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let statement = AddressStatement {
+        said_by: Some(solution.posted_by),
+        said_at: solution.posted_at,
+    };
+    insert_statement(transaction, solution.id, problem_id, statement).await
 }
 
 /// Stores `statement`, that the **Solution** `solution_id` addresses the **Problem**

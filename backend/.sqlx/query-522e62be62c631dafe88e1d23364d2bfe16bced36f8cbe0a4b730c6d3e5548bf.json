@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM tags\n                 WHERE NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)\n                   AND NOT EXISTS (SELECT 1 FROM solution_tags WHERE tag_id = tags.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "522e62be62c631dafe88e1d23364d2bfe16bced36f8cbe0a4b730c6d3e5548bf"
+}

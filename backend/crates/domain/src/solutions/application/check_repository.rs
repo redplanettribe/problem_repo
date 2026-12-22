@@ -1,15 +1,16 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::ask_its_host::{Asked, AskedRepository, ask_its_host};
 use super::caps::{one_more_post_fits, one_more_statement_fits};
 use super::ports::{
-    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
-    RepositoryCheckRepository, RepositoryHosts, SolutionRepository,
+    ProposalProblem, PublicRepository, RepositoryCheckRepository, RepositoryHosts,
+    SolutionRepository,
 };
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
 use crate::problems::{CapReached, Wait};
-use crate::solutions::{InvalidRepositoryAddress, REPOSITORY_CHECK_CAPS, RepositoryAddress};
+use crate::solutions::InvalidRepositoryAddress;
 
 /// A **Member** giving the address of a **Repository** on the page of a **Problem**, the first
 /// step of proposing a **Solution** for it.
@@ -105,7 +106,7 @@ pub enum CheckRepositoryError {
 /// The checks run in this order, and the first that fails answers: the Member's consent is to
 /// the Privacy notice in force; they may write, as [`may_write`] answers; a **Problem** anyone
 /// can see has the number; the address is on one of the three hosts; the Member's checks are
-/// not used up ([`REPOSITORY_CHECK_CAPS`]); and the host answers that the Repository is public.
+/// not used up ([`REPOSITORY_CHECK_CAPS`](crate::solutions::REPOSITORY_CHECK_CAPS)); and the host answers that the Repository is public.
 ///
 /// Then what the Repository is on the site, by its host and the host's numeric id, so a renamed
 /// one is recognised by either name. A **Hidden** **Solution** is refused, and so is one that
@@ -150,47 +151,28 @@ where
         .await?
         .ok_or(CheckRepositoryError::NoProblem)?;
     let refused = |problem, refusal| Err(CheckRepositoryError::Refused { problem, refusal });
-    let address = match RepositoryAddress::new(request.repository) {
-        Ok(address) => address,
-        Err(invalid) => return refused(problem, CheckRefusal::Address(invalid)),
-    };
-    let check = NewRepositoryCheck {
+    let asked = AskedRepository {
         id: request.id,
-        member_id: member.id(),
-        address,
-        checked_at: now,
+        member,
+        repository: request.repository,
     };
-    let caps = REPOSITORY_CHECK_CAPS.in_force(member.consented_at(), now);
-    match checks.begin(&check, &caps).await? {
-        CheckBeginning::Begun => {}
-        CheckBeginning::CapReached(reached) => {
-            return refused(problem, CheckRefusal::ChecksUsedUp(reached.wait()));
-        }
-        CheckBeginning::NoMember => return Err(CheckRepositoryError::NoMember),
-    }
-    let repository = match hosts.ask(&check.address).await {
-        HostAnswer::Public(repository) => repository,
-        HostAnswer::NoPublicRepository => {
-            return refused(problem, CheckRefusal::NoPublicRepository);
-        }
-        HostAnswer::CouldNotAnswer => return refused(problem, CheckRefusal::HostCouldNotAnswer),
-        HostAnswer::NotAsked => {
-            checks.delete_check(check.id).await?;
-            return refused(problem, CheckRefusal::HostCouldNotAnswer);
-        }
+    let repository = match ask_its_host(checks, hosts, asked, now).await? {
+        Asked::Public(repository) => repository,
+        Asked::Refused(refusal) => return refused(problem, refusal),
+        Asked::NoMember => return Err(CheckRepositoryError::NoMember),
     };
-    if !checks.keep_answer(check.id, &repository).await? {
-        return Err(CheckRepositoryError::NoMember);
-    }
     let existing = solutions
-        .with_repository(&repository, problem.number)
+        .with_repository(&repository, Some(problem.number))
         .await?;
     // Each cap counts one of the two things the second step may store, so only the one that
     // would count this Repository may refuse it.
     let fits = match existing {
         Some(existing) if existing.hidden => return refused(problem, CheckRefusal::Hidden),
         Some(existing) if existing.statement.is_some() => {
-            return refused(problem, CheckRefusal::AlreadyAddresses(existing.number));
+            return refused(
+                problem,
+                CheckRefusal::AlreadyAddresses(existing.solution.number),
+            );
         }
         Some(_) => one_more_statement_fits(solutions, member, now)
             .await?
@@ -220,12 +202,12 @@ mod tests {
     use super::super::fakes::{
         FakeHosts, InMemoryChecks, InMemorySolutions, StoredCheck, a_solution_by,
     };
-    use super::super::ports::NewSolution;
+    use super::super::ports::{HostAnswer, NewSolution};
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::reports::ReportReason;
-    use crate::solutions::RepositoryHost;
+    use crate::solutions::{RepositoryAddress, RepositoryHost};
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;

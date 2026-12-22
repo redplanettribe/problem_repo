@@ -68,7 +68,7 @@ async fn two_solutions(pool: &PgPool) -> People {
         ),
     ] {
         let form = format!(
-            "repository={}&name={name}&description=Muestra+el+camino.",
+            "repository={}&name={name}&description=Muestra+el+camino.&category=otro",
             percent_encoded(repository)
         );
         check_repository_as(pool, member, 1, &form).await;
@@ -280,7 +280,13 @@ async fn its_poster_is_refused_an_edit_and_removes_it(pool: PgPool) {
     let people = two_solutions(&pool).await;
     hide(&pool).await;
 
-    let edited = edit_solution_as(&pool, &people.jose, 1, "name=Otro&description=Otra").await;
+    let edited = edit_solution_as(
+        &pool,
+        &people.jose,
+        1,
+        "name=Otro&description=Otra&category=otro",
+    )
+    .await;
     let after_the_edit = read_as(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
     let removed = remove_solution_as(&pool, &people.jose, 1).await;
 

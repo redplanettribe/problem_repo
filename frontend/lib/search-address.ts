@@ -25,7 +25,7 @@ const KIND_VALUES: Record<SearchKind, string> = {
 
 /**
  * The kind a `tipo` in the query names, or none when there is none or it names no kind: the page
- * then opens on the kind its results choose, as an unknown `orden` is the home list's default.
+ * then opens on the kind its results choose, as an unknown `orden` is a list's default.
  */
 export function searchKindOf(
   tipo: string | string[] | undefined,

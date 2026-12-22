@@ -132,7 +132,8 @@ impl ProblemResponse {
     }
 }
 
-/// A **Category**: one of the subjects maintainers define, which a Problem is filed under.
+/// A **Category**: one of the subjects maintainers define, which a Problem or a Solution is
+/// filed under.
 // Named `Category` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -192,11 +193,17 @@ pub struct ProblemSummaryResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// How many **Solutions** anyone can see address it, from 0.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
 }
 
-impl From<ProblemReadModel> for ProblemSummaryResponse {
-    fn from(problem: ProblemReadModel) -> Self {
+impl ProblemSummaryResponse {
+    /// The Problem `problem`, with the count `solution_counts` holds for it by its id; one that
+    /// is not a key has none.
+    fn new(problem: ProblemReadModel, solution_counts: &HashMap<Uuid, i64>) -> Self {
         Self {
+            solution_count: solution_counts.get(&problem.id).copied().unwrap_or(0),
             id: problem.id,
             number: problem.number,
             slug: text::slug(&problem.title),
@@ -227,11 +234,12 @@ pub struct ProblemListItemResponse {
 }
 
 impl ProblemListItemResponse {
-    /// Each of `problems`, in its order, with the **Categories** `categories` holds for it by
-    /// its id.
+    /// Each of `problems`, in its order, with the **Categories** `categories` and the count of
+    /// **Solutions** `solution_counts` hold for it by its id.
     pub fn each(
         problems: Vec<ProblemReadModel>,
         mut categories: HashMap<Uuid, Vec<CategoryReadModel>>,
+        solution_counts: &HashMap<Uuid, i64>,
     ) -> Vec<Self> {
         problems
             .into_iter()
@@ -242,7 +250,7 @@ impl ProblemListItemResponse {
                     .into_iter()
                     .map(CategoryResponse::from)
                     .collect(),
-                summary: ProblemSummaryResponse::from(problem),
+                summary: ProblemSummaryResponse::new(problem, solution_counts),
             })
             .collect()
     }
@@ -291,8 +299,8 @@ pub struct ProblemSitemapResponse {
     pub categories: Vec<String>,
 }
 
-/// Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
-/// them before they write. Both fields are null when they may.
+/// Whether the **Member** asking may post a **Problem** now, or a **Solution** on the read about
+/// those, so the form tells them before they write. Both fields are null when they may.
 // Named `PostingState` in the API contract, as the use case's answer is named in the domain.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -302,7 +310,7 @@ pub struct PostingStateResponse {
     // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
     pub refusal: Option<PostingRefusalResponse>,
-    /// How long until one more Problem fits, for a cap; null otherwise.
+    /// How long until one more fits, for a cap; null otherwise.
     #[schema(required = true)]
     pub wait: Option<WaitResponse>,
 }
@@ -330,8 +338,8 @@ impl From<PostingState> for PostingStateResponse {
 pub enum PostingRefusalResponse {
     /// The Member is Blocked, and may write to the Operator if they think it a mistake.
     Blocked,
-    /// The whole site took 60 Problems in the last hour or 200 in the last day: posting is
-    /// closed for everyone.
+    /// The whole site took 60 posts of the kind asked about in the last hour or 200 in the last
+    /// day: posting it is closed for everyone.
     SiteWide,
     /// The Member posted one in the last minute.
     PerMinute,
@@ -372,14 +380,15 @@ pub struct ProblemSearchResultsResponse {
 
 impl ProblemSearchResultsResponse {
     /// What a search found, on the page asked for, for the words as cleaned, each Problem with
-    /// the **Categories** `categories` holds for it by its id. Similar Problems are one page
-    /// whatever page was asked for, with `total` the number listed, so the answer describes
-    /// what it holds.
+    /// the **Categories** `categories` and the count of **Solutions** `solution_counts` hold for
+    /// it by its id. Similar Problems are one page whatever page was asked for, with `total` the
+    /// number listed, so the answer describes what it holds.
     pub fn new(
         found: ProblemSearchReadModel,
         page: PageRequest,
         query: String,
         categories: HashMap<Uuid, Vec<CategoryReadModel>>,
+        solution_counts: &HashMap<Uuid, i64>,
     ) -> Self {
         let (page, problems, total, similar) = match found {
             ProblemSearchReadModel::Matched { problems, total } => (page, problems, total, false),
@@ -396,7 +405,7 @@ impl ProblemSearchResultsResponse {
                 (one_page, problems, listed, true)
             }
         };
-        let items = ProblemListItemResponse::each(problems, categories);
+        let items = ProblemListItemResponse::each(problems, categories, solution_counts);
         Self {
             page: Page::new(page, items, total),
             query,
@@ -492,11 +501,19 @@ pub struct PublicPageProblemResponse {
     pub hidden: bool,
 }
 
-impl From<ProblemReadModel> for PublicPageProblemResponse {
-    fn from(problem: ProblemReadModel) -> Self {
-        Self {
-            hidden: problem.hidden,
-            item: ProblemSummaryResponse::from(problem),
-        }
+impl PublicPageProblemResponse {
+    /// Each of `problems`, in its order, with the count of **Solutions** `solution_counts` holds
+    /// for it by its id.
+    pub fn each(
+        problems: Vec<ProblemReadModel>,
+        solution_counts: &HashMap<Uuid, i64>,
+    ) -> Vec<Self> {
+        problems
+            .into_iter()
+            .map(|problem| Self {
+                hidden: problem.hidden,
+                item: ProblemSummaryResponse::new(problem, solution_counts),
+            })
+            .collect()
     }
 }

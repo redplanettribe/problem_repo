@@ -7,9 +7,11 @@
 # Each run logs in a fresh Member, with a fresh address and Username, so a run never depends on
 # the one before on the same stack, and a second fresh Member to see a Problem it did not post
 # and the first one's Public page as someone else. It also logs in the seed's vecina, to read the
-# sample Solution that is Hidden as its poster: three Login codes per run, under the login limits
-# (ADR 0015). Her address is the same in every run, so a run starts by forgetting, in the `prod-db`
-# container, the codes an earlier one had sent to it, which would refuse another within a minute.
+# sample Solution that is Hidden as its poster, and the seed's tendera, on the way from "Publicar una
+# Solución" to its first step, and the seed's ciclista, through the pill of a Solution's card: five
+# Login codes per run, under the login limits (ADR 0015). Their
+# addresses are the same in every run, so a run starts by forgetting, in the `prod-db` container, the
+# codes an earlier one had sent to them, which would refuse another within a minute.
 #
 # A change that adds a form the browser posts adds at least one check here that presses it from
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
@@ -43,6 +45,24 @@
 # leaves the block closed to them for a minute, so it is not the one who spends checks; the run
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
+#
+# The second Member also gives those addresses at /publicar/solucion, where posting a Solution starts
+# from its Repository. tendera, on whom no later check counts a limit, goes on from there and posts
+# another sample Repository for the seed's Problem 2, found by the search in the form, then for 9, hers,
+# which the new Problem she writes in the form repeats, and then with a new one; each of those
+# Solutions is removed at once, as at the start of a run, and so is the new Problem. The poster reads the posting cap there, then the block, and the second Member
+# the limit of checks.
+#
+# The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
+# searches the seed's Problems, says that it addresses 2 too and undoes it on that one's page; vecina
+# logs in through the block of the sample Solution 2.
+#
+# The Votes on Solutions are cast by the first Member on the seed's Solutions 12, under no Category, 4 and
+# 1, and withdrawn; those an earlier run that failed left are forgotten when a run starts, since the
+# lists by Votes are read in the seed's order.
+#
+# The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
+# check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.
 #
 # A Solution's page is read from the seed's Solutions, logged out, and from the one the run posts,
 # which its Problem links to, as its poster and as another Member. Its poster edits that one, and
@@ -89,20 +109,72 @@ request GET /api/health/ready
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
 
-# The sample Repository this run posts as a Solution, one with no licence: a Solution an earlier
-# run on this stack posted of it is removed first, which frees it to be posted again.
-NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
-left_behind="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-    -c "SELECT number FROM solutions WHERE host || '/' || path = '${NEW_REPOSITORY}'")" ||
-    fail "looking for the Solution of an earlier run failed in the prod-db container"
-if [[ -n "${left_behind}" ]]; then
-    "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${left_behind}" --reason spam >/dev/null ||
+# Runs the statement $1 in the prod-db container, which $2 describes, and prints what it answers.
+run_sql() {
+    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA -c "$1" ||
+        fail "$2 failed in the prod-db container"
+}
+
+# Removes the Solution of the Repository at the address $1, with no scheme, if there is one, which
+# frees it to be posted again.
+remove_solution_of() {
+    local posted
+    posted="$(run_sql "SELECT number FROM solutions WHERE host || '/' || path = '$1'" "looking for the Solution of $1")"
+    [[ -z "${posted}" ]] ||
+        "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${posted}" --reason spam >/dev/null ||
         fail "'backend solution remove' failed in the prod container"
-fi
+}
+
+# The sample Repositories this run posts as Solutions, the first with no licence: those an earlier
+# run on this stack posted of them are removed first, and what tendera posted then no longer counts
+# toward their limits.
+NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
+STANDALONE_REPOSITORY="gitlab.com/minka-ec/salud/turnos-medicos"
+remove_solution_of "${NEW_REPOSITORY}"
+remove_solution_of "${STANDALONE_REPOSITORY}"
+# Forgets the removed posts of the kind $1, `solution` or `problem`, that count toward tendera's limits.
+forget_what_tendera_posted() {
+    run_sql "DELETE FROM removed_posts USING members
+             WHERE posted_by = members.id AND username = 'tendera' AND kind = '$1'" "forgetting what tendera posted"
+}
+forget_what_tendera_posted solution
+
+# Removes the Problem that tendera's Solution was posted with, which an earlier run that failed on this
+# stack may have left: the only one of hers this titled.
+NEW_PROBLEM_TITLE="Nadie sabe a qué hora pasa la basura"
+remove_the_new_problem() {
+    local posted
+    posted="$(run_sql "SELECT number FROM problems WHERE title LIKE '${NEW_PROBLEM_TITLE}%'" "looking for tendera's Problem")"
+    [[ -z "${posted}" ]] ||
+        "${E2E_COMPOSE[@]}" exec -T prod backend problem remove --number "${posted}" --reason spam >/dev/null ||
+        fail "'backend problem remove' failed in the prod container"
+    forget_what_tendera_posted problem
+}
+remove_the_new_problem
+
+# Undoes what the check of the cards' counts stores and hides: at its end, and here in case an
+# earlier run on this stack failed within it, since the checks before it read those posts.
+restore_the_pairing() {
+    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "DELETE FROM solution_addresses_problem USING solutions, problems
+            WHERE solutions.id = solution_id AND problems.id = problem_id
+              AND solutions.number = 2 AND problems.number = 5" ||
+        fail "deleting that Solution 2 addresses Problem 5 failed in the prod-db container"
+    # Each refuses a post that is not Hidden, which is what this is for.
+    "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null 2>&1 || true
+    "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
+}
+restore_the_pairing
+# And the Problems 2 and 9, which the walk of the form at /publicar/solucion/formulario hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-    -c "DELETE FROM sent_login_codes WHERE address = 'vecina@example.test'" ||
-    fail "forgetting the Login codes sent to vecina failed in the prod-db container"
+    -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test', 'ciclista@example.test')" ||
+    fail "forgetting the Login codes sent to vecina, tendera and ciclista failed in the prod-db container"
+
+run_sql "DELETE FROM solution_votes USING members
+         WHERE member_id = members.id AND username LIKE 'e2e%'" "forgetting the Votes of earlier runs on Solutions"
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
@@ -169,16 +241,23 @@ canonical() {
     fi
 }
 
-# The page fetched last, a state of /buscar, is noindex with the home list's canonical link.
-expect_search_metadata() {
-    expect_page "${NOINDEX}" 'noindex, follow'
-    [[ "$(canonical)" == "${home_canonical}" ]] ||
-        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+# The page fetched last has the canonical link of the list of every Problem.
+expect_problem_list_canonical() {
+    [[ "$(canonical)" == "${site_origin}/problemas" ]] ||
+        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the list of Problems', ${site_origin}/problemas"
 }
 
+# The page fetched last, a state of /buscar, is noindex with the canonical link of the list of Problems.
+expect_search_metadata() {
+    expect_page "${NOINDEX}" 'noindex, follow'
+    expect_problem_list_canonical
+}
+
+# The site's origin as its canonical links write it, which the home page's is.
 open_page /
-home_canonical="$(canonical)"
-[[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
+site_origin="$(canonical)"
+site_origin="${site_origin%/}"
+[[ -n "${site_origin}" ]] || fail "/ has no canonical link"
 
 # The page fetched last, /buscar for the words $1, shows the line of counts "Problemas ($2) ·
 # Soluciones ($3)", each a link to its kind's results, and marks the one it shows, $4, `problems`
@@ -254,14 +333,14 @@ expect_header() {
 # "Problemas" and "Soluciones" as header_parts writes them, the one whose address is $1 marked as
 # the current page; $1 may be empty.
 header_lists() {
-    local problems="/ Problemas" solutions="/soluciones Soluciones"
-    [[ "$1" != / ]] || problems="*${problems}"
+    local problems="/problemas Problemas" solutions="/soluciones Soluciones"
+    [[ "$1" != /problemas ]] || problems="*${problems}"
     [[ "$1" != /soluciones ]] || solutions="*${solutions}"
     printf '%s\n%s' "${problems}" "${solutions}"
 }
 
 # The header of the page fetched last, logged out, holding "Problemas", "Soluciones", the search
-# box and "Entrar", and no "Publicar un Problema"; $1 names the link marked as the current page,
+# box and "Entrar", and neither way to post; $1 names the link marked as the current page,
 # by its address, or is empty.
 expect_logged_out_header() {
     expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''/entrar Entrar'
@@ -269,13 +348,13 @@ expect_logged_out_header() {
 
 # The header of the page fetched last, logged in as ${username} or as $3, holding "Problemas", "Soluciones",
 # the search box and the Member menu, and nothing outside the menu after the search box: within
-# it, the Username as text, "Publicar un Problema", "Mi perfil", "Mi página pública", a rule and
-# "Salir". $1 names the link marked as the current page, or is empty. The menu's control, named
+# it, the Username as text, "Publicar un Problema", "Publicar una Solución", "Mi perfil", "Mi página
+# pública", a rule and "Salir". $1 names the link marked as the current page, or is empty. The menu's control, named
 # with the Username alone, is the Avatar at the address $2 or, when $2 is empty, the circle with
 # the Username's first letter in capitals. The run's Usernames are already in their folded form.
 expect_member_header() {
     local member="${3:-${username}}"
-    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''menu'$'\n'"text ${member}"$'\n''/publicar Publicar un Problema'$'\n''/perfil Mi perfil'$'\n'"/miembros/${member} Mi página pública"$'\n''rule'$'\n''form /api/v1/session/logout'$'\n''end menu'
+    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''menu'$'\n'"text ${member}"$'\n''/publicar Publicar un Problema'$'\n''/publicar/solucion Publicar una Solución'$'\n''/perfil Mi perfil'$'\n'"/miembros/${member} Mi página pública"$'\n''rule'$'\n''form /api/v1/session/logout'$'\n''end menu'
     local body="${E2E_BODY}" letter="${member:0:1}"
     local control="<summary class=\"member-menu-control\"><span class=\"visually-hidden\">${member}</span>"
     if [[ -n "$2" ]]; then
@@ -292,13 +371,13 @@ expect_member_header() {
     E2E_BODY="${body}"
 }
 
-# The page fetched last has the site's name in its title and, as plain text, in its footer.
+# The page fetched last has the site's name in its title and, leading home, in its footer.
 expect_site_name() {
     [[ "${E2E_BODY}" =~ \<title\>[^\<]*"${SITE_NAME}"\</title\> ]] || fail "the title of ${E2E_PAGE} does not hold the site's name"
     local footer="${E2E_BODY#*<footer class=\"site-footer\">}"
     [[ "${footer}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site footer"
     footer="${footer%%</footer>*}"
-    [[ "${footer}" == *"<span>${SITE_NAME}</span>"* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as plain text"
+    [[ "${footer}" == *"<a href=\"/\">${SITE_NAME}</a>"* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as a link to /"
 }
 
 # A Public page fetched last shows the sentence $1 in place of a list.
@@ -316,7 +395,9 @@ expect_outside_link() {
 
 # Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
 look_within_solution_card() {
-    look_within "<article class=\"solution-card\"><h2><a href=\"$1\">$2</a>" '</article>' "card of the Solution at $1"
+    local number="${1#/soluciones/}"
+    look_within "<article class=\"solution-card\" id=\"solucion-${number%%-*}\"><div class=\"solution-head\"><h2><a href=\"$1\">$2</a>" \
+        '</article>' "card of the Solution at $1"
 }
 
 # The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
@@ -458,9 +539,9 @@ open_page "/buscar?q=barrio&tipo=problemas&pagina=2"
 [[ "$(card_numbers)" == "${second_page}" ]] || fail "${E2E_PAGE} is not the second page of /buscar?q=barrio"
 pass
 
-# The Solutions' cards carry no number of their own, so a page is told apart by their addresses.
+# The numbers of the Solutions whose cards the page fetched last shows, as `card_numbers`.
 solution_cards() {
-    grep -oE '<article class="solution-card"><h2><a href="/soluciones/[0-9]+-' <<<"${E2E_BODY}" | grep -oE '/[0-9]+-' | tr -d '/-' || true
+    grep -oE '<article class="solution-card" id="solucion-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' || true
 }
 
 check "a word more than 20 Solutions hold opens on them with page links that keep the words and the tipo, and its second page other cards"
@@ -523,8 +604,8 @@ votes_of() {
     if [[ "$1" == 1 ]]; then printf '1 voto'; else printf '%s votos' "$1"; fi
 }
 
-# The two parts of a Problem's page that hold a pill, as `look_within` takes them.
-HEADING=('<header class="page-header">' '</header>' "heading of the Problem")
+# The two parts of a Problem's page that hold a pill, the first of which a Solution's has too, as `look_within` takes them.
+HEADING=('<header class="page-header">' '</header>' "heading of the post")
 LINE=('<div class="vote-line">' '</div>' "line under the description")
 
 # On a Problem's page fetched last, both pills, beside the title and under the description, are
@@ -548,67 +629,115 @@ INVITE="¿También te pasa? Vota para que se note."
 INVITE_FIRST="¿También te pasa? Sé la primera persona en votar."
 VOTED="Votaste por este Problema."
 
-check "logged out, every pill on the list newest first links to /entrar"
-open_page /
-every_pill_links_to /entrar
+check "logged out, the pill of each Problem on the list newest first links to the login that comes back to it"
+open_page /problemas
+count_pills
+[[ "${E2E_PILLS}" == 20 ]] || fail "${E2E_PAGE} shows ${E2E_PILLS} pills, not 20"
+for listed in $(card_numbers); do
+    expect_page "href=\"/entrar?destino=problema-${listed}\"" "pill of Problem ${listed}"
+done
 pass
 
 check "logged out, every pill on the list by Votes links to /entrar?destino=mas-votados"
-open_page "/?orden=votos"
+open_page "/problemas?orden=votos"
 every_pill_links_to "/entrar?destino=mas-votados"
 pass
 
 check "the order links mark the list's current order"
-open_page /
-expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" marked current'
-expect_page '<a href="/?orden=votos">Más votados</a>' '"Más votados" unmarked'
-open_page "/?orden=votos"
-expect_page '<a href="/">Más recientes</a>' '"Más recientes" unmarked'
-expect_page '<a aria-current="page" href="/?orden=votos">Más votados</a>' '"Más votados" marked current'
-open_page "/?orden=otra"
-expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" marked current for an unknown order'
+open_page /problemas
+expect_page '<a aria-current="page" href="/problemas">Más recientes</a>' '"Más recientes" marked current'
+expect_page '<a href="/problemas?orden=votos">Más votados</a>' '"Más votados" unmarked'
+open_page "/problemas?orden=votos"
+expect_page '<a href="/problemas">Más recientes</a>' '"Más recientes" unmarked'
+expect_page '<a aria-current="page" href="/problemas?orden=votos">Más votados</a>' '"Más votados" marked current'
+open_page "/problemas?orden=otra"
+expect_page '<a aria-current="page" href="/problemas">Más recientes</a>' '"Más recientes" marked current for an unknown order'
 pass
 
-check "the home list of more than 20 Problems shows page links, and its second page other cards"
-open_page /
+check "the list of more than 20 Problems shows page links, and its second page other cards"
+open_page /problemas
 first_page="$(card_numbers)"
 [[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") cards, not 20"
 [[ "${E2E_BODY}" =~ \<span\ aria-current=\"page\"\>Página\ 1\ de\ ([2-9]|[1-9][0-9]+)\</span\> ]] ||
     fail "${E2E_PAGE} shows no page links; seed the stack with 'just prod-local --seed'"
-home_last="${BASH_REMATCH[1]}"
-expect_page '<a class="page-links-next" href="/?pagina=2">' '"Siguiente" linking to /?pagina=2'
-open_page "/?pagina=2"
+last_page="${BASH_REMATCH[1]}"
+expect_page '<a class="page-links-next" href="/problemas?pagina=2">' '"Siguiente" linking to /problemas?pagina=2'
+open_page "/problemas?pagina=2"
 second_page="$(card_numbers)"
 [[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no card"
 [[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
     fail "${E2E_PAGE} repeats cards of the first page"
-expect_page '<a class="page-links-previous" href="/">' '"Anterior" linking to /'
-expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" linking to / with no pagina'
-expect_page '<a href="/?orden=votos">Más votados</a>' '"Más votados" linking to /?orden=votos with no pagina'
-[[ "$(canonical)" == "${home_canonical}" ]] ||
-    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+expect_page '<a class="page-links-previous" href="/problemas">' '"Anterior" linking to /problemas'
+expect_page '<a aria-current="page" href="/problemas">Más recientes</a>' '"Más recientes" linking to /problemas with no pagina'
+expect_page '<a href="/problemas?orden=votos">Más votados</a>' '"Más votados" linking to /problemas?orden=votos with no pagina'
+expect_problem_list_canonical
 pass
 
 check "the page links of the list by Votes keep orden=votos"
-open_page "/?orden=votos"
-expect_page '<a class="page-links-next" href="/?orden=votos&amp;pagina=2">' '"Siguiente" linking to /?orden=votos&pagina=2'
-open_page "/?orden=votos&pagina=2"
-expect_page '<a class="page-links-previous" href="/?orden=votos">' '"Anterior" linking to /?orden=votos'
-expect_page '<a href="/">Más recientes</a>' '"Más recientes" linking to / with no pagina'
-expect_page '<a aria-current="page" href="/?orden=votos">Más votados</a>' '"Más votados" linking to /?orden=votos with no pagina'
-[[ "$(canonical)" == "${home_canonical}" ]] ||
-    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+open_page "/problemas?orden=votos"
+expect_page '<a class="page-links-next" href="/problemas?orden=votos&amp;pagina=2">' '"Siguiente" linking to /problemas?orden=votos&pagina=2'
+open_page "/problemas?orden=votos&pagina=2"
+expect_page '<a class="page-links-previous" href="/problemas?orden=votos">' '"Anterior" linking to /problemas?orden=votos'
+expect_page '<a href="/problemas">Más recientes</a>' '"Más recientes" linking to /problemas with no pagina'
+expect_page '<a aria-current="page" href="/problemas?orden=votos">Más votados</a>' '"Más votados" linking to /problemas?orden=votos with no pagina'
+expect_problem_list_canonical
 pass
 
-check "a pagina on the home list that is not a number from 1, or past the last page, answers 404"
-for page in "/?pagina=0" "/?pagina=abc" "/?pagina=$((home_last + 1))" "/?orden=votos&pagina=$((home_last + 1))"; do
+check "a pagina on the list of Problems that is not a number from 1, or past the last page, answers 404"
+for page in "/problemas?pagina=0" "/problemas?pagina=abc" "/problemas?pagina=$((last_page + 1))" "/problemas?orden=votos&pagina=$((last_page + 1))"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
 done
 pass
 
+# Narrows the home page fetched last to its section of $1, `problems` or `solutions`.
+look_within_home_section() {
+    look_within "<section aria-labelledby=\"home-$1\">" '</section>' "section of the $1"
+}
+
+# The six most voted of each kind, as the first six cards of its list by Votes, whose order the
+# checks of that list hold.
+check "the home page shows the six most voted Problems and the six most voted Solutions, each section with its link and its post button, and marks no list as current"
+open_page "/problemas?orden=votos"
+most_voted_problems="$(card_numbers | head -n 6)"
+open_page "/soluciones?orden=votos"
+most_voted_solutions="$(solution_cards | head -n 6)"
+[[ "$(paste -sd ' ' - <<<"${most_voted_solutions}")" == "4 12 2 20 15 8" ]] ||
+    fail "${E2E_PAGE} starts with the Solutions $(paste -sd ' ' - <<<"${most_voted_solutions}")"
+open_page /
+home="${E2E_BODY}"
+[[ "${E2E_PAGE}" == / ]] || fail "/ redirected to ${E2E_PAGE}"
+expect_page '<title>Problemas y Soluciones de la comunidad | Problem Repository</title>' 'title "Problemas y Soluciones de la comunidad"'
+expect_page '<a href="/problemas">Problemas</a>' '"Problemas" in the header, unmarked'
+look_within_home_section problems
+[[ "$(card_numbers)" == "${most_voted_problems}" && "$(wc -l <<<"${most_voted_problems}")" == 6 ]] ||
+    fail "the home page shows the Problems $(card_numbers | paste -sd ' ' -), not $(paste -sd ' ' - <<<"${most_voted_problems}")"
+[[ -z "$(solution_cards)" ]] || fail "the section of the Problems shows a Solution"
+expect_page '<h2 id="home-problems">Problemas</h2><a class="button" href="/publicar">Publicar un Problema</a>' '"Problemas" with "Publicar un Problema"'
+expect_page '<a href="/problemas">Ver todos los Problemas</a>' '"Ver todos los Problemas" linking to /problemas'
+E2E_BODY="${home}"
+look_within_home_section solutions
+[[ "$(solution_cards)" == "${most_voted_solutions}" ]] ||
+    fail "the home page shows the Solutions $(solution_cards | paste -sd ' ' -), not $(paste -sd ' ' - <<<"${most_voted_solutions}")"
+[[ -z "$(card_numbers)" ]] || fail "the section of the Solutions shows a Problem"
+expect_page '<h2 id="home-solutions">Soluciones</h2><a class="button" href="/publicar/solucion">Publicar una Solución</a>' '"Soluciones" with "Publicar una Solución"'
+expect_page '<a href="/soluciones">Ver todas las Soluciones</a>' '"Ver todas las Soluciones" linking to /soluciones'
+pass
+
+check "logged out, the pill of each card on the home page links to the login that comes back to its post"
+E2E_BODY="${home}"
+count_pills
+[[ "${E2E_PILLS}" == 12 ]] || fail "/ shows ${E2E_PILLS} pills, not 12"
+for listed in ${most_voted_problems}; do
+    expect_page "href=\"/entrar?destino=problema-${listed}\"" "pill of Problem ${listed}"
+done
+for listed in ${most_voted_solutions}; do
+    expect_page "href=\"/entrar?destino=solucion-${listed}\"" "pill of Solution ${listed}"
+done
+pass
+
 # The seed's most voted Problem, the first card of the list by Votes.
-open_page "/?orden=votos"
+open_page "/problemas?orden=votos"
 [[ "${E2E_BODY}" =~ id=\"problema-([1-9][0-9]*)\" ]] ||
     fail "the list by Votes shows no Problem; seed the stack with 'just prod-local --seed'"
 seeded="${BASH_REMATCH[1]}"
@@ -633,7 +762,8 @@ expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" 
 pass
 
 # The seed's Problem 1 is addressed by the sample Solutions 2, 3 and 4, said in that order: 2 has a
-# licence and Where to use it, 3 a licence alone, and 4 no licence, posted by nobody. 5 has none.
+# licence and Where to use it, 3 a licence alone, and 4 no licence, posted by nobody. They have 2, 0
+# and 3 Votes. 5 has none.
 SOLUTIONS_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
 
 # Narrows the page fetched last to the row of the sample Solution whose address is $1.
@@ -641,13 +771,19 @@ look_within_solution() {
     look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
 }
 
-check "a Problem's page lists its Solutions between the line under the description and the links at its foot, the one it was said of first leading"
+check "a Problem's page lists its Solutions between the line under the description and the links at its foot, most voted first, each with its count"
 open_page "${SOLUTIONS_PROBLEM}"
 page="${E2E_BODY}"
 [[ "${page}" == *'class="vote-line"'*'<h2 id="soluciones">Soluciones</h2>'*'id="proponer"'*'class="post-actions"'* ]] ||
     fail "${E2E_PAGE} does not show the line of the pill, \"Soluciones\", the block and the links at its foot in that order"
 names="$(grep -oE '<a class="solution-name"[^>]*>[^<]*' <<<"${page}" | sed -E 's/.*>//' | paste -sd '|' -)"
-[[ "${names}" == "Buses en vivo|Paradas de Quito|Rutas a pie" ]] || fail "${E2E_PAGE} lists \"${names}\""
+[[ "${names}" == "Rutas a pie|Buses en vivo|Paradas de Quito" ]] || fail "${E2E_PAGE} lists \"${names}\""
+for row in "/soluciones/4-rutas-a-pie 3" "/soluciones/2-buses-en-vivo 2" "/soluciones/3-paradas-de-quito 0"; do
+    E2E_BODY="${page}"
+    look_within_solution "${row% *}"
+    expect_page ">▲ ${row#* }</span><span class=\"visually-hidden\">$(votes_of "${row#* }")</span>" "count of ${row#* } in the row"
+done
+E2E_BODY="${page}"
 pass
 
 check "a Solution's row shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
@@ -699,7 +835,15 @@ expect_addressed() {
     E2E_BODY="${page}"
 }
 
-ANOTHER_PROBLEM='¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.'
+# The block on a Solution's page that says it addresses another Problem, as `look_within` takes it.
+ADDRESSING=('<section id="otro-problema"' '</section>' 'block "¿Atiende otro Problema?"')
+
+# The block narrowed to, or the page fetched last, shows no field to search a Problem and none to
+# pick, which $1 describes the reader of.
+expect_no_problem_search() {
+    look_within "${ADDRESSING[@]}"
+    [[ "${E2E_BODY}" != *'<form'* ]] || fail "${E2E_PAGE} shows $1 the search of another Problem"
+}
 
 check "logged out, a Solution's page opens from its Problem and shows its name, its facts, each Problem it addresses with its count of Votes, and its description"
 open_page /problemas/18
@@ -725,7 +869,6 @@ expect_fact Publicada 'Publicada por <a href="/miembros/vecina">vecina</a> el <t
 expect_addressed "${SOLUTIONS_PROBLEM}" "${first_votes}"
 expect_addressed "${addressed_page}" "${addressed_votes}"
 expect_page 'desde su teléfono.</p><p>También avisa cuando el bus está a dos paradas' 'description in two paragraphs'
-expect_page ">${ANOTHER_PROBLEM}</p>" 'hint on another Problem'
 pass
 
 check "a Solution's page is indexed, canonical to itself, with its own Open Graph tags and the site's picture"
@@ -743,6 +886,13 @@ check "logged out, a Solution's page shows \"Reportar esta Solución\" alone at 
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page '<a href="/soluciones/2-buses-en-vivo/reportar">Reportar esta Solución</a>' '"Reportar esta Solución"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'>Eliminar</a>'* ]] || fail "${E2E_PAGE} offers nobody to edit or remove the Solution"
+pass
+
+check "logged out, the block \"¿Atiende otro Problema?\" of a Solution's page shows a link to log in in place of the search"
+open_page "/soluciones/2-buses-en-vivo?q=turnos"
+expect_no_problem_search nobody
+expect_page '>¿Atiende otro Problema?</h2>' 'heading of the block'
+expect_page '<a href="/entrar?destino=otro-problema-2">Entra para enlazarla con otro Problema</a>' 'link to log in'
 pass
 
 check "an address of a Solution with an outdated slug, or none, answers 308 to the current one, and one no Solution has answers 404"
@@ -784,6 +934,38 @@ done
 [[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
 pass
 
+# Narrows a list of Solutions fetched last to the card of the one numbered $1.
+look_within_solution_numbered() {
+    look_within "id=\"solucion-$1\"" '</article>' "card of Solution $1"
+}
+
+check "logged out, the pill of each Solution's card and the one on its page lead to the login that comes back to it"
+for page in /soluciones "/soluciones?categoria=movilidad&orden=votos" "/buscar?q=buses&tipo=soluciones" /miembros/vecina/soluciones; do
+    open_page "${page}"
+    count_pills
+    numbers="$(solution_cards)"
+    [[ "${E2E_PILLS}" -gt 0 && "${E2E_PILLS}" == "$(wc -l <<<"${numbers}")" ]] || fail "${page} shows ${E2E_PILLS} pills"
+    for solution in ${numbers}; do
+        expect_page "<a class=\"vote-pill\" aria-label=\"Votar: merece usarse (" 'pill saying what a Vote on a Solution means'
+        expect_page "href=\"/entrar?destino=solucion-${solution}\"" "pill of Solution ${solution}"
+    done
+done
+open_page /soluciones/12-hora-de-dormir
+every_pill_links_to "/entrar?destino=solucion-12"
+[[ "${E2E_PILLS}" == 1 ]] || fail "${E2E_PAGE} shows ${E2E_PILLS} pills, not 1"
+expect_page '</span> <!-- -->2<span class="vote-pill-words">Votar: merece usarse</span>' 'count of 2 Votes beside what one means'
+pass
+
+check "ciclista logs in through the pill of a Solution's card and lands on that Solution, having cast nothing"
+open_page /soluciones
+look_within_solution_numbered 5
+[[ "${E2E_BODY}" =~ href=\"(/entrar[^\"]*)\" ]] || fail "the pill of Solution 5 links nowhere to log in"
+log_in ciclista@example.test "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == /soluciones/5-fila-virtual ]] || fail "logging in from the pill landed on ${E2E_PAGE}"
+expect_page 'aria-label="Votar: merece usarse (0 votos)"' 'outlined pill, with no Vote'
+E2E_COOKIES=()
+pass
+
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
 
 # vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;
@@ -799,9 +981,12 @@ expect_public_page_counts "${VECINA}" 4 2 solutions
 expect_page '<h1>vecina</h1>' '<h1> with the Username'
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 [[ "${E2E_BODY}" != *"${HIDDEN_SOLUTION}"* && "${E2E_BODY}" != *'hidden-badge'* ]] || fail "${E2E_PAGE} shows nobody a Hidden Solution"
-names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
+names="$(grep -oE '<div class="solution-head"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
 [[ "${names}" == "Buses en vivo|Cuaderno de la feria" ]] || fail "${E2E_PAGE} lists \"${names}\", not the newest first"
 pass
+
+# The line of the sample Solution 2's Category and Tags, the same on its card and its page.
+FILING_OF_2='<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=movilidad">Movilidad y transporte</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=accesibilidad">accesibilidad</a> · <a href="/soluciones?etiqueta=buses">buses</a> · <a href="/soluciones?etiqueta=datos+abiertos">datos abiertos</a> · '
 
 check "a Solution's card shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
@@ -810,9 +995,92 @@ expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-e
 expect_page '<p>Muestra en un mapa por dónde va cada bus,' 'excerpt'
 expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
 expect_page 'Publicada por <a href="/miembros/vecina">vecina</a> el <time' 'line "Publicada por vecina"'
+expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
 open_page /miembros/tendera/soluciones
 look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
 [[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
+pass
+
+check "a Solution's page shows its Categories and Tags as its card does, and the sample one under no Category shows none on either"
+open_page /soluciones/2-buses-en-vivo
+expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
+open_page /soluciones/12-hora-de-dormir
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
+open_page "/buscar?q=decibeles"
+look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "the card of Solution 12 shows a line of Categories and Tags"
+pass
+
+# The seed's Solution 2 addresses the Problems 1 and then 18; 3 addresses 1 alone, and 1 only the
+# Hidden Problem 3. The Problem 1 has three Solutions, 5 none, and 4 only the Hidden Solution 6.
+
+# Narrows a list of Problems fetched last to the card of the one numbered $1.
+look_within_problem_card() {
+    look_within "id=\"problema-$1\"" '</article>' "card of Problem $1"
+}
+
+# The card of the Solution 2, on the list at $1, says that it addresses $2: the Problem's title as
+# a link to its address, and how many more when there are.
+expect_buses_address() {
+    open_page "$1"
+    look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+    expect_page "<p class=\"solution-addresses\">Atiende $2</p>" "line \"Atiende $2\" on the card of Solution 2"
+}
+
+# The card of the Problem 1, on the list at $1, says it has $2, a link to them on its page.
+expect_solutions_counted() {
+    open_page "$1"
+    look_within_problem_card 1
+    expect_page "</time> · <a href=\"${SOLUTIONS_PROBLEM}#soluciones\">$2</a>" "\"$2\" on the card of Problem 1"
+}
+
+FIRST_ADDRESSED="<a href=\"${SOLUTIONS_PROBLEM}\">Horarios de buses en tiempo real</a>"
+THEN_ADDRESSED="<a href=\"${addressed_page}\">Transporte escolar inseguro</a>"
+
+check "a Solution's card names the Problem it addresses first and how many more, the same on the list, in the results of a search and on a Public page"
+for page in /soluciones "/buscar?q=buses&tipo=soluciones" "${VECINA}/soluciones"; do
+    expect_buses_address "${page}" "${FIRST_ADDRESSED} y 1 más"
+done
+open_page /soluciones
+look_within_solution_card /soluciones/3-paradas-de-quito "Paradas de Quito"
+expect_page "<p class=\"solution-addresses\">Atiende ${FIRST_ADDRESSED}</p>" "the title alone on the card of Solution 3, which addresses one Problem"
+pass
+
+check "a Solution whose only Problem is Hidden is listed with no line of Problems"
+open_page "/soluciones?pagina=2"
+look_within 'id="solucion-1"' '</article>' "card of Solution 1"
+[[ "${E2E_BODY}" != *'solution-addresses'* && "${E2E_BODY}" != *'/problemas/'* ]] || fail "the card of Solution 1 names a Problem"
+pass
+
+check "a Problem's card counts its Solutions, 0 and a Hidden one left out included, the same on the list, in the results of a search and on a Public page"
+for page in "/problemas?categoria=movilidad" "/buscar?q=horarios" "${VECINA}"; do
+    expect_solutions_counted "${page}" "3 Soluciones"
+done
+open_page "/buscar?q=cuidado"
+look_within_problem_card 5
+expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 5'
+open_page "/buscar?q=luminarias"
+look_within_problem_card 4
+expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 4, whose only Solution is Hidden'
+pass
+
+check "a card says \"y 2 más\" of a third Problem, names the next Problem once the first is Hidden, and a Problem's drops a Solution once it is Hidden"
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
+        SELECT solutions.id, problems.id, now() FROM solutions, problems
+        WHERE solutions.number = 2 AND problems.number = 5" ||
+    fail "storing that Solution 2 addresses Problem 5 failed in the prod-db container"
+expect_buses_address /soluciones "${FIRST_ADDRESSED} y 2 más"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 1 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+expect_buses_address /soluciones "${THEN_ADDRESSED} y 1 más"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number 3 --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+expect_solutions_counted "/problemas?categoria=movilidad" "2 Soluciones"
+restore_the_pairing
+expect_solutions_counted "/problemas?categoria=movilidad" "3 Soluciones"
 pass
 
 check "another spelling of the Username answers 308 to the list of Solutions, and no Member's and a pagina past the last answer 404"
@@ -834,15 +1102,29 @@ expect_public_page_counts /miembros/ciclista 0 0 solutions
 expect_empty_list "Todavía no ha publicado nada."
 pass
 
-check "a Hidden Solution answers 404 logged out, and its poster, logging in on the way to it, reads the notice with \"Eliminar\" and no \"Editar\""
+check "vecina logs in through the block \"¿Atiende otro Problema?\" and lands back on it, with the search"
+open_page /soluciones/2
+look_within "${ADDRESSING[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\" ]] || fail "the block links nowhere to log in"
+log_in vecina@example.test "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "/soluciones/2-buses-en-vivo#otro-problema" ]] || fail "logging in from the block landed on ${E2E_PAGE}"
+look_within "${ADDRESSING[@]}"
+read_form q
+expect_field q ""
+keep_session vecina
+E2E_COOKIES=()
+pass
+
+check "a Hidden Solution answers 404 logged out, and its poster reads the notice with \"Eliminar\", no \"Editar\" and no block for another Problem"
 request GET "${HIDDEN_SOLUTION}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}, Hidden, answered ${E2E_STATUS} logged out, not 404"
-log_in vecina@example.test "/entrar?destino=solucion-6"
-[[ "${E2E_PAGE}" == "${HIDDEN_SOLUTION}" ]] || fail "logging in on the way to Solution 6 landed on ${E2E_PAGE}"
+browse_as vecina
+open_page "${HIDDEN_SOLUTION}"
 [[ "${E2E_BODY%%<p class=\"back-link\">*}" =~ Esta\ Solución\ fue\ ocultada\ por\ el\ equipo\ del\ sitio\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
     fail "${E2E_PAGE} does not say at its top that the Solution is Hidden"
 expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
-[[ "${E2E_BODY}" != *">${ANOTHER_PROBLEM}</p>"* ]] || fail "${E2E_PAGE}, Hidden, says how to propose it for another Problem"
+[[ "${E2E_BODY}" != *"${ADDRESSING[0]}"* ]] || fail "${E2E_PAGE}, Hidden, shows the block for another Problem"
+[[ "${E2E_BODY}" != *'class="vote-pill'* ]] || fail "${E2E_PAGE}, Hidden, shows a pill"
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
@@ -882,8 +1164,8 @@ open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
 expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
 pass
 
-check "the confirmation of removing a Solution counts the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
-expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Está enlazada con 2 problemas. No se puede deshacer."
+check "the confirmation of removing a Solution counts its Votes and the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. No se puede deshacer."
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
     "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
@@ -948,8 +1230,8 @@ read_form title
 expect_field tags ""
 expect_page '<p id="posting-categories-label" class="posting-question">¿De qué trata?</p>' 'question "¿De qué trata?"'
 expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».' 'hint of the Categories'
-# The seed's Tags carried by the most visible Problems lead the line.
-expect_page '>Las más usadas: sin respuesta, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
+# The seed's Tags carried by the most visible posts, of either kind, lead the line.
+expect_page '>Las más usadas: sin respuesta, buses, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
 pass
 
 check "a post with no Category ticked comes back to an empty form with \"Elige al menos una categoría.\""
@@ -1012,13 +1294,13 @@ open_page "${problem}"
 expect_page "<p class=\"problem-filing\">${CATEGORY_LINKS}${TAG_LINKS}</p>" "line of its Categories, then its Tags, as links"
 pass
 
-check "a card of the list and a row of the search results link the Problem's Categories on the meta line"
-open_page /
+check "a card of the list and a row of the search results link the Problem's Solutions, counted, and its Categories on the meta line"
+open_page /problemas
 look_within "${CARD[@]}"
-expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
 open_page "/buscar?q=${run}"
 look_within "${CARD[@]}"
-expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
 pass
 
 # The seed's Problem 16 is filed under nothing and carries no Tag, as one from before
@@ -1053,41 +1335,50 @@ current_if() {
     if [[ "$1" == "$2" ]]; then printf '*'; fi
 }
 
-# The row of the page fetched last links "Todas" to $3, then the twelve Categories in the
-# list's order, each to the list it narrows to with $1 after its `categoria` (`&orden=votos`,
-# say), and marks the one whose slug is $2 ("" for "Todas") as current.
-expect_category_row() {
+# The row of the page fetched last links "Todas" to $3, then the Categories $5 lists, each to the
+# list at $4 it narrows to with $1 after its `categoria` (`&orden=votos`, say), and marks the one
+# whose slug is $2 ("" for "Todas") as current.
+expect_row_of() {
     local slug expected
     expected="$(current_if "" "$2")$3"
-    for slug in ${CATEGORIES}; do
-        expected+=$'\n'"$(current_if "${slug}" "$2")/problemas?categoria=${slug}$1"
+    for slug in $5; do
+        expected+=$'\n'"$(current_if "${slug}" "$2")$4?categoria=${slug}$1"
     done
     [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
         fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
     [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
 }
 
-# The canonical address of a narrowed list, as the site's origin writes it.
-site_origin="${home_canonical%/}"
+# The row on a list of Problems: the twelve Categories, in the list's order.
+expect_category_row() {
+    expect_row_of "$1" "$2" "$3" /problemas "${CATEGORIES}"
+}
+
+# The row on a list of Solutions, with the same arguments: the Categories that hold a Solution
+# anyone sees. In the seed "Otro", the last, is the one that holds none.
+expect_solution_category_row() {
+    expect_row_of "$1" "$2" "$3" /soluciones "${CATEGORIES% otro}"
+}
+
 NO_CARD_OF_6='id="problema-6"'
 
-check "the home list shows the row of Categories with \"Todas\" marked, each link keeping orden and dropping pagina"
-open_page "/?orden=votos&pagina=2"
-expect_category_row "&orden=votos" "" "/?orden=votos"
-open_page /
-expect_category_row "" "" "/"
+check "the list of Problems shows the row of Categories with \"Todas\" marked, each link keeping orden and dropping pagina"
+open_page "/problemas?orden=votos&pagina=2"
+expect_category_row "&orden=votos" "" "/problemas?orden=votos"
+open_page /problemas
+expect_category_row "" "" /problemas
 [[ "$(category_row | sed -n 2p)" == "/problemas?categoria=movilidad Movilidad y transporte" ]] ||
-    fail "the row's first Category on / is \"$(category_row | sed -n 2p)\""
+    fail "the row's first Category on /problemas is \"$(category_row | sed -n 2p)\""
 pass
 
-check "following a Category's link from the home list shows its Problems under its name, the run's Problem and not one of another Category"
+check "following a Category's link from the list of Problems shows its Problems under its name, the run's Problem and not one of another Category"
 movilidad="$(category_row | sed -n 's#^\(/problemas?categoria=movilidad\) .*#\1#p')"
 open_page "${movilidad}"
 [[ "${E2E_PAGE}" == "/problemas?categoria=movilidad" ]] || fail "the row's link opened ${E2E_PAGE}"
 expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
 expect_page '<title>Movilidad y transporte · Problemas | Problem Repository</title>' 'title "Movilidad y transporte · Problemas"'
-[[ "${E2E_BODY}" != *'<p>Lo que necesitan las personas de Quito.</p>'* ]] || fail "${E2E_PAGE} shows the home list's intro"
-expect_category_row "" movilidad "/"
+[[ "${E2E_BODY}" != *'<p>Lo que necesitan las personas de Quito.</p>'* ]] || fail "${E2E_PAGE} shows the whole list's intro"
+expect_category_row "" movilidad /problemas
 expect_page "${card}" "card of Problem ${number}, filed under Movilidad y transporte"
 # The seed's 6 is filed under "Agua y servicios básicos" alone.
 [[ "${E2E_BODY}" != *"${NO_CARD_OF_6}"* ]] || fail "${E2E_PAGE} shows the seed's Problem 6, of another Category"
@@ -1113,12 +1404,12 @@ tag_link="$(sed -n "s#.*<a href=\"\(/problemas?etiqueta=prueba+${run}\)\">prueba
 [[ -n "${tag_link}" ]] || fail "${problem} shows no link of the Tag \"prueba ${run}\""
 open_page "${tag_link}"
 expect_page "${NOINDEX}" 'noindex, follow'
-expect_page "<p class=\"list-narrowed-by\">Con la etiqueta «prueba ${run}». <a href=\"/\">Quitar</a></p>" "line \"Con la etiqueta «prueba ${run}».\" with \"Quitar\" leading to /"
+expect_page "<p class=\"list-narrowed-by\">Con la etiqueta «prueba ${run}». <a href=\"/problemas\">Quitar</a></p>" "line \"Con la etiqueta «prueba ${run}».\" with \"Quitar\" leading to /problemas"
 expect_page "${card}" "card of Problem ${number}, which carries the Tag"
 [[ "$(card_numbers)" == "${number}" ]] || fail "${E2E_PAGE} shows other cards than Problem ${number}'s: $(card_numbers)"
 expect_category_row "&etiqueta=prueba+${run}" "" "/problemas?etiqueta=prueba+${run}"
 open_page "/problemas?etiqueta=PRUEBA+${run}&orden=votos"
-expect_page "Con la etiqueta «prueba ${run}». <a href=\"/?orden=votos\">Quitar</a>" "the Tag in its display form, and \"Quitar\" keeping the order"
+expect_page "Con la etiqueta «prueba ${run}». <a href=\"/problemas?orden=votos\">Quitar</a>" "the Tag in its display form, and \"Quitar\" keeping the order"
 expect_page "${card}" "card of Problem ${number}"
 request GET /sitemap.xml
 [[ "${E2E_BODY}" != *etiqueta* ]] || fail "/sitemap.xml lists a Tag's list"
@@ -1138,11 +1429,6 @@ expect_page "${card}" "card of Problem ${number}, filed under Movilidad y transp
 expect_page 'id="problema-1"' "the seed's Problem 1"
 expect_page 'id="problema-18"' "the seed's Problem 18"
 [[ "${E2E_BODY}" != *'id="problema-13"'* ]] || fail "${E2E_PAGE} shows the seed's 13, which carries no Tag buses"
-# A press of a pill on a narrowed list names no list to come back to, so it lands on the
-# Problem's page.
-look_within "${CARD[@]}"
-read_form
-! form_has desde || fail "the pill of Problem ${number} on a narrowed list sends desde"
 pass
 
 # The seed files under economia only its Hidden 3.
@@ -1155,16 +1441,31 @@ for page in "/problemas?categoria=economia" "/problemas?categoria=seguridad&etiq
     [[ -n "$(category_row)" ]] || fail "${page} shows no row of Categories"
 done
 request GET /sitemap.xml
-[[ "${E2E_BODY}" != *'categoria=economia'* ]] || fail "/sitemap.xml lists the empty list of economia"
+[[ "${E2E_BODY}" != *'/problemas?categoria=economia<'* ]] || fail "/sitemap.xml lists the empty list of economia"
 pass
 
-check "/problemas with neither a Category nor a Tag redirects to the home list in its order"
-request GET /problemas
-[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == / ]] ||
-    fail "/problemas answered ${E2E_STATUS} to ${E2E_LOCATION}"
-request GET "/problemas?orden=votos&pagina=2"
-[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/?orden=votos" ]] ||
-    fail "/problemas?orden=votos&pagina=2 answered ${E2E_STATUS} to ${E2E_LOCATION}"
+check "/problemas is indexable, canonical to itself without orden or pagina, and in the sitemap once, as the home page is"
+for page in /problemas "/problemas?orden=votos&pagina=2"; do
+    open_page "${page}"
+    [[ "${E2E_PAGE}" == "${page}" ]] || fail "${page} redirected to ${E2E_PAGE}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    expect_page '<title>Problemas de la comunidad | Problem Repository</title>' 'title "Problemas de la comunidad"'
+    expect_problem_list_canonical
+done
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+for page in / /problemas; do
+    [[ "$(grep -oF "<loc>${site_origin}${page}</loc>" <<<"${E2E_BODY}" | wc -l)" == 1 ]] ||
+        fail "/sitemap.xml does not list ${site_origin}${page} once"
+done
+pass
+
+check "each address the list of Problems had at / answers 308 to /problemas with the same parameters"
+for query in "orden=votos" "pagina=2" "orden=votos&pagina=2" "orden=otra" "pagina=0"; do
+    request GET "/?${query}"
+    [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "/problemas?${query}" ]] ||
+        fail "/?${query} answered ${E2E_STATUS} to ${E2E_LOCATION}"
+done
 pass
 
 # The seed: "mercados populares" only on the Hidden 3, `groseria` refused, `huecos` merged away.
@@ -1180,41 +1481,32 @@ for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares"
 done
 pass
 
-# The row of Categories on a list of Solutions fetched last links "Todas" to /soluciones, then the
-# twelve Categories in the list's order, each to its list within /soluciones, and marks the one
-# whose slug is $1 ("" for "Todas") as current.
-expect_solution_category_row() {
-    local slug expected
-    expected="$(current_if "" "$1")/soluciones"
-    for slug in ${CATEGORIES}; do
-        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}"
-    done
-    [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
-        fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
-    [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
-}
-
 # When each Solution on the list fetched last was posted, one per line, in the order of its cards.
 posting_times() {
     grep -oE 'Publicada por [^<]*(<a [^>]*>[^<]*</a>)?[^<]* el <time dateTime="[^"]*"' <<<"${E2E_BODY}" |
         grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
 }
 
-check "logged out, the header leads with \"Problemas\" and \"Soluciones\", marks the list being read and ends with \"Entrar\", the list of Problems still offers \"Publicar un Problema\", and the site's name is in each page's title and footer, not in the header"
-put_session_aside
-for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
-    open_page "${page}"
-    expect_logged_out_header /
-    expect_site_name
+check "logged out, the header leads with \"Problemas\" and \"Soluciones\", marks the list being read and ends with \"Entrar\", both lists offer \"Publicar un Problema\" and \"Publicar una Solución\", and the site's name is in each page's title and footer, not in the header"
+# The list fetched last offers both ways to post in its own header.
+expect_posting_links() {
     look_within '<header class="page-header list-header">' '</header>' "list's header"
-    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar in the list'"'"'s header'
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a><a class="button" href="/publicar/solucion">Publicar una Solución</a>' '"Publicar un Problema" and "Publicar una Solución" side by side in the list'"'"'s header'
+}
+put_session_aside
+for page in /problemas "/problemas?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
+    open_page "${page}"
+    expect_logged_out_header /problemas
+    expect_site_name
+    expect_posting_links
 done
-for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?pagina=2"; do
+for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?etiqueta=buses" "/soluciones?pagina=2"; do
     open_page "${page}"
     expect_logged_out_header /soluciones
     expect_site_name
+    expect_posting_links
 done
-for page in /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arboles" /privacidad; do
+for page in / /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arboles" /privacidad; do
     open_page "${page}"
     expect_logged_out_header ""
     expect_site_name
@@ -1225,13 +1517,13 @@ pass
 # The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
 check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
 put_session_aside
-open_page /
-expect_logged_out_header /
+open_page /problemas
+expect_logged_out_header /problemas
 open_page /soluciones
 take_session_back
 expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
 expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p>' 'heading "Soluciones" with its intro'
-expect_solution_category_row ""
+expect_solution_category_row "" "" /soluciones
 first_page="$(solution_cards)"
 [[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20; seed the stack with 'just prod-local --seed'"
 [[ "$(posting_times | wc -l)" == 20 ]] || fail "${E2E_PAGE} shows $(posting_times | wc -l) posting dates for 20 cards"
@@ -1247,7 +1539,7 @@ second_page="$(solution_cards)"
 [[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
     fail "${E2E_PAGE} repeats Solutions of the first page"
 expect_page '<a class="page-links-previous" href="/soluciones">' '"Anterior" linking to /soluciones'
-# The seed's 1 addresses only a Hidden Problem, so it is in the full list and in no Category's.
+# The seed's 1 addresses only a Hidden Problem, which takes it out of no list.
 grep -qx 1 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists no Solution 1, whose only Problem is Hidden"
 ! grep -qx 6 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists the Hidden Solution 6"
 pass
@@ -1264,7 +1556,15 @@ request GET /sitemap.xml
 expect_page "<loc>${site_origin}/soluciones</loc>" "address of the list of Solutions"
 pass
 
-# "Movilidad y transporte" holds six of the seed's Solutions, 2 among them.
+# The list of Solutions fetched last holds exactly those whose numbers $1 lists, lowest first.
+expect_solutions_listed() {
+    local listed
+    listed="$(solution_cards | sort -n | paste -sd ' ' -)"
+    [[ "${listed}" == "$1" ]] || fail "${E2E_PAGE} lists the Solutions \"${listed}\", not \"$1\""
+}
+
+# "Movilidad y transporte" holds six of the seed's Solutions anyone sees, 2 among them, and the
+# Hidden 6.
 check "following a Category from the row of /soluciones shows its Solutions under its name, the row's links kept within /soluciones"
 open_page /soluciones
 movilidad="$(category_row | sed -n 's#^\(/soluciones?categoria=movilidad\) .*#\1#p')"
@@ -1273,12 +1573,11 @@ open_page "${movilidad}"
 expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
 expect_page '<title>Movilidad y transporte · Soluciones | Problem Repository</title>' 'title "Movilidad y transporte · Soluciones"'
 [[ "${E2E_BODY}" != *'<p>Lo que la comunidad propone para sus Problemas.</p>'* ]] || fail "${E2E_PAGE} shows the full list's intro"
-expect_solution_category_row movilidad
+expect_solution_category_row "" movilidad /soluciones
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 # look_within_solution_card narrowed the page to one card, so the list is read again whole.
 open_page "${movilidad}"
-[[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
-! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, whose only Problem is Hidden"
+expect_solutions_listed "2 3 4 11 14 22"
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links for one page"
 pass
 
@@ -1294,26 +1593,122 @@ request GET /sitemap.xml
 expect_page "<loc>${site_origin}/soluciones?categoria=movilidad</loc>" "address of the list of Solutions of Movilidad y transporte"
 pass
 
-# No Solution addresses a visible Problem under "Economía y empleo", whose one Problem is the
-# Hidden 3, nor under "Otro", whose Problem 12 has none.
-check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
-for slug in economia otro; do
-    open_page "/soluciones?categoria=${slug}"
-    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Se proponen desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Se proponen desde la página de un Problema." with a link to the Problems'
-    expect_page "${NOINDEX}" 'noindex, follow'
-    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=${slug}" ]] ||
-        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
-    expect_solution_category_row "${slug}"
-done
+# "Economía y empleo" holds the Solution 1 alone, whose only Problem is the Hidden 3.
+check "a Solution whose only Problem is Hidden is in the list of its own Category, which is in the sitemap"
+open_page "/soluciones?categoria=economia"
+[[ "$(solution_cards)" == 1 ]] || fail "${E2E_PAGE} does not list Solution 1 alone"
+[[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${E2E_PAGE} is not indexable"
 request GET /sitemap.xml
-[[ "${E2E_BODY}" != *'/soluciones?categoria=economia<'* && "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
+expect_page "<loc>${site_origin}/soluciones?categoria=economia</loc>" "address of the list of Solutions of Economía y empleo"
+pass
+
+# The address the link that reads $1 leads to, in what is left of the page fetched last.
+href_of() {
+    sed -n "s#.*<a href=\"\([^\"]*\)\">$1</a>.*#\1#p" <<<"${E2E_BODY}"
+}
+
+# The seed's 2, 4 and 14 carry "mapas"; 2 is under "Movilidad y transporte" alone.
+check "following a Category or a Tag on a Solution's card lands on the list of Solutions narrowed by it"
+open_page /soluciones
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+category_link="$(href_of "Movilidad y transporte")" tag_link="$(href_of "mapas")"
+open_page "${category_link}"
+[[ "${E2E_PAGE}" == "/soluciones?categoria=movilidad" ]] || fail "the card's Category opened ${E2E_PAGE}"
+expect_solutions_listed "2 3 4 11 14 22"
+open_page "${tag_link}"
+[[ "${E2E_PAGE}" == "/soluciones?etiqueta=mapas" ]] || fail "the card's Tag opened ${E2E_PAGE}"
+expect_solutions_listed "2 4 14"
+pass
+
+check "a Tag narrows the list of Solutions in any spelling, says so with \"Quitar\", and is noindex and out of the sitemap"
+open_page "/soluciones?etiqueta=mapas"
+expect_page '<title>Etiqueta «mapas» · Soluciones | Problem Repository</title>' 'title "Etiqueta «mapas» · Soluciones"'
+expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones">Quitar</a></p>' 'line "Con la etiqueta «mapas»." with "Quitar" leading to /soluciones'
+expect_page "${NOINDEX}" 'noindex, follow'
+expect_solution_category_row "&etiqueta=mapas" "" "/soluciones?etiqueta=mapas"
+open_page "/soluciones?etiqueta=SIN+conexion&pagina=1"
+expect_page '<p class="list-narrowed-by">Con la etiqueta «sin conexión». <a href="/soluciones">Quitar</a></p>' 'the Tag in its display form'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?etiqueta=sin+conexi%C3%B3n" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solutions_listed "1 8"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *etiqueta* ]] || fail "/sitemap.xml lists a Tag's list"
+pass
+
+# Of the four sample Solutions under "Salud", 4 and 14 carry "mapas"; 2 carries it under another.
+check "a Category and a Tag combine on the list of Solutions, and \"Quitar\" keeps the Category"
+open_page "/soluciones?categoria=salud&etiqueta=Mapas"
+expect_page '<title>Salud · Soluciones | Problem Repository</title>' 'title "Salud · Soluciones"'
+expect_page '<h1>Salud</h1><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones?categoria=salud">Quitar</a></p>' 'heading "Salud" and the line of the Tag with "Quitar" keeping the Category'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=salud&amp;etiqueta=mapas" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solution_category_row "&etiqueta=mapas" salud "/soluciones?etiqueta=mapas"
+expect_solutions_listed "4 14"
+pass
+
+# The seed's Votes: 4 has 3; 12 and 2 have 2; 20, 15, 8 and 1 have 1; the rest none. The run posts
+# its own Solution, which has none, further on.
+check "the list of Solutions orders by Votes, equal counts newest first, the order kept by the row and the page links and dropped by the canonical"
+open_page /soluciones
+expect_page '<a aria-current="page" href="/soluciones">Más recientes</a>' '"Más recientes" marked current'
+expect_page '<a href="/soluciones?orden=votos">Más votadas</a>' '"Más votadas" unmarked'
+open_page "/soluciones?orden=votos"
+[[ "$(solution_cards | head -n 8 | paste -sd ' ' -)" == "4 12 2 20 15 8 1 22" ]] ||
+    fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<a href="/soluciones">Más recientes</a>' '"Más recientes" unmarked'
+expect_page '<a aria-current="page" href="/soluciones?orden=votos">Más votadas</a>' '"Más votadas" marked current'
+expect_page '<a class="page-links-next" href="/soluciones?orden=votos&amp;pagina=2">' '"Siguiente" keeping orden=votos'
+expect_solution_category_row "&orden=votos" "" "/soluciones?orden=votos"
+[[ "$(canonical)" == "${site_origin}/soluciones" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+open_page "/soluciones?orden=votos&pagina=2"
+expect_page '<a class="page-links-previous" href="/soluciones?orden=votos">' '"Anterior" keeping orden=votos'
+expect_page '<a href="/soluciones">Más recientes</a>' '"Más recientes" linking to the first page'
+open_page "/soluciones?orden=otra"
+expect_page '<a aria-current="page" href="/soluciones">Más recientes</a>' '"Más recientes" marked current for an unknown order'
+pass
+
+check "a Category and a Tag narrow the list of Solutions ordered by Votes, and \"Quitar\" and the order links keep the rest"
+open_page "/soluciones?categoria=movilidad&etiqueta=mapas"
+[[ "$(solution_cards | paste -sd ' ' -)" == "14 4 2" ]] || fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<a href="/soluciones?categoria=movilidad&amp;etiqueta=mapas&amp;orden=votos">Más votadas</a>' '"Más votadas" keeping both'
+open_page "/soluciones?categoria=movilidad&etiqueta=mapas&orden=votos"
+[[ "$(solution_cards | paste -sd ' ' -)" == "4 2 14" ]] || fail "${E2E_PAGE} lists the Solutions $(solution_cards | paste -sd ' ' -)"
+expect_page '<h1>Movilidad y transporte</h1><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones?categoria=movilidad&amp;orden=votos">Quitar</a></p>' '"Quitar" keeping the Category and the order'
+expect_solution_category_row "&etiqueta=mapas&orden=votos" movilidad "/soluciones?etiqueta=mapas&orden=votos"
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=movilidad&amp;etiqueta=mapas" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+pass
+
+# No sample Solution is filed under "Otro", though a Problem is, the 12.
+check "a Category with no Solution, or none with the Tag, shows the empty sentence, noindex and out of the sitemap"
+open_page "/soluciones?categoria=basura&etiqueta=mapas"
+expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
+expect_page "${NOINDEX}" 'noindex, follow'
+expect_solution_category_row "&etiqueta=mapas" basura "/soluciones?etiqueta=mapas"
+open_page "/soluciones?categoria=otro"
+expect_page '<h1>Otro</h1>' 'heading "Otro"'
+expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=otro" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solution_category_row "" otro /soluciones
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
     fail "/sitemap.xml lists an empty list of Solutions"
 pass
 
-check "an unknown Category, a categoria twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
+# The seed: "fotos" only on the Hidden 6, "huecos" merged away, "groseria" refused, and "seguridad vial" on
+# Problems alone.
+check "an unknown Category, a Tag no visible Solution carries, a parameter twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
 for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?categoria=movilidad&categoria=salud" \
     "/soluciones?pagina=0" "/soluciones?pagina=abc" "/soluciones?pagina=3" "/soluciones?categoria=movilidad&pagina=2" \
-    "/soluciones?categoria=economia&pagina=2"; do
+    "/soluciones?categoria=otro&pagina=2" "/soluciones?etiqueta=fotos" "/soluciones?etiqueta=huecos" \
+    "/soluciones?etiqueta=groseria" "/soluciones?etiqueta=seguridad+vial" "/soluciones?etiqueta=nunca-${run}" \
+    "/soluciones?categoria=movilidad&etiqueta=nunca-${run}" "/soluciones?etiqueta=" \
+    "/soluciones?etiqueta=mapas&etiqueta=buses" "/soluciones?etiqueta=mapas&pagina=2"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
     [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
@@ -1325,7 +1720,7 @@ OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
 OWN_HIDDEN='<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>'
 
 check "the Username on a card of the list and on a Problem's page links to its poster's Public page"
-open_page /
+open_page /problemas
 look_within "${CARD[@]}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
 open_page "${problem}"
@@ -1613,7 +2008,7 @@ expect_served_picture "${image}"
 pass
 
 check "the list, a search and the Public page hold no Image of the Problem"
-for page in / "/buscar?q=${run}" "${public_page}"; do
+for page in /problemas "/buscar?q=${run}" "${public_page}"; do
     open_page "${page}"
     [[ "${E2E_BODY}" == *"${card}"* ]] || fail "${page} does not list Problem ${number}"
     [[ "${E2E_BODY}" != *"${image}"* ]] || fail "${page} shows the Image ${image}"
@@ -1818,7 +2213,7 @@ expect_page "<img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" "circl
 fetch_picture "${avatar}"
 expect_served_picture "${avatar} to nobody"
 take_session_back
-for page in / "/buscar?q=${run}" "${problem}"; do
+for page in /problemas "/buscar?q=${run}" "${problem}"; do
     open_page "${page}"
     expect_no_avatar "anyone, as it is not ${username}'s Public page"
 done
@@ -1849,8 +2244,8 @@ remove_avatar
 expect_no_avatar_row
 open_page "${public_page}"
 expect_no_avatar "anyone, once its Member removed it"
-open_page /
-expect_member_header / ""
+open_page /problemas
+expect_member_header /problemas ""
 pass
 
 # The third Avatar of the day, a removed one counted, which leaves one for the Blocked Member's
@@ -1934,15 +2329,22 @@ expect_proposal_refused() {
     expect_page "role=\"alert\">$4</p>" "sentence \"$4\" above the field"
 }
 
+# The sentences of the refusals, the same on a Problem's page and at /publicar/solucion.
+OTHER_HOST="Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg."
+NOT_FOUND="No encontramos un repositorio público en esa dirección."
+NO_ANSWER="No pudimos comprobar el repositorio. Inténtalo en unos minutos."
+UNAVAILABLE="Esa Solución no está disponible en el sitio."
+LAPSED="Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez."
+
 check "an address on another host, a missing Repository's, a silent host's and a Hidden Solution's each come back to the block with its sentence above the field"
 expect_proposal_refused "${problem}" "https://bitbucket.org/minka-ec/mapa-basura" repositorio-otro-sitio \
-    "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg."
+    "${OTHER_HOST}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/no-existe" repositorio-no-encontrado \
-    "No encontramos un repositorio público en esa dirección."
+    "${NOT_FOUND}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/sin-respuesta" repositorio-sin-respuesta \
-    "No pudimos comprobar el repositorio. Inténtalo en unos minutos."
+    "${NO_ANSWER}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/baches-a-la-vista" solucion-no-disponible \
-    "Esa Solución no está disponible en el sitio."
+    "${UNAVAILABLE}"
 pass
 
 check "the Repository of a Solution the Problem already lists comes back to the block, which links that Solution"
@@ -1961,6 +2363,621 @@ read_form repository
 fill repository "https://github.com/minka-ec/mapa-basura"
 press_without_cookies
 expect_location "^/entrar\\?destino=solucion-para-${number}\$"
+pass
+
+# Gives the address $1 at /publicar/solucion and presses "Continuar".
+give_repository() {
+    open_page /publicar/solucion
+    [[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "/publicar/solucion led to ${E2E_PAGE}"
+    read_form repository
+    fill repository "$1"
+    press
+}
+
+# The first step fetched last says $1 above the field, left empty.
+expect_first_step_refusal() {
+    look_within '<form action="/api/v1/solutions/check"' '</form>' "form of the first step"
+    read_form repository
+    expect_field repository ""
+    E2E_BODY="${E2E_BODY%%<input*}"
+    expect_page "role=\"alert\">$1</p>" "sentence \"$1\" above the field"
+}
+
+# Gives the address $1 at /publicar/solucion, which comes back with the code $2 and says $3.
+expect_repository_refused() {
+    give_repository "$1"
+    expect_location "^/publicar/solucion\\?error=$2\$"
+    follow
+    expect_first_step_refusal "$3"
+}
+
+check "logged out, \"Publicar una Solución\" leads to log in, and logging in lands on its first step, which asks for the Repository's address"
+keep_session other
+E2E_COOKIES=()
+open_page /soluciones
+[[ "${E2E_BODY}" =~ \<a\ class=\"button\"\ href=\"([^\"]*)\"\>Publicar\ una\ Solución\</a\> ]] ||
+    fail "${E2E_PAGE} shows nobody no \"Publicar una Solución\""
+posting_link="${BASH_REMATCH[1]}"
+open_page "${posting_link}"
+[[ "${E2E_PAGE}" == "/entrar?destino=publicar-solucion" ]] || fail "${posting_link} led nobody to ${E2E_PAGE}"
+log_in tendera@example.test "${posting_link}"
+[[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "logging in from \"Publicar una Solución\" landed on ${E2E_PAGE}"
+expect_page '<h1>Publicar una Solución</h1>' 'heading "Publicar una Solución"'
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex, nofollow'
+expect_page 'Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.' "hint of the block on a Problem's page"
+expect_page 'placeholder="github.com/quito-recicla/puntos-de-acopio"' "placeholder of the block on a Problem's page"
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
+read_form repository
+expect_field repository ""
+keep_session tendera
+browse_as other
+pass
+
+check "at /publicar/solucion, an address on another host, a missing Repository's, a silent host's and a Hidden Solution's each come back with the block's sentence above the field"
+expect_repository_refused "https://bitbucket.org/minka-ec/mapa-basura" repositorio-otro-sitio "${OTHER_HOST}"
+expect_repository_refused "https://github.com/minka-ec/no-existe" repositorio-no-encontrado "${NOT_FOUND}"
+expect_repository_refused "https://github.com/minka-ec/sin-respuesta" repositorio-sin-respuesta "${NO_ANSWER}"
+expect_repository_refused "https://github.com/minka-ec/baches-a-la-vista" solucion-no-disponible "${UNAVAILABLE}"
+pass
+
+check "the Repository of a Solution on the site leads from /publicar/solucion to its page, at the block for another Problem"
+give_repository "github.com/minka-ec/buses-en-vivo"
+expect_location '^/soluciones/2-buses-en-vivo#otro-problema$'
+follow
+look_within "${ADDRESSING[@]}"
+read_form q
+pass
+
+check "a new public Repository leads from /publicar/solucion to the address of the form, noindex, which shows it with its licence and \"Cambiar\""
+give_repository "http://www.github.com/minka-ec/mapa-basura/tree/main?tab=readme"
+standalone_form="/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura"
+[[ "${E2E_LOCATION}" == "${standalone_form}" ]] || fail "the 303 went to ${E2E_LOCATION}, expected ${standalone_form}"
+follow
+[[ "${E2E_PAGE}" == "${standalone_form}" ]] || fail "${standalone_form} led to ${E2E_PAGE}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex, nofollow'
+expect_outside_link https://github.com/minka-ec/mapa-basura github.com/minka-ec/mapa-basura
+expect_page '<a href="/publicar/solucion">Cambiar</a>' '"Cambiar" back to the first step'
+expect_fact Licencia AGPL-3.0
+pass
+
+check "the address of the form with no check of its Repository comes back to /publicar/solucion, which says it lapsed, and leads nobody to log in"
+for page in "/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Falertas-de-lluvia" /publicar/solucion/formulario; do
+    open_page "${page}"
+    [[ "${E2E_PAGE}" == "/publicar/solucion?error=repositorio-vencido" ]] || fail "${page} with no check landed on ${E2E_PAGE}"
+    expect_first_step_refusal "${LAPSED}"
+done
+E2E_COOKIES=()
+open_page "${standalone_form}"
+[[ "${E2E_PAGE}" == "/entrar?destino=publicar-solucion" ]] || fail "${standalone_form} led nobody to ${E2E_PAGE}"
+browse_as other
+pass
+
+check "a press of the first step left open after the session ended answers 303 to the login that comes back to it"
+open_page /publicar/solucion
+read_form repository
+fill repository "https://github.com/minka-ec/mapa-basura"
+press_without_cookies
+expect_location '^/entrar\?destino=publicar-solucion$'
+pass
+
+# The second step fetched last says $2 right under the field named $1, where its hint was.
+expect_error_under() {
+    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
+    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
+        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
+}
+
+# The Problem's page fetched last says $1 above its back link.
+expect_notice() {
+    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
+        fail "${E2E_PAGE} does not say \"$1\" at its top"
+}
+
+# The form fetched last holds the texts typed below, and the Problem $1 picked, or none.
+expect_typed() {
+    read_form where_to_use
+    expect_field repository "https://${STANDALONE_REPOSITORY}"
+    expect_field name "${typed_name}"
+    expect_field description "${typed_description}"
+    expect_field where_to_use "turnos.example.org/barrio?a=1&b=2"
+    local i picked=""
+    for i in $(sent_fields); do
+        [[ "${E2E_FORM_NAMES[${i}]}" != problem ]] || picked+="${E2E_FORM_VALUES[${i}]}"
+    done
+    [[ "${picked}" == "$1" ]] || fail "${E2E_PAGE} has the Problem \"${picked}\" picked, not \"$1\""
+}
+
+# The form of a Solution read last has the Categories $1 ticked, in the list's order, and the Tags $2
+# written.
+expect_filing() {
+    [[ "$(boxes category ticked)" == "$1" ]] || fail "${E2E_PAGE} has \"$(boxes category ticked)\" ticked, not \"$1\""
+    expect_field tags "$2"
+}
+
+# Ticks the Categories $1, separated by spaces, and no other, in the form read last, and types the
+# Tags $2.
+file_under() {
+    local slug
+    for slug in $(boxes category ticked); do untick category "${slug}"; done
+    for slug in $1; do tick category "${slug}"; done
+    fill tags "$2"
+}
+
+# The form fetched last says $2 at its Categories or its Tags, $1, `categories` or `tags`.
+expect_filing_error() {
+    expect_page "<p id=\"solution-$1-error\" class=\"form-error\" role=\"alert\">$2</p>" "sentence \"$2\" at its $1"
+}
+
+FILLED_IN='role="status">Completamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.</p>'
+
+# Picks the Problem $1 among those found in the form read last and presses "Elegir este Problema",
+# which comes back at the Categories, and reads it again.
+choose_problem() {
+    pick problem "$1"
+    press_button "Elegir este Problema"
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"&problem=$1"*"#solution-categories" ]] ||
+        fail "choosing the Problem $1 landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
+# Searches the Problems for $1 in the form read last, which comes back at the part that asks for one, and
+# reads it again.
+search_in_the_form() {
+    fill q "$1"
+    press_button Buscar
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"&q=$(url_encode "$1")"*"#problema" ]] ||
+        fail "the search landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
+# Gives tendera's Repository and reads the form it leads to.
+open_standalone_form() {
+    give_repository "https://${STANDALONE_REPOSITORY}"
+    expect_location '^/publicar/solucion/formulario\?repositorio=https%3A%2F%2Fgitlab\.com%2Fminka-ec%2Fsalud%2Fturnos-medicos$'
+    follow
+    read_form where_to_use
+}
+
+typed_name="Turnos \"en línea\" ${run}"
+typed_description=$'Pide turno sin hacer fila.\n\nFunciona en 5 centros & <más>.'
+
+check "the form that starts from a Repository opens empty, with a search of the Problems and none to pick"
+browse_as tendera
+open_standalone_form
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
+expect_field q ""
+! form_has problem || fail "${E2E_PAGE} offers a Problem before any search"
+[[ "$(boxes category)" == "${CATEGORIES}" ]] || fail "the boxes of ${E2E_PAGE} are \"$(boxes category)\", not \"${CATEGORIES}\""
+expect_filing "" ""
+expect_page 'Palabras que ayuden a encontrarla, como un barrio o un tema.' 'hint of the Tags'
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in the Categories of no Problem"
+expect_page 'Busca el Problema que atiende y elige uno: completaremos' 'hint of the search'
+expect_page '<a href="/soluciones">Cancelar</a>' '"Cancelar" to the list of Solutions'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
+pass
+
+check "once the check of the Repository lapsed, a search and a post of the form left open each lead back to the first step, which says so"
+run_sql "UPDATE repository_checks SET checked_at = checked_at - interval '1 hour'
+         FROM members WHERE members.id = member_id AND username = 'tendera'" "ageing tendera's checks"
+fill name "${typed_name}"
+press
+expect_location '^/publicar/solucion\?error=repositorio-vencido$'
+fill q turnos
+press_button Buscar
+[[ "${E2E_PAGE}" == "/publicar/solucion?error=repositorio-vencido"* ]] || fail "the search landed on ${E2E_PAGE}"
+expect_first_step_refusal "${LAPSED}"
+pass
+
+check "a post with no Problem picked comes back to the form, which says a Solution addresses one, with what was typed, and posts nothing"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+fill where_to_use "turnos.example.org/barrio?a=1&b=2"
+press
+expect_location '&error=problema&name=.*#problema$'
+follow
+expect_page 'role="alert">Elige un Problema: una Solución siempre atiende un Problema.</p>' 'sentence that a Problem is needed'
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "${E2E_PAGE} says how to recover a text it holds"
+expect_typed ""
+posted="$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")"
+[[ -z "${posted}" ]] || fail "a Solution was posted with no Problem"
+pass
+
+# "turnos" is in the title of the seed's Problem 2 and in the description of 5.
+check "a search in the form keeps what was typed and offers what it found, and the Problem picked stays picked in the next one, found by it or not"
+search_in_the_form turnos
+expect_page '<legend>Problemas con «turnos»</legend>' 'line of what was searched'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} still shows the refusal"
+expect_typed ""
+expect_field q turnos
+pick problem 5
+pick problem 2
+# Posted before anything filled the Categories in, it comes back with none, as it was sent.
+press
+expect_location '&error=categoria&'
+follow
+expect_filing_error categories "Elige al menos una categoría."
+expect_typed 2
+expect_filing "" ""
+search_in_the_form xyzzyquark
+expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
+expect_page '<legend>El Problema que elegiste</legend>' 'the Problem picked before'
+expect_typed 2
+expect_filing "salud tramites" "turnos"
+search_in_the_form turnos
+[[ "${E2E_BODY}" != *'<legend>El Problema que elegiste'* ]] || fail "${E2E_PAGE} offers the Problem picked twice"
+expect_typed 2
+pass
+
+# The Problem 2 is under "salud" and "tramites", carrying "turnos", and 5 under "comunidad",
+# carrying "niñez".
+check "choosing a Problem fills in its Categories and Tags, which those of another one chosen replace while nobody changed them"
+choose_problem 5
+expect_page "${FILLED_IN}" 'line that the Categories and Tags were filled in'
+expect_typed 5
+expect_filing "comunidad" "niñez"
+choose_problem 2
+expect_typed 2
+expect_filing "salud tramites" "turnos"
+pass
+
+check "the Categories ticked and the Tags typed survive a search and another Problem chosen, and so do Tags cleared"
+file_under "salud comunidad" "turnos, Filas"
+search_in_the_form turnos
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what the Member chose"
+expect_filing "salud comunidad" "turnos, Filas"
+choose_problem 5
+expect_filing "salud comunidad" "turnos, Filas"
+choose_problem 2
+expect_filing "salud comunidad" "turnos, Filas"
+fill tags ""
+search_in_the_form turnos
+expect_filing "salud comunidad" ""
+pass
+
+# Posts the form read last under the Categories $1 with the Tags $2, which the API refuses with the
+# code $3, and reads it again: it says $5 at its field $4 and holds what was sent.
+expect_filing_refused() {
+    file_under "$1" "$2"
+    press
+    expect_location "^/publicar/solucion/formulario\\?.*&error=$3&"
+    follow
+    expect_filing_error "$4" "$5"
+    [[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what was sent"
+    expect_typed 2
+    expect_filing "$1" "$2"
+}
+
+check "a post with no Category, too many, \"Otro\" with another, too many Tags, one out of shape, one refused or one past the cap on new Tags comes back with its sentence and what was typed"
+expect_filing_refused "" "turnos" categoria categories "Elige al menos una categoría."
+expect_filing_refused "salud educacion tramites comunidad" "turnos" categorias-demasiadas categories "Elige como máximo tres categorías."
+expect_filing_refused "salud otro" "turnos" categoria-otro categories "«Otro» va sola: quita las demás categorías o quita «Otro»."
+expect_filing_refused "salud" "uno, dos, tres, cuatro, cinco, seis, siete" etiquetas-demasiadas tags "Puedes poner hasta seis etiquetas."
+expect_filing_refused "salud" "turnos, #Quito" "etiqueta-forma&etiqueta=%23Quito" tags "La etiqueta «#Quito» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #."
+expect_filing_refused "salud" "groseria" "etiqueta-no-disponible&etiqueta=groseria" tags "La etiqueta «groseria» no está disponible. Elige otra."
+run_sql "INSERT INTO tag_creations (member_id, created_at)
+         SELECT members.id, now() FROM members, generate_series(1, 20) WHERE username = 'tendera'" "creating tendera's 20 Tags of the day"
+expect_filing_refused "salud" "filas ${run}" "limite-etiquetas&horas=24" tags "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana."
+run_sql "DELETE FROM tag_creations USING members WHERE members.id = member_id AND username = 'tendera'" "forgetting tendera's Tags of the day"
+posted="$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")"
+[[ -z "${posted}" ]] || fail "a Solution refused for its Categories or its Tags was posted"
+file_under "salud comunidad" "turnos, Filas"
+pass
+
+check "a Problem Hidden since it was picked comes back with its sentence and is no longer picked"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 2 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+press
+expect_location '&error=problema-no-disponible&.*&problem=2&problem_section=search&filled_from=2#problema$'
+follow
+expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem is not available'
+expect_typed ""
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+pass
+
+check "a rule of the text comes back under its field with the rest as typed and the Problem still picked"
+search_in_the_form turnos
+pick problem 2
+fill name " "
+press
+expect_location '&error=nombre&'
+follow
+expect_error_under name "Escribe el nombre de la Solución."
+read_form where_to_use
+fill name "${typed_name}"
+search_in_the_form turnos
+expect_typed 2
+pass
+
+check "tendera posts the Solution for the Problem picked and lands on its page, which says so, lists that Problem alone and shows the Categories and Tags chosen"
+expect_filing "salud comunidad" "turnos, Filas"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-publicada\$"
+follow
+expect_notice "Tu Solución fue publicada."
+expect_page '<h1>Turnos &quot;en línea&quot; ' "<h1> with the Solution's name"
+expect_outside_link "https://${STANDALONE_REPOSITORY}" "${STANDALONE_REPOSITORY}"
+expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
+expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=filas">filas</a> · <a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of the Categories and Tags chosen'
+standalone_page="${E2E_PAGE%%\?*}"
+open_page /problemas/2
+expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" "row of the Solution"
+remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+new_title="${NEW_PROBLEM_TITLE} ${run}"
+new_description=$'El camión cambia de hora.\n\nLa basura se queda en la vereda & los perros la riegan.'
+
+# The form read last holds the text of the new Problem typed below, its fields open or not.
+expect_new_problem_typed() {
+    expect_field problem_title "${new_title}"
+    expect_field problem_description "${new_description}"
+    expect_field problem_place "Guamaní"
+}
+
+# Presses the button $1 of the form read last, which opens or closes the fields of a new Problem and
+# comes back at the part that asks for one, and reads the form again.
+switch_problem_section() {
+    press_button "$1"
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"#problema" ]] || fail "\"$1\" landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
+# The form fetched last shows the fields of a new Problem, and no search.
+expect_new_problem_fields() {
+    expect_page 'id="new-problem-title"' 'fields of a new Problem'
+    [[ "${E2E_BODY}" != *'id="solution-problem-search"'* ]] || fail "${E2E_PAGE} shows the search beside the fields of a new Problem"
+}
+
+# The form fetched last shows the search of the Problems, and no fields of a new one.
+expect_problem_search() {
+    expect_page 'id="solution-problem-search"' 'search of the Problems'
+    [[ "${E2E_BODY}" != *'id="new-problem-title"'* ]] || fail "${E2E_PAGE} shows the fields of a new Problem"
+}
+
+# How many posts of tendera's Repository or of the new Problem the site holds.
+count_new_posts() {
+    run_sql "SELECT (SELECT count(*) FROM solutions WHERE host || '/' || path = '${STANDALONE_REPOSITORY}')
+             + (SELECT count(*) FROM problems WHERE title LIKE '${NEW_PROBLEM_TITLE}%')" "counting tendera's new posts"
+}
+
+check "\"No encuentro el Problema\" opens the fields of a new Problem, and opening and closing them keeps everything typed, the Problem picked included"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+fill where_to_use "turnos.example.org/barrio?a=1&b=2"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+expect_page '<p class="form-hint">Cuenta lo que alguien necesita, sin nombrar el software' 'line that asks to state it without naming the software'
+expect_page 'class="proposal-filled-in">Las categorías y las etiquetas que elijas aquí serán las mismas para la Solución y para el Problema nuevo.</p>' 'line that both are filed alike'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens the fields with an error"
+expect_field problem_title ""
+expect_typed ""
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+switch_problem_section "Volver a buscar un Problema"
+expect_problem_search
+expect_new_problem_typed
+expect_typed ""
+search_in_the_form turnos
+pick problem 2
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+expect_new_problem_typed
+expect_typed 2
+expect_field q turnos
+expect_filing "salud comunidad" "turnos, Filas"
+pass
+
+# 5,000 characters of short lines of $1, as a browser counts them, which writes a line break as two
+# bytes when it sends the form.
+long_text() {
+    local text=""
+    while ((${#text} < 5000)); do text+="$1"$'\n'; done
+    printf '%s.' "${text:0:4999}"
+}
+
+# A line break as the browser sends it, though the page gives it back as it writes it.
+with_browser_line_breaks() {
+    printf '%s' "${1//$'\n'/$'\r\n'}"
+}
+
+# The form read last holds the two long descriptions, however its line breaks are written.
+expect_long_descriptions() {
+    local field
+    for field in description problem_description; do
+        form_has "${field}" || fail "${E2E_PAGE%%\?*} has no field named ${field}"
+        E2E_FORM_VALUES[E2E_FIELD]="${E2E_FORM_VALUES[${E2E_FIELD}]//$'\r'/}"
+    done
+    expect_field description "${long_solution}"
+    expect_field problem_description "${long_problem}"
+}
+
+# Checks the two long descriptions in the form read last, then writes their line breaks as the browser
+# does when it sends them next, whether the field is shown or hidden.
+expect_and_resend_long_descriptions() {
+    expect_long_descriptions
+    form_has description
+    E2E_FORM_VALUES[E2E_FIELD]="$(with_browser_line_breaks "${long_solution}")"
+    form_has problem_description
+    E2E_FORM_VALUES[E2E_FIELD]="$(with_browser_line_breaks "${long_problem}")"
+}
+
+check "two descriptions of 5,000 characters, with accents and line breaks, survive every button of the form and a refusal"
+long_solution="$(long_text "Muestra a qué hora pasará el camión.")"
+long_problem="$(long_text "La basura se quedó aquí: ¿quién avisó?")"
+fill description "$(with_browser_line_breaks "${long_solution}")"
+fill problem_description "$(with_browser_line_breaks "${long_problem}")"
+switch_problem_section "Volver a buscar un Problema"
+expect_and_resend_long_descriptions
+search_in_the_form turnos
+expect_and_resend_long_descriptions
+choose_problem 5
+expect_and_resend_long_descriptions
+switch_problem_section "No encuentro el Problema"
+expect_and_resend_long_descriptions
+file_under "" "turnos, Filas"
+press
+expect_location '&error=categoria&'
+follow
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "the form says how to recover a text it holds"
+read_form where_to_use
+expect_and_resend_long_descriptions
+expect_field name "${typed_name}"
+expect_new_problem_fields
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "Volver a buscar un Problema"
+choose_problem 2
+switch_problem_section "No encuentro el Problema"
+fill description "${typed_description}"
+fill problem_description "${new_description}"
+pass
+
+check "a new Problem with a blank title, or no description, comes back with the sentence of the posting form at its field, and nothing is posted"
+fill problem_title " "
+press
+expect_location '&error=problema-titulo&.*#problema$'
+follow
+expect_new_problem_fields
+expect_page '<p id="new-problem-title-error" class="form-error" role="alert">Escribe un título.</p>' 'sentence that the title is blank'
+expect_typed 2
+expect_field problem_description "${new_description}"
+fill problem_title "${new_title}"
+fill problem_description ""
+press
+expect_location '&error=problema-descripcion&.*#problema$'
+follow
+expect_page '<p id="new-problem-description-error" class="form-error" role="alert">Cuenta el Problema con detalle.</p>' 'sentence that the description is blank'
+read_form where_to_use
+expect_field problem_title "${new_title}"
+[[ "$(count_new_posts)" == 0 ]] || fail "a refused Problem or its Solution was posted"
+pass
+
+check "a rule the Solution breaks comes back with the fields of the new Problem open and as typed"
+fill problem_description "${new_description}"
+file_under "" "turnos, Filas"
+press
+expect_location '&error=categoria&'
+follow
+expect_filing_error categories "Elige al menos una categoría."
+expect_new_problem_fields
+expect_typed 2
+expect_new_problem_typed
+file_under "salud comunidad" "turnos, Filas"
+pass
+
+# The seed's Problem 9, which tendera posted.
+check "a new Problem that repeats one tendera posted comes back offering that one, posts nothing, and once taken the Solution is posted for it"
+fill problem_title "Parque sin bancas ni sombra"
+fill problem_description "El parque del barrio no tiene bancas ni techo, y las personas mayores no pueden quedarse ni un rato."
+press
+expect_location '&error=problema-duplicado&numero=9&.*#problema$'
+follow
+expect_page 'role="alert"><p>Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.</p>' 'sentence that it was posted before'
+expect_page 'href="/problemas/9-parque-sin-bancas-ni-sombra">Parque sin bancas ni sombra</a>' 'link to the Problem 9'
+expect_new_problem_fields
+expect_typed 2
+expect_field problem_title "Parque sin bancas ni sombra"
+expect_filing "salud comunidad" "turnos, Filas"
+[[ "$(count_new_posts)" == 0 ]] || fail "the Solution of a repeated Problem was posted"
+offer="${E2E_BODY}"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 9 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+switch_problem_section "Elegir este Problema"
+expect_problem_search
+expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem taken is gone'
+expect_typed ""
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+E2E_BODY="${offer}"
+read_form where_to_use
+switch_problem_section "Elegir este Problema"
+expect_problem_search
+expect_typed 9
+expect_field problem_title "Parque sin bancas ni sombra"
+expect_filing "salud comunidad" "turnos, Filas"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-publicada\$"
+follow
+expect_notice "Tu Solución fue publicada."
+expect_fact Atiende '>Parque sin bancas ni sombra</a>'
+remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+check "tendera posts the Solution with a new Problem and lands on its page, which says so, and the list of Problems shows the Problem, filed alike"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-y-problema-publicados\$"
+follow
+expect_notice "Tu Solución y tu Problema fueron publicados."
+expect_fact Atiende ">${new_title}</a>"
+expect_page '<a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a>' "Solution's Categories"
+standalone_page="${E2E_PAGE%%\?*}"
+[[ "${E2E_BODY}" =~ href=\"(/problemas/[0-9]+-[^\"]*)\"\>${new_title}\</a\> ]] || fail "${E2E_PAGE} does not link to the new Problem"
+new_problem="${BASH_REMATCH[1]}"
+open_page /problemas
+expect_page "${new_title}</a>" 'title of the new Problem'
+open_page "${new_problem}"
+expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" 'row of the Solution'
+expect_page '<a href="/problemas?categoria=salud">Salud</a> · <a href="/problemas?categoria=comunidad">Comunidad y cultura</a>' "Problem's Categories"
+expect_page 'Guamaní' 'Place'
+remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+# tendera posted the 5 Problems of a day three hours ago, as the records of removed ones say.
+use_up_the_problems_of_the_day() {
+    run_sql "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
+             SELECT 'problem', 900000 + n, now() - interval '3 hours', now(), members.id
+             FROM members, generate_series(1, 5) AS n WHERE username = 'tendera'" "filling tendera's Problems of the day"
+}
+
+check "a Member at a limit on Problems reads which and the wait on opening the fields, in place of them, or above them once something is typed"
+open_standalone_form
+fill name "${typed_name}"
+switch_problem_section "No encuentro el Problema"
+expect_problem_search
+expect_page 'role="alert">Acabas de publicar. Espera un minuto antes de publicar otro. Mientras tanto, puedes elegir uno que ya esté en el sitio.</p>' 'limit of one a minute'
+expect_field name "${typed_name}"
+remove_the_new_problem
+use_up_the_problems_of_the_day
+switch_problem_section "No encuentro el Problema"
+expect_problem_search
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas. Mientras tanto' 'limit of the day with its wait'
+forget_what_tendera_posted problem
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} still says a limit"
+fill description "${typed_description}"
+file_under "salud" ""
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+use_up_the_problems_of_the_day
+press
+expect_location '&error=problema-limite-diario&horas=21&.*#problema$'
+follow
+expect_new_problem_fields
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas.</p>' 'limit of the day with its wait'
+read_form where_to_use
+expect_new_problem_typed
+[[ "$(count_new_posts)" == 0 ]] || fail "a Problem past the limit or its Solution was posted"
+forget_what_tendera_posted problem
+browse_as other
 pass
 
 check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
@@ -2006,19 +3023,6 @@ look_within_new_solution() {
         '</li>' "row of the Solution at ${solution_page}"
 }
 
-# The second step fetched last says $2 right under the field named $1, where its hint was.
-expect_error_under() {
-    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
-    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
-        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
-}
-
-# The Problem's page fetched last says $1 above its back link.
-expect_notice() {
-    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
-        fail "${E2E_PAGE} does not say \"$1\" at its top"
-}
-
 # The Problem's page fetched last says at its top, and not at the block, that the Solution whose
 # statement was to be undone is not available.
 expect_withdraw_unavailable() {
@@ -2030,12 +3034,12 @@ check "opening the second step with no check of the Repository comes back to the
 open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
 look_within "${PROPOSING[@]}"
-expect_page 'role="alert">Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.</p>' 'sentence that the check lapsed'
+expect_page "role=\"alert\">${LAPSED}</p>" 'sentence that the check lapsed'
 open_page "${first_problem}/proponer"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no Repository landed on ${E2E_PAGE}"
 pass
 
-check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and an empty form"
+check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and a form empty but for the Problem's Categories and Tags"
 propose "${first_problem}" "${NEW_REPOSITORY}"
 expect_location "^${first_problem}/${STEP_TWO}\$"
 follow
@@ -2048,25 +3052,55 @@ expect_page "<a href=\"${first_problem}#proponer\">Cambiar</a>" '"Cambiar" back 
 expect_page '<dt>Licencia</dt><dd>No detectada</dd>' 'licence "No detectada"'
 expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
 expect_page "<a href=\"${first_problem}\">Cancelar</a>" '"Cancelar" back to the Problem'
+expect_page '<dt>Problema</dt><dd>Cuidado de niños entre vecinos</dd>' 'Problem already chosen'
 read_form name
+! form_has q || fail "${E2E_PAGE} searches the Problems, with one chosen already"
+! form_has problem || fail "${E2E_PAGE} offers another Problem"
+! form_has problem_section || fail "${E2E_PAGE} offers to write a new Problem"
 expect_field repository "https://${NEW_REPOSITORY}"
 expect_field name ""
 expect_field description ""
 expect_field where_to_use ""
+expect_filing "comunidad" "niñez"
+expect_page "${FILLED_IN}" 'line that the Categories and Tags were filled in'
 pass
 
-check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the Repository kept and the rest empty"
+check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the rest as typed and ticked"
 fill description "Dice qué farmacia está de turno esta noche."
+file_under "salud" "turnos"
 press
-expect_location "^${second_step//\?/\\?}&error=nombre\$"
+expect_location "^${second_step//\?/\\?}&error=nombre&description="
 follow
 expect_error_under name "Escribe el nombre de la Solución."
 [[ "${E2E_BODY}" != *'class="form-hint">Máximo 120'* ]] || fail "${E2E_PAGE} shows the name's hint beside its error"
 expect_page 'Máximo 5000 caracteres.</p>' "hint of the description"
-expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "${E2E_PAGE} says how to recover a text it holds"
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what the Member chose"
 read_form name
 expect_field repository "https://${NEW_REPOSITORY}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_filing "salud" "turnos"
+pass
+
+check "a Solution with no Category comes back to the second step with \"Elige al menos una categoría.\", none ticked"
+fill name "${solution_name}"
+file_under "" "turnos"
+press
+expect_location "&error=categoria&"
+follow
+expect_filing_error categories "Elige al menos una categoría."
+read_form name
+expect_field name "${solution_name}"
+expect_filing "" "turnos"
+pass
+
+check "a refusal with a text too long to travel comes back with the rest, the Categories ticked and the line on recovering it"
+open_page "${second_step}&error=descripcion-larga&name=Turnos&category=salud&incompleto=1"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
 expect_field description ""
+expect_filing "salud" ""
 pass
 
 check "an address of Where to use it that is not https comes back with its error under that field"
@@ -2074,15 +3108,15 @@ fill name "${solution_name}"
 fill description "Dice qué farmacia está de turno esta noche."
 fill where_to_use "http://farmacias.example.org"
 press
-expect_location "&error=uso-https\$"
+expect_location "&error=uso-https&"
 follow
 expect_error_under where_to_use "Solo aceptamos direcciones https."
 expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
 read_form name
 expect_field repository "https://${NEW_REPOSITORY}"
-expect_field name ""
-expect_field description ""
-expect_field where_to_use ""
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_field where_to_use "http://farmacias.example.org"
 pass
 
 check "a Member posts the Solution and lands on the Problem, which says so and lists it, with no \"Quitar de este Problema\" on its one Problem"
@@ -2090,6 +3124,7 @@ read_form name
 fill name "${solution_name}"
 fill description "Dice qué farmacia está de turno esta noche."
 fill where_to_use "farmacias.example.org"
+file_under "salud comunidad" "niñez"
 press
 expect_location "^${first_problem}\\?aviso=solucion-publicada\$"
 follow
@@ -2104,6 +3139,20 @@ expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.o
 [[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
 pass
 
+# At /publicar/solucion, fetched last, no field is shown to $1.
+expect_no_first_step_field() {
+    [[ "${E2E_BODY}" != *'name="repository"'* ]] || fail "${E2E_PAGE} shows $1 the field for a Repository's address"
+}
+
+check "a Member who just posted a Solution reads the limit at /publicar/solucion in place of the field, and the form of what is a Solution now leads to its page"
+open_page /publicar/solucion
+[[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "/publicar/solucion led to ${E2E_PAGE}"
+expect_page '<p>Acabas de publicar. Espera un minuto antes de publicar otra.</p>' 'sentence of the limit'
+expect_no_first_step_field "a Member who reached a posting cap"
+open_page "/publicar/solucion/formulario?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${solution_page}#otro-problema" ]] || fail "the form of a Repository that is a Solution landed on ${E2E_PAGE}"
+pass
+
 check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\", \"Agregar una imagen\" and \"Eliminar\" to its poster"
 read_problem 5
 [[ "${E2E_BODY}" =~ \"votes\":([0-9]+) ]] || fail "the read of ${first_problem} names no count"
@@ -2115,6 +3164,8 @@ expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_fact Licencia "No detectada"
 expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
 expect_addressed "${first_problem}" "${first_problem_votes}"
+expect_page '<a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a>' "its Problem's Category and the one added, as links"
+expect_page '<a href="/soluciones?etiqueta=ni%C3%B1ez">niñez</a>' 'its Tag as a link'
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
 # A cap leaves "Agregar una imagen", as on a Problem: the form says why.
 expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/imagen\">Agregar una imagen</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar", "Agregar una imagen" and "Eliminar" for its poster'
@@ -2141,8 +3192,8 @@ look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 pass
 
-# The seed files the Problem 5, which the run's Solution addresses, under "Comunidad".
-check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
+# The Member left the Category of the Problem 5, "comunidad", and added "salud".
+check "the posted Solution leads /soluciones and is found under its own Category, with the header's link for a Member logged in"
 open_page /soluciones
 [[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
 expect_member_header /soluciones "${avatar}"
@@ -2152,7 +3203,7 @@ look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
 open_page "/soluciones?categoria=movilidad"
-[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, whose Problem is under another Category"
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, which is under another Category"
 open_page "${solution_page}"
 expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 pass
@@ -2164,6 +3215,99 @@ expect_page "${solution_actions}</p>" '"Reportar esta Solución" alone, logged o
 browse_as other
 open_page "${solution_page}"
 expect_page "${solution_actions}</p>" '"Reportar esta Solución" alone, to another Member'
+take_session_back
+pass
+
+# Searches the Problems for $1 in the block of the run's Solution, as a browser with no JavaScript
+# does, and narrows the page to the block.
+search_another_problem() {
+    open_page "${solution_page}"
+    look_within "${ADDRESSING[@]}"
+    read_form q
+    fill q "$1"
+    press
+    [[ "${E2E_PAGE}" == "${solution_page}?q=$(url_encode "$1")#otro-problema" ]] ||
+        fail "the search of another Problem landed on ${E2E_PAGE}"
+    look_within "${ADDRESSING[@]}"
+}
+
+# Another Member's, whose limits it spends and not its poster's. "turnos" is in the title of the
+# seed's Problem 2 and in the description of 5, which the Solution addresses.
+check "another Member searches a Problem from the Solution's page, and the one it addresses already is shown as such and cannot be picked"
+put_session_aside
+browse_as other
+search_another_problem turnos
+read_form q
+expect_field q turnos
+expect_page '<legend>Problemas con «turnos»</legend>' 'line of what was searched'
+found_problems="${E2E_BODY}"
+look_within '<input type="radio" required="" disabled="" name="problem" value="5"/>' '</label>' "disabled choice of the Problem 5"
+expect_page '>Ya lo atiende</span>' '"Ya lo atiende"'
+E2E_BODY="${found_problems}"
+look_within '<input type="radio" required="" name="problem" value="2"/>' '</label>' "choice of the Problem 2"
+[[ "${E2E_BODY}" != *'Ya lo atiende'* ]] || fail "the Problem 2 is shown as addressed already"
+pass
+
+check "a search in the block that finds similar Problems, or none, says so"
+search_another_problem "semaforp"
+expect_page '<legend>No encontramos «semaforp». Problemas parecidos:</legend>' 'line of similar Problems'
+search_another_problem xyzzyquark
+expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
+[[ "${E2E_BODY}" != *'name="problem"'* ]] || fail "${E2E_PAGE} offers a Problem to pick"
+pass
+
+check "nothing picked, a Problem nobody sees, and one addressed already come back to the block with why"
+expect_address_refused() {
+    request POST "/api/v1/solutions/${solution_number}/address" -H "Origin: ${E2E_URL}" --data-urlencode "problem=$1"
+    [[ "${E2E_STATUS}" == 303 ]] || fail "saying it of \"$1\" answered ${E2E_STATUS}"
+    expect_location "^${solution_page}\\?error=$2#otro-problema\$"
+    follow
+    look_within "${ADDRESSING[@]}"
+    expect_page "role=\"alert\">$3</p>" "sentence \"$3\""
+}
+expect_address_refused "" problema "Elige un Problema para enlazarlo con esta Solución."
+expect_address_refused 3 problema-no-disponible "Ese Problema no está disponible en el sitio."
+expect_address_refused 5 'ya-atiende&problema=5' \
+    "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
+pass
+
+check "a press of the block's form left open after the session ended answers 303 to the login that comes back to it"
+search_another_problem turnos
+read_form problem
+pick problem 2
+press_without_cookies
+expect_location "^/entrar\\?destino=otro-problema-${solution_number}\$"
+pass
+
+check "another Member picks a Problem and confirms: the Solution's page says so and lists it, and the Problem's page lists the Solution"
+search_another_problem turnos
+read_form problem
+pick problem 2
+press
+expect_location "^${solution_page}\\?aviso=solucion-enlazada\$"
+follow
+expect_notice "La Solución fue enlazada."
+expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
+open_page /problemas/2
+third_problem="${E2E_PAGE}"
+look_within_new_solution
+pass
+
+check "within the minute the block says the limit in place of the search, and the statement is undone on the Problem's page"
+open_page "${solution_page}?q=turnos"
+expect_no_problem_search "a Member who reached the limit"
+expect_page '<p>Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.</p>' 'sentence of the limit'
+expect_address_refused 5 'ya-atiende&problema=5' \
+    "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
+expect_page '<p>Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.</p>' 'sentence of the limit under the refusal'
+open_page "${third_problem}"
+look_within_new_solution
+expect_page "${WITHDRAW}" '"Quitar de este Problema"'
+read_form
+press
+expect_location "^${third_problem}\\?aviso=solucion-desenlazada\$"
+open_page "${solution_page}"
+[[ "${E2E_BODY}" != *"href=\"${third_problem}\""* ]] || fail "${solution_page} still lists the Problem 2"
 take_session_back
 pass
 
@@ -2270,24 +3414,49 @@ read_form name
 expect_field name "${solution_name}"
 expect_field description "Dice qué farmacia está de turno esta noche."
 expect_field where_to_use "https://farmacias.example.org"
+expect_filing "salud comunidad" "niñez"
 pass
 
-check "an edit with no name comes back to the edit page, which says it under the field, over the text as stored"
+check "an edit with no name comes back to the edit page, which says it under the field, with the rest as typed"
 fill name " "
+fill description "Otra descripción."
 press
-expect_location "^${solution_page}/editar\\?error=nombre\$"
+expect_location "^${solution_page}/editar\\?error=nombre&"
 follow
 expect_error_under name "Escribe el nombre de la Solución."
 expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
-expect_page "El formulario muestra el texto guardado." "line that the form holds the text as stored"
-expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+[[ "${E2E_BODY}" != *'<p>El formulario muestra el texto guardado.'* ]] || fail "${E2E_PAGE} says it holds the text as stored"
 read_form name
-expect_field name "${solution_name}"
+expect_field name " "
+expect_field description "Otra descripción."
 pass
 
-check "its poster saves a new name and lands on the Solution's new address, which shows it with \"Editado el\""
+check "an edit with no Category comes back with its sentence, and one whose text did not travel holds the text as stored and says so"
+fill name "${solution_name}"
+file_under "" "niñez"
+press
+expect_location "^${solution_page}/editar\\?error=categoria&"
+follow
+expect_filing_error categories "Elige al menos una categoría."
+read_form name
+expect_field name "${solution_name}"
+expect_filing "" "niñez"
+open_page "${solution_page}/editar?error=descripcion-larga&name=Turnos&incompleto=1"
+expect_page '<p>Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
+open_page "${solution_page}/editar?error=descripcion-larga"
+expect_page "<p>El formulario muestra el texto guardado. " "line that the form holds the text as stored"
+read_form name
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_filing "salud comunidad" "niñez"
+pass
+
+check "its poster saves a new name, Category and Tag and lands on the Solution's new address, which shows them with \"Editado el\""
 solution_name="Farmacias abiertas ${run}"
 fill name "${solution_name}"
+file_under "salud" "turnos"
 press
 expect_location "^/soluciones/${solution_number}-farmacias-abiertas-${run}\\?aviso=editado\$"
 old_page="${solution_page}"
@@ -2296,6 +3465,7 @@ follow
 expect_notice "Tus cambios fueron guardados."
 expect_page "<h1>${solution_name}</h1>" "<h1> with the new name"
 expect_fact Publicada 'Editado el <time dateTime="'
+expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of its one Category and one Tag now'
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 request GET "${old_page}/editar"
 [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${solution_page}/editar" ]] ||
@@ -2590,8 +3760,8 @@ press_pill() {
     follow
 }
 
-for page in / "/?orden=votos"; do
-    if [[ "${page}" == / ]]; then desde=lista; else desde=mas-votados; fi
+for page in /problemas "/problemas?orden=votos"; do
+    if [[ "${page}" == /problemas ]]; then desde=lista; else desde=mas-votados; fi
 
     check "a Member casts a Vote from the pill on ${page} and lands back at the card, filled"
     open_page "${page}"
@@ -2662,17 +3832,148 @@ press_problem_pill "${HEADING[@]}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass
 
+# The part of the page fetched last, a Solution's card or its page, holds one pill, in the state $1
+# names, "Votar: merece usarse" or "Quitar mi voto", for the count $2.
+expect_solution_pill() {
+    local class='vote-pill( vote-pill-spelled)?'
+    [[ "$1" == "Quitar mi voto" ]] && class+=' vote-pill-voted'
+    count_pills
+    [[ "${E2E_PILLS}" == 1 ]] || fail "${E2E_PAGE} shows ${E2E_PILLS} pills, not 1"
+    grep -qE "<button type=\"submit\" class=\"${class}\" aria-label=\"$1 \($(votes_of "$2")\)\"" <<<"${E2E_BODY}" ||
+        fail "${E2E_PAGE} shows no pill \"$1\" for $(votes_of "$2")"
+}
+
+# Presses the pill of the card of the Solution numbered $1 on the list at $2, and lands back on that
+# same address at the card, to which it narrows the page.
+press_solution_card() {
+    open_page "$2"
+    look_within_solution_numbered "$1"
+    read_form desde
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "$2#solucion-$1" ]] || fail "the pill on $2 led to ${E2E_LOCATION}"
+    follow
+    look_within_solution_numbered "$1"
+}
+
+# Presses the pill on the Solution's page at $1, and lands back on that page.
+press_solution_page() {
+    open_page "$1"
+    look_within "${HEADING[@]}"
+    read_form
+    ! form_has desde || fail "the pill on $1 sends desde"
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "$1" ]] || fail "the pill on $1 led to ${E2E_LOCATION}"
+    follow
+}
+
+UNCATEGORISED=/soluciones/12-hora-de-dormir
+
+check "a Member votes for the sample Solution with no Category on /soluciones, lands back at its card with the count up, and withdraws on its page"
+open_page /soluciones
+look_within_solution_numbered 12
+expect_solution_pill "Votar: merece usarse" 2
+press_solution_card 12 /soluciones
+expect_solution_pill "Quitar mi voto" 3
+press_solution_page "${UNCATEGORISED}"
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
+check "a Member votes on a Solution's page and lands back on it, and withdraws on the list by Votes"
+press_solution_page "${UNCATEGORISED}"
+expect_solution_pill "Quitar mi voto" 3
+press_solution_card 12 "/soluciones?orden=votos"
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
+check "a Vote from a list of Solutions narrowed by a Category, ordered by Votes, or on a later page comes back to that same list"
+for list in "4 3 /soluciones?categoria=movilidad&orden=votos" "4 3 /soluciones?categoria=movilidad&etiqueta=mapas&orden=votos" "1 1 /soluciones?pagina=2"; do
+    read -r solution votes page <<<"${list}"
+    press_solution_card "${solution}" "${page}"
+    expect_solution_pill "Quitar mi voto" "$((votes + 1))"
+    press_solution_card "${solution}" "${page}"
+    expect_solution_pill "Votar: merece usarse" "${votes}"
+done
+pass
+
+check "a press of a Solution's pill on a page left open after the session ended answers 303 to the login that comes back to it"
+open_page "/soluciones?orden=votos"
+look_within_solution_numbered 12
+read_form desde
+press_without_cookies
+expect_location '^/entrar\?destino=solucion-12$'
+pass
+
+check "a Vote from a Solution's card in the results of a search and on a Public page lands on the Solution's page"
+for page in "/buscar?q=decibeles&tipo=soluciones" /miembros/tendera/soluciones; do
+    open_page "${page}"
+    look_within_solution_numbered 12
+    read_form
+    ! form_has desde || fail "the pill on ${page} sends desde"
+    press
+    expect_location "^${UNCATEGORISED}\$"
+    follow
+done
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
+# Presses the pill of the first card of the home page's section of $1, whose id starts with $2, for
+# a Member, and expects to land on the home page at that card, with $3 in the address.
+press_home_pill() {
+    open_page /
+    look_within_home_section "$1"
+    look_within "id=\"$2-" '</article>' "first card of the section of the $1"
+    [[ "${E2E_BODY}" =~ ^id=\"($2-[0-9]+)\" ]] || fail "the first card of the section of the $1 has no id"
+    home_card="${BASH_REMATCH[1]}"
+    read_form desde
+    expect_field desde inicio
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "/$3#${home_card}" ]] || fail "the pill on / led to ${E2E_LOCATION}"
+    follow
+}
+
+check "a Member votes for the first Problem and the first Solution of the home page, lands back there at the card, filled, and withdraws the same way"
+for section in "problems problema" "solutions solucion"; do
+    read -r kind card_id <<<"${section}"
+    press_home_pill "${kind}" "${card_id}" ""
+    look_within "id=\"${home_card}\"" '</article>' "card ${home_card}"
+    expect_page 'class="vote-pill vote-pill-voted"' "filled pill on the card ${home_card}"
+    press_home_pill "${kind}" "${card_id}" ""
+    look_within "id=\"${home_card}\"" '</article>' "card ${home_card}"
+    expect_page 'class="vote-pill"' "outlined pill on the card ${home_card}"
+done
+pass
+
+check "a Vote from a later page of the list of Problems, or from a narrowed one, comes back to that same list, at the card"
+for page in "/problemas?pagina=2" "/problemas?categoria=movilidad&etiqueta=buses&orden=votos"; do
+    open_page "${page}"
+    listed="$(card_numbers | head -n 1)"
+    for turn in 1 2; do
+        open_page "${page}"
+        look_within_problem_card "${listed}"
+        read_form desde
+        press
+        [[ "$(location_path "${E2E_LOCATION}")" == "${page}#problema-${listed}" ]] ||
+            fail "press ${turn} of the pill on ${page} led to ${E2E_LOCATION}"
+    done
+done
+pass
+
 check "a Blocked Member's press of a pill on the list is refused, and the list says so"
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
-open_page /
+open_page /problemas
 look_within "${CARD[@]}"
 read_form desde
 press
-expect_location "^/\\?error=voto-bloqueado#problema-${number}\$"
+expect_location "^/problemas\\?error=voto-bloqueado#problema-${number}\$"
 follow
 expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 expect_pill Votar "Votar (0 votos)"
+pass
+
+check "a Blocked Member's press of a pill on the home page is refused, and the home page says so"
+press_home_pill solutions solucion "?error=voto-bloqueado"
+expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 pass
 
 check "a Blocked Member's press of a pill on a Problem's page is refused, and the page says so above the back link"
@@ -2690,11 +3991,45 @@ before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass
 
+check "a Blocked Member's press of a Solution's pill is refused, on a narrowed list and on its page, and each says so"
+open_page "/soluciones?categoria=movilidad&orden=votos"
+look_within_solution_numbered 4
+read_form desde
+press
+[[ "$(location_path "${E2E_LOCATION}")" == "/soluciones?categoria=movilidad&orden=votos&error=voto-bloqueado#solucion-4" ]] ||
+    fail "the refusal went to ${E2E_LOCATION}"
+follow
+expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
+look_within_solution_numbered 4
+expect_solution_pill "Votar: merece usarse" 3
+open_page "${UNCATEGORISED}"
+look_within "${HEADING[@]}"
+read_form
+press
+expect_location "^${UNCATEGORISED}\\?error=voto-bloqueado\$"
+follow
+[[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"No se contó tu voto: tu acceso para publicar y votar está bloqueado."* ]] ||
+    fail "${E2E_PAGE} shows no notice that the Vote was not counted above the back link"
+expect_solution_pill "Votar: merece usarse" 2
+pass
+
 check "a Blocked Member reads the sentence posting shows in the block \"Proponer una Solución\", in place of the field"
 open_page "${problem}"
 look_within "${PROPOSING[@]}"
 expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
 expect_no_proposing_field "a Blocked Member"
+pass
+
+check "a Blocked Member reads the same sentence in the block of a Solution's page, in place of the search"
+open_page "/soluciones/2-buses-en-vivo?q=turnos"
+expect_no_problem_search "a Blocked Member"
+expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
+pass
+
+check "a Blocked Member reads the same sentence at /publicar/solucion, in place of the field"
+open_page /publicar/solucion
+expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
+expect_no_first_step_field "a Blocked Member"
 pass
 
 check "a Blocked Member whose undoing found the Solution gone reads so at the top of the Problem's page"
@@ -2740,6 +4075,12 @@ follow
 expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
 pass
 
+# The part of the page fetched last says the limit of checks, with its wait.
+expect_checks_used_up() {
+    [[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
+        fail "${E2E_PAGE} does not say the limit of checks with its wait"
+}
+
 # A check is counted whatever its host answers, so a missing Repository's address spends them.
 check "a Member who used up the day's 20 checks reads why the last address was refused, and the limit with its wait in place of the field"
 open_page "${problem}"
@@ -2753,9 +4094,8 @@ for _ in $(seq 20); do
 done
 look_within "${PROPOSING[@]}"
 expect_no_proposing_field "a Member with no check left"
-expect_page 'role="alert">No encontramos un repositorio público en esa dirección.</p>' 'sentence about the last address'
-[[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
-    fail "${E2E_PAGE} does not say the limit of checks with its wait"
+expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
+expect_checks_used_up
 [[ "${E2E_BODY}" != *'Pega la dirección'* ]] || fail "${E2E_PAGE} shows the hint with no field"
 press
 expect_location "^${problem}\\?error=limite-comprobaciones&horas=[1-9][0-9]*#proponer\$"
@@ -2763,6 +4103,15 @@ follow
 look_within "${PROPOSING[@]}"
 [[ "$(grep -oF 'Hoy ya comprobaste 20 repositorios' <<<"${E2E_BODY}" | wc -l)" == 1 ]] ||
     fail "${E2E_PAGE} does not say the limit of checks once"
+pass
+
+check "the same Member reads the limit and its wait at /publicar/solucion in place of the field, under why the last address was refused, and the form of a Repository already checked still opens"
+open_page "/publicar/solucion?error=repositorio-no-encontrado"
+expect_no_first_step_field "a Member with no check left"
+expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
+expect_checks_used_up
+open_page "${standalone_form}"
+[[ "${E2E_PAGE}" == "${standalone_form}" ]] || fail "${standalone_form} led to ${E2E_PAGE}"
 take_session_back
 pass
 
@@ -2891,15 +4240,15 @@ move_consent() {
     [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
 }
 
-check "its poster, on an older consent, is still sent from the list to /privacidad/aceptar"
+check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar"
 move_consent -1
-for page in / "/?aviso=bienvenida"; do
+for page in / "/?aviso=bienvenida" /problemas; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${page} sent a Member on an older consent to ${E2E_PAGE}"
 done
 pass
 
-check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
+check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the home page, which says so, and the list no longer has it"
 open_page "${removal_page}"
 look_within "${CONFIRMATION[@]}"
 read_form
@@ -2908,6 +4257,9 @@ expect_location "^/\\?aviso=problema-eliminado\$"
 follow
 [[ "${E2E_PAGE}" == "/?aviso=problema-eliminado" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
 expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema fue eliminado."'
+put_session_aside
+open_page /problemas
+take_session_back
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
 request GET "${problem}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
@@ -2938,7 +4290,7 @@ expect_removal_question "${solution_page}/eliminar" "¿Eliminar esta Solución? 
 expect_page "<h1>${solution_name}</h1>" "<h1> with the Solution's name"
 pass
 
-check "they press \"Sí, eliminar\" and land on the list, which says so, and the Solution is gone from its Problem"
+check "they press \"Sí, eliminar\" and land on the home page, which says so, and the Solution is gone from its Problem"
 look_within '<form class="form" action="/api/v1/solutions/' '</form>' "confirmation form"
 read_form
 press_without_cookies
@@ -2969,7 +4321,7 @@ read_form
 press
 expect_location '^/$'
 follow
-expect_logged_out_header /
+expect_logged_out_header ""
 pass
 
 echo "e2e: every check passed"

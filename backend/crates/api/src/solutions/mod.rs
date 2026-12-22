@@ -5,8 +5,11 @@
 //! **Problem** too, which they may undo. Those routes, and the list of a **Problem's**
 //! **Solutions**, sit under the Problems' in `app.rs`, since a **Solution** is proposed for one;
 //! and the list of those a **Member** posted sits under the **Member**, as their **Public page**
-//! does.
-//! Its poster edits its text, and never its **Repository**, and removes it, and a
+//! does. They may start from the **Repository** instead, with no **Problem**, and choose it in the
+//! second step, or write a new one there, posted with it or not at all: the same check, rules and
+//! caps, under the **Solutions'** own routes.
+//! A **Member** gives one a **Vote** and withdraws it, by the rules of a **Problem's** (ADR 0027).
+//! Its poster edits its text, its **Categories** and its **Tags**, and never its **Repository**, and removes it, and a
 //! maintainer runs commands that hide one, show it again and remove it, and that stop one from
 //! addressing a **Problem**; the **Operator** runs one that reapplies removals after a restore.
 //!
@@ -15,7 +18,8 @@
 //! and the old log of statements, and lets the records of **Removed** **Solutions** forget their
 //! posters.
 //! The Members feature takes from here where a login on the way to proposing a **Solution**
-//! lands, and one on the way to a **Solution's** own page, and how many **Solutions** a **Member**
+//! lands, and one on the way to a **Solution's** own page or to its block that says it addresses
+//! another **Problem**, and how many **Solutions** a **Member**
 //! posted, which the Problems feature takes too, with how many a **Problem** has.
 //! The Reports feature takes the read that finds a **Solution** among those anyone may see, and
 //! its address. The Images feature takes both too, for the pages its forms answer with, and
@@ -30,12 +34,12 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    proposing_block_path, public_page_routes, routes, solution_number_path, solution_path,
-    solution_routes,
+    addressing_block_path, proposing_block_path, public_page_routes, routes, solution_number_path,
+    solution_path, solution_routes,
 };
 pub use infrastructure::{
-    HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number, count_of_problem,
-    count_posted_by_member, image_seen_by,
+    HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number,
+    count_of_each_problem, count_posted_by_member, image_seen_by, visible_tag,
 };
 pub use operator::{
     AddressingToStop, ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide,

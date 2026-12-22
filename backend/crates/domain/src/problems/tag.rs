@@ -8,10 +8,10 @@ const MIN_TAG_CHARACTERS: usize = 2;
 /// The most characters a **Tag** may have, counted after it is cleaned.
 const MAX_TAG_CHARACTERS: usize = 30;
 
-/// The most **Tags** a **Problem** carries (ADR 0026).
+/// The most **Tags** a post carries, a **Problem** or a **Solution** (ADR 0026, ADR 0027).
 pub const MAX_TAGS: usize = 6;
 
-/// A rule of a **Problem's** **Tags** that was broken.
+/// A rule of a post's **Tags** that was broken.
 ///
 /// Every rule of a **Tag's** shape answers the one [`TagError::OutOfShape`]: the form tells the
 /// person which **Tag** to fix and the rules it must keep, not which rule it broke.
@@ -35,12 +35,12 @@ pub enum TagError {
     },
     /// The field holds more than six **Tags** once repeats are merged and merged **Tags** are
     /// followed to their target.
-    #[error("a Problem carries at most six Tags")]
+    #[error("a post carries at most six Tags")]
     TooMany,
 }
 
-/// A word or short phrase the **Member** who posted a **Problem** attaches to it (GLOSSARY.md,
-/// ADR 0026).
+/// A word or short phrase the **Member** who posted a **Problem** or a **Solution** attaches
+/// to it (GLOSSARY.md, ADR 0026, ADR 0027). Both kinds draw on one pool.
 ///
 /// Two **Tags** that differ only in capitals or accents are the same **Tag**, by the folding of
 /// ADR 0013, so equality and hashing use the folded form alone. "la floresta" and
@@ -110,7 +110,7 @@ impl std::fmt::Display for Tag {
     }
 }
 
-/// The **Tags** of one **Problem**: no two alike, six at most, in the order first written.
+/// The **Tags** of one post: no two alike, six at most, in the order first written.
 ///
 /// Each remembers whether the form reached it by following a merge a maintainer recorded, as
 /// [`TagRulings::judge`](crate::problems::TagRulings::judge) follows one: such a Tag is free of
@@ -158,7 +158,7 @@ impl Tags {
     /// are built there.
     ///
     /// The six are counted after the merge, so the caller that follows a merged **Tag** to its
-    /// target (spec #311) counts what the **Problem** would carry by building these again.
+    /// target (spec #311) counts what the post would carry by building these again.
     ///
     /// # Errors
     ///
@@ -559,7 +559,7 @@ mod tests {
         );
         assert_eq!(
             TagError::TooMany.to_string(),
-            "a Problem carries at most six Tags"
+            "a post carries at most six Tags"
         );
     }
 }

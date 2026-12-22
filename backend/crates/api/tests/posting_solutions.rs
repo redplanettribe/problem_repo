@@ -73,12 +73,13 @@ async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
 }
 
 /// The whole form of the second step for `repository`, every rule kept.
-fn filled(repository: &str) -> [(&str, &str); 4] {
+fn filled(repository: &str) -> [(&str, &str); 5] {
     [
         ("repository", repository),
         ("name", "Mapa de la basura"),
         ("description", "Muestra cuándo pasa el camión."),
         ("where_to_use", "mapa.example.org"),
+        ("category", "otro"),
     ]
 }
 
@@ -145,6 +146,16 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         },
         "whereToUse": "https://mapa.example.org",
         "postedBy": { "username": "José", "usernameFolded": "jose" },
+        "votes": 0,
+        "votedByMe": false,
+        "problemCount": 1,
+        "firstProblem": {
+            "number": 1,
+            "title": "Falta alumbrado en el parque",
+            "slug": "falta-alumbrado-en-el-parque",
+        },
+        "categories": [{ "slug": "otro", "name": "Otro" }],
+        "tags": [],
         "createdAt": one.body["createdAt"],
         "updatedAt": one.body["createdAt"],
     });
@@ -159,10 +170,10 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         "description".to_owned(),
         json!("Muestra cuándo pasa el camión."),
     );
+    whole.insert("addressing".to_owned(), json!(null));
     whole.insert("postedByMe".to_owned(), json!(false));
     whole.insert("hidden".to_owned(), json!(false));
     whole.insert("editedAt".to_owned(), Value::Null);
-    whole.insert("problemCount".to_owned(), json!(1));
     whole.insert("images".to_owned(), json!([]));
     // Nobody logged in reads it, so nothing is said about adding an Image.
     whole.insert("imageAdding".to_owned(), Value::Null);
@@ -192,6 +203,7 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
             ("repository", UNLICENSED),
             ("name", "Cortes"),
             ("description", "Avisa."),
+            ("category", "servicios-basicos"),
         ]),
     )
     .await;
@@ -266,7 +278,7 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_repository(pool: PgPool) {
+async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_what_was_typed(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let long_name = "a".repeat(121);
@@ -292,7 +304,12 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
 
         let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
-        assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}"));
+        let back: String = fields
+            .iter()
+            .filter(|(name, value)| *name != "repository" && !value.is_empty())
+            .map(|(name, value)| format!("&{name}={}", percent_encoded(value).replace("%2E", ".")))
+            .collect();
+        assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}{back}"));
     }
     let nothing_typed = post_solution_as(&pool, &jose, 1, &form(&[("repository", PUBLIC)])).await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));
@@ -534,7 +551,7 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
+async fn a_problem_lists_its_solutions_with_no_votes_oldest_statement_first(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     assert_eq!(listed(&pool, None).await, [0; 0]);
     for repository in [PUBLIC, UNLICENSED, RENAMED] {

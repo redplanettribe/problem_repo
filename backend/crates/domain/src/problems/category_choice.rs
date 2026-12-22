@@ -1,8 +1,9 @@
-/// The slug of "Otro", the **Category** a **Problem** that fits no other is filed under. A slug
+/// The slug of "Otro", the **Category** a post that fits no other is filed under. A slug
 /// never changes, so this one names it whatever its name becomes.
 pub const OTHER_CATEGORY: &str = "otro";
 
-/// The most **Categories** a **Problem** is filed under (ADR 0026).
+/// The most **Categories** a post is filed under, a **Problem** or a **Solution** (ADR 0026,
+/// ADR 0027).
 pub const MAX_CATEGORIES: usize = 3;
 
 /// A rule of the choice of **Categories** that was broken.
@@ -12,18 +13,18 @@ pub const MAX_CATEGORIES: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CategoryError {
     /// No **Category** the list holds was chosen.
-    #[error("a Problem is filed under at least one Category")]
+    #[error("a post is filed under at least one Category")]
     NoneChosen,
     /// More than three **Categories** were chosen.
-    #[error("a Problem is filed under at most three Categories")]
+    #[error("a post is filed under at most three Categories")]
     TooMany,
     /// "Otro" was chosen with another **Category**.
-    #[error("a Problem filed under Otro is filed under no other Category")]
+    #[error("a post filed under Otro is filed under no other Category")]
     OtherWithAnother,
 }
 
-/// The **Categories** a **Problem** is filed under, by slug: one to three, or "Otro" alone, in
-/// the list's order, which is the order a **Problem's** read gives them in.
+/// The **Categories** a post is filed under, by slug: one to three, or "Otro" alone, in
+/// the list's order, which is the order a post's read gives them in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryChoice(Vec<String>);
 
@@ -160,15 +161,15 @@ mod tests {
         let messages = [
             (
                 CategoryError::NoneChosen,
-                "a Problem is filed under at least one Category",
+                "a post is filed under at least one Category",
             ),
             (
                 CategoryError::TooMany,
-                "a Problem is filed under at most three Categories",
+                "a post is filed under at most three Categories",
             ),
             (
                 CategoryError::OtherWithAnother,
-                "a Problem filed under Otro is filed under no other Category",
+                "a post filed under Otro is filed under no other Category",
             ),
         ];
         for (error, message) in messages {

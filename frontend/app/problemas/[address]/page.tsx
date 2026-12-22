@@ -28,6 +28,7 @@ import { readProblemSolutions } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
+import { listPath } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemSolutions } from "./_components/problem-solutions";
@@ -162,7 +163,8 @@ export default async function ProblemPage({
   // leads to the login page, which then lands on this Problem; logging in casts nothing.
   const pill = (
     <VotePill
-      problem={problem}
+      post="Problem"
+      on={problem}
       loggedIn={member !== null}
       loginPath={logInToProblemPath(problem.number)}
       spelled
@@ -218,7 +220,7 @@ export default async function ProblemPage({
       )}
       {voteBlocked && <VoteBlockedNotice />}
       <p className="back-link">
-        <Link href="/">{t("back")}</Link>
+        <Link href={listPath()}>{t("back")}</Link>
       </p>
       <header className="page-header">
         <div className="problem-title">
@@ -250,8 +252,8 @@ export default async function ProblemPage({
         {/* An empty paragraph would still take the meta line's margin. */}
         {(categories.length > 0 || tags.length > 0) && (
           <p className="problem-filing">
-            <CategoryLinks categories={categories} />
-            <TagLinks tags={tags} />
+            <CategoryLinks categories={categories} pathOf={listPath} />
+            <TagLinks tags={tags} pathOf={listPath} />
           </p>
         )}
       </header>

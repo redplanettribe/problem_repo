@@ -1,16 +1,21 @@
+use std::collections::HashMap;
+
 use domain::images::ImageKey;
 use domain::members::MemberId;
+use domain::problems::Tag;
 use domain::solutions::RepositoryAddress;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProposedSolutionReadModel,
-    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+    CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
+    ProposedSolutionReadModel, SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel,
+    SolutionSearchReadModel, SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
 use crate::problems::{
-    SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
+    self, CategoryReadModel, ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX,
+    SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -66,6 +71,89 @@ pub async fn by_number(
     .await
 }
 
+/// What the card of each of `solutions` shows `reader` beside its row. The caller has already
+/// read the Solutions, so whoever reads them sees them.
+pub async fn on_cards(
+    pool: &PgPool,
+    solutions: &[SolutionReadModel],
+    reader: Option<MemberId>,
+) -> Result<SolutionCardsReadModel, sqlx::Error> {
+    let ids: Vec<Uuid> = solutions.iter().map(|solution| solution.id).collect();
+    Ok(SolutionCardsReadModel {
+        addressed: problems::addressed_by_each(pool, &ids).await?,
+        filed: filing_of(pool, &ids).await?,
+        voted: votes_on(pool, &ids, reader).await?,
+    })
+}
+
+/// The **Votes** on each of the Solutions `solution_ids`, and whether `reader` holds one of them,
+/// by the Solution's id. One that holds none is not a key.
+pub async fn votes_on(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+    reader: Option<MemberId>,
+) -> Result<HashMap<Uuid, SolutionVotesReadModel>, sqlx::Error> {
+    let voted = sqlx::query!(
+        r#"SELECT solution_id, count(*) AS "votes!",
+               COALESCE(bool_or(member_id = $2), false) AS "voted_by_me!"
+           FROM solution_votes
+           WHERE solution_id = ANY($1)
+           GROUP BY solution_id"#,
+        solution_ids,
+        reader.map(|member| member.as_uuid()),
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(voted
+        .into_iter()
+        .map(|solution| {
+            let votes = SolutionVotesReadModel {
+                votes: solution.votes,
+                voted_by_me: solution.voted_by_me,
+            };
+            (solution.solution_id, votes)
+        })
+        .collect())
+}
+
+/// The **Categories** each of the Solutions `solution_ids` is filed under and the **Tags** it
+/// carries, its own and not its **Problems'**, by the Solution's id. One with neither is not a key.
+pub async fn filing_of(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+) -> Result<HashMap<Uuid, SolutionFilingReadModel>, sqlx::Error> {
+    let mut filed: HashMap<Uuid, SolutionFilingReadModel> = HashMap::new();
+    let categories = sqlx::query!(
+        "SELECT solution_id, slug, name
+         FROM solution_categories JOIN categories ON slug = category_slug
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, position",
+        solution_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    for category in categories {
+        let filing = filed.entry(category.solution_id).or_default();
+        filing.categories.push(CategoryReadModel {
+            slug: category.slug,
+            name: category.name,
+        });
+    }
+    let tags = sqlx::query!(
+        "SELECT solution_id, display FROM solution_tags JOIN tags ON id = tag_id
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, folded",
+        solution_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    for tag in tags {
+        let filing = filed.entry(tag.solution_id).or_default();
+        filing.tags.push(tag.display);
+    }
+    Ok(filed)
+}
+
 /// Whether `reader` may see the **Image** `key`: it hangs from a Solution `reader` sees. Its
 /// address answers by this, as by the Problems feature's read of the same name for an Image of a
 /// **Problem**, so an Image of a **Hidden** Solution is seen by its poster alone, and a key with
@@ -97,10 +185,10 @@ pub async fn sitemap(pool: &PgPool) -> Result<Vec<SolutionSitemapEntryReadModel>
     .await
 }
 
-/// Every Solution anyone can see that addresses the **Problem** `problem_id`, the one it was
-/// said of first leading, each with whether `reader` may withdraw that it does: they said it, and
-/// it is not the Solution's only statement, as the withdrawal judges again. A **Hidden** one is
-/// left out for its poster too.
+/// Every Solution anyone can see that addresses the **Problem** `problem_id`, most **Votes**
+/// first and, among equal counts, the one it was said of first leading, each with whether `reader`
+/// may withdraw that it does: they said it, and it is not the Solution's only statement, as the
+/// withdrawal judges again. A **Hidden** one is left out for its poster too.
 pub async fn of_problem(
     pool: &PgPool,
     problem_id: Uuid,
@@ -118,7 +206,8 @@ pub async fn of_problem(
             created_at, updated_at, edited_at"#,
         "AND EXISTS (SELECT 1 FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1)
-         ORDER BY (SELECT said_at FROM solution_addresses_problem
+         ORDER BY (SELECT count(*) FROM solution_votes WHERE solution_id = solutions.id) DESC,
+            (SELECT said_at FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1), number",
         problem_id,
         reader.map(|member| member.as_uuid()),
@@ -127,16 +216,26 @@ pub async fn of_problem(
     .await
 }
 
-/// How many Solutions [`of_problem`] answers for the **Problem** `problem_id`.
-pub async fn count_of_problem(pool: &PgPool, problem_id: Uuid) -> Result<i64, sqlx::Error> {
-    visible_solutions!(query_scalar!(
-        r#"SELECT count(*) AS "count!""#,
-        "AND EXISTS (SELECT 1 FROM solution_addresses_problem
-                WHERE solution_id = solutions.id AND problem_id = $1)",
-        problem_id,
+/// How many Solutions [`of_problem`] answers for each of the **Problems** `problem_ids`, by the
+/// Problem's id. One that anyone sees no Solution of is not a key.
+pub async fn count_of_each_problem(
+    pool: &PgPool,
+    problem_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens.
+    let counted = visible_solutions!(query_as!(
+        ProblemSolutionCountReadModel,
+        r#"SELECT problem_id, count(*) AS "count!" FROM solution_addresses_problem
+            WHERE solution_id IN (SELECT id"#,
+        ") AND problem_id = ANY($1) GROUP BY problem_id",
+        problem_ids,
     ))
-    .fetch_one(pool)
-    .await
+    .fetch_all(pool)
+    .await?;
+    Ok(counted
+        .into_iter()
+        .map(|problem| (problem.problem_id, problem.count))
+        .collect())
 }
 
 /// At most `limit` of the Solutions `member` posted that `reader` sees, after skipping `offset`,
@@ -186,75 +285,88 @@ pub async fn count_posted_by_member(
     .await
 }
 
-/// At most `limit` of the Solutions anyone sees, after skipping `offset`, newest first, the id
-/// breaking ties between equal timestamps: the list of every Solution. A **Hidden** one is
-/// listed for nobody, its poster included, so the answer is the same for every reader.
+/// At most `limit` of the Solutions anyone sees that `narrowing` keeps, after skipping `offset`,
+/// in `order`: the list of every Solution. Either order ends newest first, and the id breaks ties
+/// between equal timestamps, as in the Problems' list. A **Hidden** one is listed for nobody, its
+/// poster included, so the rows are the same for every reader.
 ///
-/// With `category` the slug of a **Category**, only those that address at least one **Problem**
-/// anyone sees that is filed under it, each once however many of its Problems are (ADR 0026).
-/// One whose only Problem there is **Hidden** is left out, for that Problem's poster too.
+/// It is narrowed by the Solutions' own **Categories** and **Tags** (ADR 0027), never by those of
+/// the **Problems** they address, so one that addresses no Problem anyone sees keeps its place. A
+/// Solution filed under no Category is in no list narrowed by one.
 pub async fn list(
     pool: &PgPool,
-    category: Option<&str>,
+    order: ListOrder,
+    narrowing: ListNarrowing<'_>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
-    // A null `category` keeps every row, as a narrowing left out does in the Problems' list.
-    // The Problems are those anyone sees, by the rule of the Problems' `visible_problems!`
-    // written out, since it cannot be spliced into a query that `visible_solutions!` already
-    // builds: a change to that rule changes this query, `count` and
-    // `categories_holding_a_solution` with it (ARCHITECTURE.md).
+    // One query for both orders and every narrowing, as the Problems' list: ordered newest first,
+    // the first key is null for every row, and a narrowing left out is a null parameter.
     visible_solutions!(query_as!(
         SolutionReadModel,
         r#"SELECT id, number, name, description, host, path, licence, where_to_use,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
             false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
             updated_at, edited_at"#,
-        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
-                JOIN problems ON problems.id = statement.problem_id
-                JOIN problem_categories ON problem_categories.problem_id = problems.id
-                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND problem_categories.category_slug = $3))
-         ORDER BY created_at DESC, id DESC
+        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_categories
+                WHERE solution_id = solutions.id AND category_slug = $3))
+         AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id
+                WHERE solution_id = solutions.id AND folded = $4))
+         ORDER BY CASE WHEN $5 THEN (SELECT count(*) FROM solution_votes
+                WHERE solution_id = solutions.id) END DESC NULLS LAST, created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
-        category,
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
+        order == ListOrder::Votes,
     ))
     .fetch_all(pool)
     .await
 }
 
-/// How many Solutions [`list`] answers for `category`, across every page.
-pub async fn count(pool: &PgPool, category: Option<&str>) -> Result<i64, sqlx::Error> {
+/// How many Solutions [`list`] answers for `narrowing`, across every page.
+pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, sqlx::Error> {
     // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
     visible_solutions!(query_scalar!(
         r#"SELECT count(*) AS "count!""#,
-        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
-                JOIN problems ON problems.id = statement.problem_id
-                JOIN problem_categories ON problem_categories.problem_id = problems.id
-                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND problem_categories.category_slug = $1))",
-        category,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_categories
+                WHERE solution_id = solutions.id AND category_slug = $1))
+         AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id
+                WHERE solution_id = solutions.id AND folded = $2))",
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_one(pool)
     .await
 }
 
-/// The slugs of the **Categories** whose narrowed [`list`] holds at least one Solution, in the
-/// list of Categories' order: those under which a **Problem** anyone sees is filed that a
-/// Solution anyone sees addresses.
-pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
-    // visible_solutions! closes the subquery the first literal opens, as the Problems'
-    // `categories_holding_a_problem` has its macro do. The Problems are narrowed as in `list`.
+/// The display form `tag` is stored under, found by its folded form, if a Solution anyone sees
+/// carries it, as the Problems' read of the same name finds one for theirs. A **Tag** that only
+/// **Hidden** Solutions or only **Problems** carry is not found, for anyone.
+pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens.
     visible_solutions!(query_scalar!(
-        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
-            JOIN problems ON problems.id = problem_categories.problem_id
-            JOIN solution_addresses_problem AS statement ON statement.problem_id = problems.id
-            WHERE problem_categories.category_slug = categories.slug
-              AND problems.hidden_at IS NULL
-              AND statement.solution_id IN (SELECT id",
-        ")) ORDER BY categories.position",
+        "SELECT display FROM tags WHERE folded = $1 AND EXISTS (SELECT 1 FROM solution_tags
+            WHERE tag_id = tags.id AND solution_id IN (SELECT id",
+        "))",
+        tag.folded(),
+    ))
+    .fetch_optional(pool)
+    .await
+}
+
+/// The **Categories** at least one Solution anyone sees is filed under, in the list of
+/// Categories' order: those whose narrowed [`list`] is not empty.
+pub async fn categories_holding_a_solution(
+    pool: &PgPool,
+) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
+    // As in `visible_tag`, visible_solutions! closes the subquery the first literal opens.
+    visible_solutions!(query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories WHERE EXISTS (SELECT 1 FROM solution_categories
+            WHERE category_slug = slug AND solution_id IN (SELECT id",
+        ")) ORDER BY position",
     ))
     .fetch_all(pool)
     .await
@@ -274,13 +386,13 @@ const SIMILAR_SOLUTIONS_THRESHOLD: f32 = SIMILAR_PROBLEMS_THRESHOLD;
 pub const SIMILAR_SOLUTIONS_MAX: u32 = SIMILAR_PROBLEMS_MAX;
 
 /// At most `limit` of the Solutions anyone sees that hold every one of `words` in their name,
-/// their **Repository's** path or their description, after skipping `offset`, best match first,
-/// and how many there are across every page. A **Hidden** one is found by nobody, its poster
-/// included, so the answer is the same for every reader.
+/// their **Repository's** path, the names of their **Categories**, their **Tags** or their
+/// description, after skipping `offset`, best match first, and how many there are across every page. A **Hidden** one is found by nobody, its poster
+/// included, so the rows are the same for every reader.
 ///
 /// `words` are read as the search of **Problems** reads them, twice, lowercased and folded,
-/// against the `search` column, which holds the name above the path above the description
-/// (ADR 0023). The path is held whole, with its parts apart and with every separator a space,
+/// against the `search` column, which holds the name above the path and the words of the
+/// **Categories** and **Tags**, and those above the description (ADR 0023). The path is held whole, with its parts apart and with every separator a space,
 /// since Postgres reads `owner/name` as one token: so the owner, the **Repository's** name and
 /// one word of it each find the Solution. It reads what a person types the same way, and
 /// `owner/name` typed after another word as a phrase that ends in `/name`, which nothing holds:
@@ -398,12 +510,12 @@ pub async fn lock_visible_solution(
 }
 
 /// The Solution the **Repository** of `check` already is, if it is one, beside the **Problem**
-/// `problem_id` it is proposed for. It reads `solutions` directly, since a **Hidden** one, which
+/// `problem_id` it is proposed for, or beside none, which it then does not address. It reads `solutions` directly, since a **Hidden** one, which
 /// is marked so, may not be proposed either.
 pub async fn proposed_solution(
     pool: &PgPool,
     check: &CheckedRepositoryReadModel,
-    problem_id: Uuid,
+    problem_id: Option<Uuid>,
 ) -> Result<Option<ProposedSolutionReadModel>, sqlx::Error> {
     sqlx::query_as!(
         ProposedSolutionReadModel,

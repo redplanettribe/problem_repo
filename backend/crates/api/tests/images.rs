@@ -194,6 +194,7 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
                 "place",
                 "postedBy",
                 "slug",
+                "solutionCount",
                 "title",
                 "updatedAt",
                 "votedByMe",

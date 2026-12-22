@@ -53,7 +53,7 @@ export default async function PublicPageSolutionsPage({
       problemCount={problemCount}
       solutionCount={solutions.total}
     >
-      <SolutionList solutions={solutions.items} />
+      <SolutionList solutions={solutions.items} loggedIn={member !== null} />
       <PageLinks
         page={page}
         last={lastPageOf(solutions)}

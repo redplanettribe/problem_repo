@@ -74,6 +74,65 @@ a {
   margin-bottom: 1rem;
 }
 
+/* Both ways to post, one under the other on a phone too narrow for the two. */
+.posting-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The home page's two sections, one under the other, and side by side at the same width once both
+   columns hold a card as well as a phone does. */
+.home-page {
+  max-width: 76rem;
+}
+
+.home-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3rem 2rem;
+}
+
+@media (min-width: 60rem) {
+  .home-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.home-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.home-section-header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+/* On a line of its own, under the heading and the button. */
+.home-section-header p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Where the cards would be, in the frame of an empty list's box. */
+.home-section-empty {
+  margin: 0;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 0.75rem;
+}
+
 /* A link that leads to a form reads as that form's main button. */
 .button {
   display: inline-block;
@@ -95,18 +154,21 @@ a {
 
 /* Wraps between the Categories and the Tags, as the meta line between its parts, so a phone
    breaks the line where its meaning breaks. The Tags are quieter: the poster typed them. */
-.page-header .problem-filing {
+.page-header .problem-filing,
+.solution-filing {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 1rem;
 }
 
-.problem-filing .tag-links {
+.problem-filing .tag-links,
+.solution-filing .tag-links {
   font-size: 0.875rem;
 }
 
-.problem-filing .tag-links a {
+.problem-filing .tag-links a,
+.solution-filing .tag-links a {
   color: var(--muted);
 }
 
@@ -127,8 +189,8 @@ a {
   border-radius: 0.75rem;
 }
 
-.problem h2,
-.solution-card h2 {
+.problem :is(h2, h3),
+.solution-card :is(h2, h3) {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
   line-height: 1.3;
@@ -136,14 +198,16 @@ a {
 
 /* The title and the pill share the card's first line, the pill at its right; a long title wraps
    beside it rather than pushing it down. */
-.problem-head {
+.problem-head,
+.solution-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 1rem;
 }
 
-.problem-head h2 {
+.problem-head :is(h2, h3),
+.solution-head :is(h2, h3) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -184,7 +248,7 @@ a {
   text-decoration: none;
 }
 
-/* A Problem's count of Votes and the button that casts or withdraws one: outlined until the
+/* A post's count of Votes and the button that casts or withdraws one: outlined until the
    Member votes, filled once they have. */
 .vote-pill-form {
   flex: none;
@@ -216,7 +280,7 @@ a {
   background: var(--accent);
 }
 
-/* On a Problem's page the pill spells out what pressing it does, "▲ 12 | Votar". */
+/* On a post's page the pill spells out what pressing it does, "▲ 12 | Votar". */
 .vote-pill-spelled {
   padding: 0.4rem 1rem;
   font-size: 1rem;
@@ -230,7 +294,8 @@ a {
 
 /* The pill sits beside the title while the title keeps a readable width, and goes under it on a
    phone, where its words leave the title too little room. */
-.problem-title {
+.problem-title,
+.solution-title {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -239,7 +304,8 @@ a {
   margin-bottom: 0.5rem;
 }
 
-.page-header .problem-title h1 {
+.page-header .problem-title h1,
+.page-header .solution-title h1 {
   flex: 1 1 16rem;
   min-width: 0;
   margin: 0;
@@ -318,8 +384,8 @@ a {
 }
 
 /* The title is the card's link; the accent colour would make every heading in the list red. */
-.problem h2 a,
-.solution-card h2 a {
+.problem :is(h2, h3) a,
+.solution-card :is(h2, h3) a {
   color: inherit;
 }
 
@@ -332,6 +398,16 @@ a {
   margin-bottom: 0.5rem;
   font-size: 0.875rem;
   color: var(--muted);
+}
+
+.solution-card .solution-addresses {
+  margin-top: 0.75rem;
+  font-size: 0.925rem;
+}
+
+.solution-card .solution-filing {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .problem .problem-posted-by,
@@ -368,7 +444,7 @@ a {
   color: var(--muted);
 }
 
-/* The way on from an empty list whose header has no call to action, such as the Solutions'. */
+/* The way on from an empty list to another, such as from the Solutions to the Problems. */
 .empty-state .empty-state-action {
   margin-top: 1.25rem;
 }
@@ -855,7 +931,8 @@ a {
   align-items: flex-start;
 }
 
-.posting-questions .posting-categories input {
+.posting-questions .posting-categories input,
+.proposal-form .posting-categories input {
   display: inline-block;
   flex: none;
   width: 1.1rem;
@@ -870,7 +947,8 @@ a {
   font-weight: 400;
 }
 
-.posting-questions .posting-categories input[aria-invalid="true"] {
+.posting-questions .posting-categories input[aria-invalid="true"],
+.proposal-form .posting-categories input[aria-invalid="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -1126,7 +1204,8 @@ a {
   margin-bottom: 0.5rem;
 }
 
-.solution-excerpt {
+.solution-excerpt,
+.problem-choice-excerpt {
   display: -webkit-box;
   margin: 0.2rem 0 0;
   overflow: hidden;
@@ -1151,13 +1230,15 @@ a {
   text-align: left;
 }
 
-/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet. */
+/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet;
+   and the same field where posting one starts from its Repository. */
 .proposing {
   padding: 0.9rem;
   border: 1px dashed var(--border);
   border-radius: 0.5rem;
 }
 
+.proposing h2,
 .proposing h3 {
   margin: 0;
   font-size: 1rem;
@@ -1197,6 +1278,71 @@ a {
   border: 0;
   border-radius: 0.5rem;
   cursor: pointer;
+}
+
+/* The same block on a Solution's page, between its description and the links at its foot. */
+.addressing {
+  margin: 2rem 0 1.5rem;
+}
+
+.proposing .problem-choices-none,
+.proposal-form .problem-choices-none {
+  margin: 0.9rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Problems a search in a block or in a Solution's form found, one of which is picked. */
+.problem-choices {
+  min-width: 0;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.problem-choices legend {
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.problem-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.problem-choices label > span {
+  min-width: 0;
+}
+
+.problem-choices input[type="radio"] {
+  flex: none;
+  width: auto;
+  margin: 0.3rem 0 0;
+  accent-color: var(--accent);
+}
+
+.problem-choice-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.problem-choices .problem-choice-already {
+  margin-left: 0.6rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+/* One it already addresses cannot be picked, and reads quieter than those that can. */
+.problem-choices input:disabled + span {
+  color: var(--muted);
+}
+
+.addressing .button {
+  margin-top: 0.9rem;
 }
 
 /* The facts of a Solution, or those the first step of proposing one found: each beside its name,
@@ -1246,7 +1392,7 @@ a {
   margin-top: 0.3rem;
 }
 
-.addressed-votes {
+.vote-count {
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1259,7 +1405,9 @@ a {
   align-items: start;
 }
 
-.proposal-form > label {
+.proposal-form > label,
+.proposal-form > .proposal-label {
+  margin: 0;
   padding-top: 0.5rem;
   font-weight: 600;
 }
@@ -1295,8 +1443,103 @@ a {
   margin: 0;
 }
 
-.proposal-form .proposal-actions {
+.proposal-form .proposal-actions,
+.proposal-form .proposal-filled-in {
   grid-column: 2;
+  margin: 0;
+}
+
+/* The Categories and the Tags, which the posting form shares: here the question goes at the left,
+   as the other labels, and the rest of the field under each other at its right. */
+.proposal-filing,
+.proposal-filing > [role="group"] {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+
+.proposal-filing > :not([role="group"]),
+.proposal-filing > [role="group"] > * {
+  grid-column: 2;
+}
+
+.proposal-filing > label:first-child,
+.proposal-filing .posting-question {
+  grid-row: 1;
+  grid-column: 1;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.proposal-filing .form-hint,
+.proposal-filing .form-error {
+  margin: 0 0 0.5rem;
+}
+
+.problem-choose {
+  margin-top: 0.9rem;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+/* "No encuentro el Problema", apart from the search it stands in for. */
+.problem-not-found {
+  margin-top: 0.9rem;
+}
+
+.problem-not-found .problem-choose {
+  margin-top: 0.5rem;
+}
+
+/* The fields of a new Problem in a Solution's form, set off from the Solution's own. */
+.new-problem {
+  display: grid;
+  gap: 1.1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-left: 0.3rem solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+.new-problem > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.new-problem label {
+  font-weight: 600;
+}
+
+.new-problem > div > .form-hint,
+.new-problem > div > .form-error {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.new-problem ul.form-hint {
+  padding-left: 1.1rem;
+}
+
+.new-problem > .problem-choose {
+  justify-self: start;
+}
+
+/* The Problem a new one repeats, offered as the one to address. */
+.new-problem-duplicate {
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.new-problem-duplicate > p:first-child {
+  margin: 0 0 0.5rem;
+  color: var(--accent);
 }
 
 .proposal-actions {
@@ -1353,7 +1596,11 @@ a {
     margin-bottom: 0.75rem;
   }
 
-  .proposal-form .proposal-actions {
+  .proposal-form .proposal-actions,
+  .proposal-form .proposal-filled-in,
+  .proposal-filing > :not([role="group"]),
+  .proposal-filing > [role="group"] > * {
+    grid-row: auto;
     grid-column: 1;
   }
 }

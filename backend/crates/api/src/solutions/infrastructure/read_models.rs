@@ -1,5 +1,9 @@
+use std::collections::HashMap;
+
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::problems::{AddressedOnCardReadModel, CategoryReadModel};
 
 /// What its host said of a **Repository** a **Member** checked, as the second step finds
 /// it: the columns of the check's row, with no rule checked.
@@ -52,6 +56,36 @@ pub struct SolutionReadModel {
     pub edited_at: Option<OffsetDateTime>,
 }
 
+/// How a **Solution** is filed; under nothing for one posted by the release before **Categories**.
+#[derive(Debug, Default)]
+pub struct SolutionFilingReadModel {
+    /// Its **Categories**, in the list's order.
+    pub categories: Vec<CategoryReadModel>,
+    /// The display forms of its **Tags**, alphabetical by their folded form.
+    pub tags: Vec<String>,
+}
+
+/// The **Votes** on a **Solution**; none for one nobody voted for.
+#[derive(Debug, Default)]
+pub struct SolutionVotesReadModel {
+    /// How many it holds, a **Blocked** **Member's** included, counted from their rows.
+    pub votes: i64,
+    /// Whether the **Member** reading holds one of them; false for nobody.
+    pub voted_by_me: bool,
+}
+
+/// What the cards of several **Solutions** show that their rows do not hold, each by the
+/// Solution's id.
+#[derive(Debug)]
+pub struct SolutionCardsReadModel {
+    /// The **Problems** each addresses. One that addresses none anyone sees is not a key.
+    pub addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+    /// How each is filed. One under nothing is not a key.
+    pub filed: HashMap<Uuid, SolutionFilingReadModel>,
+    /// The **Votes** on each. One that holds none is not a key.
+    pub voted: HashMap<Uuid, SolutionVotesReadModel>,
+}
+
 /// A **Solution** as the sitemap needs it: what its address is built from and when it last
 /// changed.
 #[derive(Debug)]
@@ -60,6 +94,14 @@ pub struct SolutionSitemapEntryReadModel {
     /// The slug is derived from it; the sitemap shows no name.
     pub name: String,
     pub updated_at: OffsetDateTime,
+}
+
+/// How many **Solutions** anyone sees address a **Problem**.
+#[derive(Debug)]
+pub struct ProblemSolutionCountReadModel {
+    /// The Problem they address.
+    pub problem_id: Uuid,
+    pub count: i64,
 }
 
 /// What a **Public page** counts of the **Solutions** a **Member** posted, across every page.
@@ -99,6 +141,13 @@ pub enum SolutionSearchReadModel {
 }
 
 impl SolutionSearchReadModel {
+    /// The Solutions found, matching or similar.
+    pub fn solutions(&self) -> &[SolutionReadModel] {
+        match self {
+            Self::Matched { solutions, .. } | Self::Similar(solutions) => solutions,
+        }
+    }
+
     /// How many Solutions matched exactly, across every page.
     pub fn matched(&self) -> i64 {
         match self {

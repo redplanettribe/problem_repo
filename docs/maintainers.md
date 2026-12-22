@@ -56,11 +56,11 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** or its **Solution** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many, the **Images** of **Problems** and of **Solutions** also apart |
-| `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
+| `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem** and every **Solution**](#a-report-about-a-tag) and refuses it from then on |
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
 | `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
-| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
+| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems** and on **Solutions** |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
@@ -91,7 +91,7 @@ A request to remove one, from them or from a person whose data it holds, or a **
 
 The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
 So is every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
-The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
+The same transaction deletes the row of each of its **Tags** that no other **Problem** and no **Solution** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
 What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide, never its note.
@@ -111,12 +111,12 @@ A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is,
 backend solution remove --number <n> --reason <reason>
 ```
 
-It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, its **Reports** and its **Images**, whose objects are deleted from the store right after.
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with its **Votes**, every statement that it addresses a **Problem**, whoever made it, its **Reports**, its links to its **Categories** and **Tags**, the row of each **Tag** no other post carries, and its **Images**, whose objects are deleted from the store right after.
 The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many **Votes**, statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -197,13 +197,14 @@ When the whole post has to go, remove [the **Problem**](#a-request-to-remove-a-p
 
 ### A Report about a Tag
 
-A **Tag** is text its **Problem's** poster typed, so a **Report** about one is a **Report** about the **Problem**, which says in its text which **Tag** is wrong; there is no way to report, hide or remove one **Tag** on one **Problem** ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
+A **Tag** is text the poster of a **Problem** or a **Solution** typed, so a **Report** about one is a **Report** about that post, which says in its text which **Tag** is wrong; there is no way to report, hide or remove one **Tag** on one post ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
+The **Tags** are one pool for both kinds of post ([ADR 0027](adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)), so each command below acts on **Problems** and **Solutions** alike.
 Choose by where the harm is:
 
 - **The word itself is the harm**, wherever it appears: a slur, a person's name, someone's phone number.
-  Refuse it, which takes it off every **Problem** at once and keeps it off.
-- **The Problem is the harm**, and the **Tag** with it: [hide the Problem](#hiding-a-problem), as for any other **Report**.
-  A **Hidden** **Problem's** **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, and a list narrowed by a **Tag** that only **Hidden** **Problems** carry answers `404`, to their poster too.
+  Refuse it, which takes it off every **Problem** and every **Solution** at once and keeps it off.
+- **The post is the harm**, and the **Tag** with it: hide [the Problem](#hiding-a-problem) or [the Solution](#hiding-a-solution), as for any other **Report**.
+  A **Hidden** post's **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, which count **Problems** and **Solutions** alike, and a list of **Problems** or of **Solutions** narrowed by a **Tag** that only **Hidden** posts of its kind carry answers `404`, to their poster too.
 
 Refusing meets [the legal clock](#moderation) on its own, since it takes effect at once.
 Run this in the production container:
@@ -213,19 +214,19 @@ backend tag refuse --tag <tag>
 ```
 
 The **Tag** is read as a form reads one, so its capitals and accents do not matter: `Ciclovía`, `ciclovia` and `CICLOVÍA` are one **Tag**.
-In one transaction, it takes the **Tag** off every **Problem** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no **Problem** carries yet.
+In one transaction, it takes the **Tag** off every **Problem** and every **Solution** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no post carries yet.
 From then on a posting or edit form that holds it, in any spelling, is refused as not available (`etiqueta-no-disponible`), naming the **Tag** and never why; so is a word a maintainer had [merged](#merging-tags) into it.
-No **Problem's** "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** it touched are rewritten in the same transaction, so a search stops finding them by it.
+No post's "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** and **Solution** it touched are rewritten in the same transaction, so a search of either stops finding them by it.
 A list narrowed by it answers `404`.
 
-Its log line is its output, "a maintainer refused a Tag", with the **Tag** and how many **Problems** carried it, as `problems`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
+Its log line is its output, "a maintainer refused a Tag", with the **Tag**, how many **Problems** carried it, as `problems`, and how many **Solutions**, as `solutions`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
 A word that cannot be a **Tag** is refused before it connects to the database, with what a **Tag** may hold: 2 to 30 letters, digits, single spaces or hyphens, beginning and ending with a letter or a digit.
 Refusing the same word twice changes nothing more.
 
 A refusal is of one word, whole: `tag refuse` knows nothing of words inside a longer **Tag**, and `la floresta` and `la-floresta` fold apart, so refuse each spelling that carries the harm.
 The folded form stays in `refused_tags` for as long as the refusal holds, so the refused word itself is kept there.
 
-A database backup restored later loses the refusals made after it was taken, and brings their **Tags** back onto their **Problems**: refuse each again.
+A database backup restored later loses the refusals made after it was taken, and brings their **Tags** back onto their posts: refuse each again.
 
 #### Allowing a refused Tag
 
@@ -235,7 +236,7 @@ To undo a refusal that was a mistake:
 backend tag allow --tag <tag>
 ```
 
-It forgets the refusal, so the word may be typed again; it puts the **Tag** back on no **Problem**, and its poster adds it again by editing.
+It forgets the refusal, so the word may be typed again; it puts the **Tag** back on no **Problem** and no **Solution**, and a post's poster adds it again by editing.
 It exits with a failure that says so when the **Tag** is not refused, and then changes nothing.
 Its log line is "a maintainer allowed a Tag", with the **Tag**.
 
@@ -247,8 +248,8 @@ Folding makes `Ciclovía` and `ciclovia` one **Tag**, but not `basuras` and `bas
 backend tag merge --from <tag> --into <tag>
 ```
 
-In one transaction, every **Problem** that carries the first **Tag**, **Hidden** ones included, carries the second in its place, once, also when it carried both; the first **Tag's** row is deleted.
-The second need not exist: it is created when a **Problem** carried the first, and whenever it has a row it takes the spelling given here, so `backend tag merge --from ciclovia --into ciclovía` is also how to fix the spelling a **Tag** shows.
+In one transaction, every **Problem** and every **Solution** that carries the first **Tag**, **Hidden** ones included, carries the second in its place, once, also when it carried both; the first **Tag's** row is deleted.
+The second need not exist: it is created when a post of either kind carried the first, and whenever it has a row it takes the spelling given here, so `backend tag merge --from ciclovia --into ciclovía` is also how to fix the spelling a **Tag** shows.
 A **Tag** to merge into that is refused is a failure that says so, and nothing changes.
 
 The merge is remembered: a **Member** who types the first **Tag** later, in any spelling, gets the second, silently and free of [the cap on new **Tags**](#when-the-site-closes-posting), so the next poster cannot undo it.
@@ -256,9 +257,9 @@ A later merge of the second into a third moves the first along with it, and merg
 Two spellings that fold alike record no merge, since they are already one **Tag**; the command then fixes the spelling, and forgets any earlier merge of that word into another, so it is a **Tag** of its own again.
 A merge can also be made before anyone uses the first word.
 
-No **Problem's** "Editado el" mark moves, and the searched words of each **Problem** that carried either **Tag** are rewritten in the same transaction.
+No post's "Editado el" mark moves, and the searched words of each **Problem** and **Solution** that carried either **Tag** are rewritten in the same transaction.
 A list narrowed by the first **Tag** then answers `404`.
-Its log line is its output, "a maintainer merged a Tag", with both **Tags**, as `from` and `into`, and how many **Problems** carried the first, as `problems`.
+Its log line is its output, "a maintainer merged a Tag", with both **Tags**, as `from` and `into`, how many **Problems** carried the first, as `problems`, and how many **Solutions**, as `solutions`.
 Either word that cannot be a **Tag** is refused before it connects to the database.
 
 A database backup restored later loses the merges made after it was taken: merge again.
@@ -320,7 +321,7 @@ Two more limits are each **Member's** alone, so neither closes the site nor emai
 - Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered, or if it could not.
   A check refused without a request, while the host's limit is spent, spends nothing.
 
-A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+A **Member** may also create 20 **Tags** a day that nobody has used before, on **Problems** and **Solutions** together, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
 
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
@@ -408,7 +409,7 @@ Its **Repository** cannot be posted again meanwhile, nor can anyone say that it 
 A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
 Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
-A **Solution** listed under a **Category** only through that **Problem** leaves that **Category's** list of **Solutions** meanwhile, and stays in the list of every **Solution**.
+Each stays in the list of every **Solution**, narrowed or not, since that list narrows by the **Solution's** own **Categories** and **Tags**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
 A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
@@ -453,21 +454,21 @@ It also undoes the unblocks made after it, by **Username** or by address, since 
 #### Removing a Blocked Member's Votes
 
 A block stops a **Member** casting or withdrawing a **Vote**, but the **Votes** they already cast keep counting, so a block for something else does not rewrite the counts.
-When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** up "Más votados", block each of them first, then remove their **Votes**.
-Each **Vote** records when it was cast, `votes.cast_at`, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
+When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** or one **Solution** up the list ordered by **Votes**, block each of them first, then remove their **Votes**.
+Each **Vote** records when it was cast, in `votes.cast_at` for one on a **Problem** and `solution_votes.cast_at` for one on a **Solution**, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
 Then, for each **Member**:
 
 ```sh
 backend member remove-votes --username <name>
 ```
 
-It deletes every **Vote** of that **Member**, on every **Problem**, **Hidden** ones included, in one transaction, and the counts drop at once.
+It deletes every **Vote** of that **Member**, on every **Problem** and every **Solution**, **Hidden** ones included, in one transaction, and the counts drop at once.
 It refuses a **Member** who is not **Blocked**, with a failure that says to block them first with `backend member block`, and changes nothing, so a mistyped **Username** cannot erase an honest **Member's** **Votes**.
 A block that has passed its date stops nobody, so the command refuses its **Member** too, even before the hourly cleanup lifts it.
 It is a command of its own rather than an option of `member block`, as `--hide-posts` is: that the **Votes** were the abuse is often seen only after the block, and blocking again would renew it.
 A **Blocked** **Member** who holds no **Votes** is answered that nothing changed, with success; no **Member** with that **Username** is a failure.
 The name is matched as the site matches one, so its capitals and accents do not matter.
-The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed`, never the **Username**.
+The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed` for those on **Problems** and `solution_votes_removed` for those on **Solutions**, never the **Username**.
 Unblocking gives none of the **Votes** back; a **Member** who left the site while **Blocked** has none left to remove, since leaving erased them.
 A database backup restored later brings back the **Votes** removed after it was taken: run the command again for each of those **Members**.
 
@@ -495,7 +496,7 @@ Losing or replacing it voids the list: every departed **Blocked** **Login** on i
 
 The **Categories** are a fixed list that maintainers own ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)): the table `categories`, filled by migrations, never by the seed or a command.
 Each has a slug that is in every address and never changes, a Spanish name that may, and a position in the list.
-A **Category** is never deleted while a **Problem** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
+A **Category** is never deleted while a **Problem** or a **Solution** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
 
 Both changes are a new migration in `backend/migrations/` in a pull request, as any schema change is ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)); a migration already on `main` is never edited.
 Begin it with the `SET LOCAL lock_timeout` and `statement_timeout` lines the other migrations carry, run `just gen` after writing it, and `just check`.
@@ -512,27 +513,37 @@ INSERT INTO categories (slug, name, position) VALUES ('vivienda', 'Vivienda', 12
 The slug is lowercase words of `a` to `z` joined by single hyphens, which the table checks.
 The API reads the list from the table, in `position` order, so nothing else changes.
 
-To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-The expression is the one the repository's `classify` writes, in `backend/crates/api/src/problems/infrastructure/problem_repository.rs`: the names of the **Problem's** **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
+To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** and every **Solution** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+They are the words the repository's `classify` writes for either kind, in `backend/crates/api/src/problems/infrastructure/storage.rs`: the names of the post's **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
 
 ```sql
 UPDATE categories SET name = 'Movilidad, tránsito y transporte' WHERE slug = 'movilidad';
 
 UPDATE problems
 SET classification = concat_ws(' ',
-    (SELECT string_agg(name, ' ' ORDER BY position)
+    (SELECT string_agg(categories.name, ' ' ORDER BY position)
      FROM problem_categories JOIN categories ON slug = category_slug
      WHERE problem_id = problems.id),
     (SELECT string_agg(display, ' ' ORDER BY folded)
-     FROM problem_tags JOIN tags ON id = tag_id
+     FROM problem_tags JOIN tags ON tags.id = tag_id
      WHERE problem_id = problems.id))
 WHERE id IN (SELECT problem_id FROM problem_categories WHERE category_slug = 'movilidad');
+
+UPDATE solutions
+SET classification = concat_ws(' ',
+    (SELECT string_agg(categories.name, ' ' ORDER BY position)
+     FROM solution_categories JOIN categories ON slug = category_slug
+     WHERE solution_id = solutions.id),
+    (SELECT string_agg(display, ' ' ORDER BY folded)
+     FROM solution_tags JOIN tags ON tags.id = tag_id
+     WHERE solution_id = solutions.id))
+WHERE id IN (SELECT solution_id FROM solution_categories WHERE category_slug = 'movilidad');
 ```
 
-Copy the expression from `classify` as it stands then, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every **Problem** filed under a **Category** that moved.
-Without it, search goes on finding those **Problems** by the old name and not by the new one, with no error.
+`tests/schema.rs` runs this block against the dev seed, so it stays true to the tables.
+Should `classify` write other words by then, write those, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every post filed under a **Category** that moved.
+Without it, search goes on finding those posts by the old name and not by the new one, with no error.
 The addresses and links keep working through a rename, since they carry the slug.
-Nothing of a **Solution** needs rewriting: its searched words hold no **Category**, and its list narrows by the slug, through the **Categories** of the **Problems** it addresses ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
 
 ## A Member who asks by email to leave the site
 
@@ -663,7 +674,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 ### The hourly cleanup
 
 `backend serve` runs the cleanup when it starts and every hour after.
-Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
+Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** and no **Solution** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no post carries" with how many, when there were any.
 Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.

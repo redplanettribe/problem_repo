@@ -4,8 +4,8 @@
 //! any more, not even them once they come back as a new **Member**.
 //!
 //! The tables are read only for what shows nowhere else: that no row names who left, and the order
-//! in which a leave and a removal lock the statements. The leave itself is in `leave.rs`, with how
-//! it is applied again after a restore.
+//! in which a leave and a removal lock the **Votes** and the statements. The leave itself is in
+//! `leave.rs`, with how it is applied again after a restore.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -17,15 +17,15 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back, count,
     leave_by_the_form, logged_in_member, post_solution_as, press, read, remove_problem_as,
     remove_solution_as, said_unlogged, say_addresses_as, unlocked, until_a_statement_waits,
-    with_problem, with_solution, with_solution_addressing_no_problem,
+    vote_on_solution_as, with_problem, with_solution, with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
 const PROPOSED: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura\
-                        &name=Mapa&description=Muestra.";
+                        &name=Mapa&description=Muestra.&category=otro";
 
 /// Where a **Member** who may not undo a statement about the **Problem** numbered 2 is sent.
 const NOT_THEIRS: &str = "/problemas/2-sin-agua?error=desenlazar-ajena";
@@ -156,10 +156,11 @@ async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(p
     let pepe = come_back(&pool, &people.jose.email, "pepe").await;
 
     assert_eq!(nobodys["postedByMe"], json!(false));
-    assert_eq!(
-        the_read_at(&pool, "solutions/2", Some(&pepe)).await,
-        nobodys
-    );
+    let mut pepes = the_read_at(&pool, "solutions/2", Some(&pepe)).await;
+    // As any Member, and nobody logged out, he is told whether he may say it addresses another.
+    let addressing = pepes["addressing"].take();
+    assert_eq!(addressing, json!({ "refusal": null, "wait": null }));
+    assert_eq!(pepes, nobodys);
     let edited = press(&pool, "/api/v1/solutions/2/edit", PROPOSED, Some(&pepe)).await;
     let removed = press(&pool, "/api/v1/solutions/2/remove", "", Some(&pepe)).await;
     assert_sent_to(&edited, "/soluciones/2");
@@ -206,6 +207,48 @@ async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
         said_unlogged(pool, &jose, solution, problem, OffsetDateTime::now_utc()).await;
     }
     People { ana, jose }
+}
+
+/// Runs `write` while another transaction holds the one **Vote** on a **Solution** stored, and
+/// asserts that it waits for the Vote before it holds any of the three statements.
+async fn assert_takes_the_vote_before_the_statements(
+    pool: &PgPool,
+    write: impl Future<Output = ()>,
+) {
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT FROM solution_votes FOR UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let ((), free) = tokio::join!(write, async {
+        until_a_statement_waits(pool).await;
+        let free = unlocked(pool, "solution_addresses_problem").await;
+        holder.rollback().await.unwrap();
+        free
+    });
+    assert_eq!(free, 3);
+    assert_eq!(count(pool, "solution_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_leave_takes_the_votes_on_solutions_before_the_statements(pool: PgPool) {
+    let people = jose_said(&pool, [(1, 1), (1, 2), (1, 3)]).await;
+    vote_on_solution_as(&pool, &people.jose, 1, "").await;
+
+    let leave = leave_by_the_form(&pool, &people.jose);
+    assert_takes_the_vote_before_the_statements(&pool, leave).await;
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_a_solution_takes_its_votes_before_its_statements(pool: PgPool) {
+    let people = jose_said(&pool, [(1, 1), (1, 2), (1, 3)]).await;
+    vote_on_solution_as(&pool, &people.jose, 1, "").await;
+
+    assert_takes_the_vote_before_the_statements(&pool, async {
+        let removed = remove_solution_as(&pool, &people.ana, 1).await;
+        assert_sent_to(&removed, "/?aviso=solucion-eliminada");
+    })
+    .await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

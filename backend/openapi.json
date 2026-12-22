@@ -585,7 +585,7 @@
         },
         "responses": {
           "303": {
-            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1017,7 +1017,7 @@
         },
         "responses": {
           "303": {
-            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1259,7 +1259,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, whether the logged-in Member asking holds one, and\nthe **Categories** it is filed under, but not its **Tags**.",
+        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, whether the logged-in Member asking holds one, how\nmany **Solutions** anyone can see address it, and the **Categories** it is filed under, but not\nits **Tags**.",
         "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. A Problem filed under no Category is in no list narrowed by one. A\nCategory the list of them does not hold is a `404`; one that holds no Problems is an empty\npage. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only\nHidden Problems carry it, to their poster too.\n\nA **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
         "operationId": "listProblems",
         "parameters": [
@@ -1633,7 +1633,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "The **Tags** the forms hint under their field, so a Member reuses a word others chose: the\ndisplay forms of the 20 carried by the most visible Problems, most used first, equal counts\nalphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only\nHidden Problems carry is not among them. Empty when no visible Problem carries a Tag.",
+        "summary": "The **Tags** the forms hint under their field, so a Member reuses a word others chose: the\ndisplay forms of the 20 carried by the most visible posts, Problems and Solutions alike, most\nused first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its\nTags, so one only Hidden posts carry is not among them. Empty when no visible post carries a\nTag.",
         "operationId": "listPopularTags",
         "responses": {
           "200": {
@@ -1989,7 +1989,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "The logged-in Member removes a Problem they posted, which is erased at once, then the\nbrowser is sent to the list.",
+        "summary": "The logged-in Member removes a Problem they posted, which is erased at once, then the\nbrowser is sent to the home page.",
         "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no fields,\nso every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's\nrow, its Votes, every statement that a Solution addresses it and the Reports about it are\ndeleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,\neven one left addressing no Problem. A record with none of the Problem's text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from then\non. Neither consent to the Privacy notice in force nor the absence of a block is asked: a\nBlocked Member and one on an older consent remove too. The Problem was removed, or this Member\nremoved it a moment before, as when the button is pressed twice: `Location` is\n`/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No\nProblem this Member posted has the number, as when someone else posted it or it was removed long\nenough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem\nif anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.",
         "operationId": "removeProblem",
         "parameters": [
@@ -2145,7 +2145,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "The Solutions that address a Problem, all of them, the one it was said of first leading, each\nwith whether the Member asking may undo that it does; and whether they may propose another.",
+        "summary": "The Solutions that address a Problem, all of them, most **Votes** first and, among equal\ncounts, the one it was said of first leading, each with whether the Member asking may undo that\nit does; and whether they may propose another.",
         "description": "`mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution\nis said to address, Hidden ones counted. On a Hidden Problem it is always false.\n\nA Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`\nto anyone but the logged-in Member it was posted by, as the read of the Problem is.\n\n`proposing` is what the block \"Proponer una Solución\" shows them, from the checks the first step\nmakes before it has an address: a Blocked Member is refused first, then one who checked 20\nRepositories in the last 24 hours, with the wait until one more fits. Last, one who can neither\npost a Solution nor say that one addresses a Problem, with the limit of the two that opens first\nand its wait; either alone leaves it open, since the site cannot know which the Repository needs\nbefore it has the address. It is null when nobody is logged\nin, and on a Hidden Problem, which nobody may propose a Solution for.",
         "operationId": "listProblemSolutions",
         "parameters": [
@@ -2204,7 +2204,7 @@
           "solutions"
         ],
         "summary": "A logged-in Member posts a Solution for a Problem, the second step of proposing it: the\nSolution and the statement that it addresses the Problem are stored together.",
-        "description": "The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request, or a number that is not one, is a `303`. The\nchecks run in this order, and the first that fails answers; nothing is stored on a refusal.\nThe first three are the first step's: nobody is logged in, the Member's consent is to an older\nPrivacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it\nwas hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders\nthe `404` page. The Member has no check of the Repository from the last hour that found it\npublic: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No\nhost is asked, and the Repository's path, licence and numeric id are the check's, whatever\nthe form sent.\n\nThe Repository is a Solution already: if that one addresses this Problem, `Location` is the\nblock with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with\nno `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told\nthe same. Of two posts of one Repository at once, one is stored and the other answered so.\n\nWhat was typed breaks a rule: `Location` is the second step,\n`/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else\ntyped travels back. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)\nand `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another\nscheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and\n`uso-largo`.\n\nLast, the caps, counted from every Solution stored in a rolling window, a Hidden one and the\nrecord of a Removed one included, and never from the Problems: the whole site has taken 60\nSolutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the\nlast minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,\n`limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with\nthat `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and\n`horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator.\n\nA Solution posted is answered with the Problem's page,\n`/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same\nRepository for the same Problem again within 10 minutes, which stores nothing more.",
+        "description": "The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request, or a number that is not one, is a `303`. The\nchecks run in this order, and the first that fails answers; nothing is stored on a refusal.\nThe first three are the first step's: nobody is logged in, the Member's consent is to an older\nPrivacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it\nwas hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders\nthe `404` page. The Member has no check of the Repository from the last hour that found it\npublic: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No\nhost is asked, and the Repository's path, licence and numeric id are the check's, whatever\nthe form sent.\n\nThe Repository is a Solution already: if that one addresses this Problem, `Location` is the\nblock with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with\nno `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told\nthe same. Of two posts of one Repository at once, one is stored and the other answered so.\n\nWhat was typed breaks a rule: `Location` is the second step,\n`/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by\ntheir names here; when the address would pass 28 KiB, the longest texts are left out, no more of\nthem than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)\nand `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another\nscheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and\n`uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the\nlist does not hold counting as not ticked), `categorias-demasiadas` (more than three) and\n`categoria-otro` (\"Otro\" with another); and the Tags, split on commas, each one a maintainer\nmerged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),\n`etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).\nThey are the Solution's own, whatever the Problem's.\n\nThen the caps, counted from every Solution stored in a rolling window, a Hidden one and the\nrecord of a Removed one included, and never from the Problems: the whole site has taken 60\nSolutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the\nlast minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,\n`limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with\nthat `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and\n`horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,\nthe Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and\nSolutions together: the second step with `error=limite-etiquetas&horas=<n>`.\n\nA Solution posted is answered with the Problem's page,\n`/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same\nRepository for the same Problem again within 10 minutes, which stores nothing more.",
         "operationId": "postSolution",
         "parameters": [
           {
@@ -2636,7 +2636,7 @@
           "problems"
         ],
         "summary": "A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill\nwas pressed.",
-        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,\nthe list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the\nProblem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the\nProblem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may\nvote for a Problem they posted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
+        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;\n`mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the\n`categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,\n`/#problema-<number>`; anything else, or nothing, the Problem's page,\n`/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they\nposted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
         "operationId": "castVote",
         "parameters": [
           {
@@ -2872,8 +2872,8 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One page of the list of every Solution anyone can see, newest first, each as a **Public\npage** shows it, whether or not it still addresses a Problem.",
-        "description": "The list is narrowed by a **Category**, given by its slug, to the Solutions that address at\nleast one Problem anyone can see that is filed under it, and the answer names the Category by\nits slug and name. A Solution whose Problems are filed under two Categories is in the list of\neach, once. One that addresses no such Problem, as when its only Problem there is Hidden, is\nin the full list only. A Category the list of them does not hold is a `404`; one that holds\nno Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):\nthere is no narrowing by a Tag and no other order.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone. Paging is the list of Problems', by\noffset, so a Solution may move between pages while someone pages.",
+        "summary": "One page of the list of every Solution anyone can see, newest first or by **Votes**, each\nas a **Public page** shows it, whether or not it still addresses a Problem: with how many\nProblems anyone can see it addresses, the one of them it was said to address first, its own\n**Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking\nholds one.",
+        "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. Both are the Solutions' own, whatever the Problems they address are filed\nunder or carry, so a Solution whose Problems are all Hidden or Removed keeps its place in every\nlist. A Solution filed under no Category is in no list narrowed by one. A Category the list of\nthem does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution\nanyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden\nSolutions carry it, to their poster too.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of\nProblems', by offset in either order, so a Solution may move between pages while someone pages.",
         "operationId": "listSolutions",
         "parameters": [
           {
@@ -2899,9 +2899,32 @@
             }
           },
           {
+            "name": "order",
+            "in": "query",
+            "description": "The order of the list; `newest` when left out. Any other value is a `400`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How the list is ordered.",
+              "enum": [
+                "newest",
+                "votes"
+              ]
+            }
+          },
+          {
             "name": "category",
             "in": "query",
-            "description": "The slug of a **Category**: only the Solutions that address at least one Problem anyone\ncan see that is filed under it. A slug the list of Categories does not hold is a `404`.",
+            "description": "The slug of a **Category**: only the Solutions filed under it, and none filed under no\nCategory. A slug the list of Categories does not hold is a `404`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "A **Tag**, in any capitals and accents: only the Solutions that carry it. A Tag no\nSolution anyone can see carries, or a text that could not be a Tag, is a `404`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2930,7 +2953,7 @@
             }
           },
           "404": {
-            "description": "No Category has the slug asked for",
+            "description": "No Category has the slug asked for, or no Solution anyone can see carries the Tag asked for",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2949,7 +2972,298 @@
               }
             }
           }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member posts a Solution for the Problem they chose, or with a new Problem they write\nin the same form, the second step of posting one that starts from its Repository: the Solution,\nthe new Problem and the statement that the one addresses the other are stored together.",
+        "description": "The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every\nanswer but a malformed or cross-site request is a `303`. It is the post made on a Problem's\npage: the same rules, caps and codes, checked in the same order but for what a missing check\nsays below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the\nfirst step, `/publicar/solucion?error=bloqueado`.\n\n`problem` names exactly one Problem. With none, `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>&error=problema`, at `#problema`; with one\nthat nobody can see, as when it is Hidden or Removed, the same with `problema-no-disponible`. The Member has no\ncheck of the Repository from the last hour that found it public, whatever `problem` is: the\nfirst step with `error=repositorio-vencido`. The Repository is a Solution already: its page at\nthe block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with\n`solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A\nposting cap is reached: the first step with its code and wait. The Tags it would create pass the\ncap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form\ncarries the fields sent, by their names here, after its code. When the address would pass 28 KiB, the\nlongest texts are left out, no more of them than needed, and it ends with `incompleto=1`.\n\nIn place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new\nProblem, filed under the Categories and carrying the Tags of the Solution, and afterwards like\nany other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag\nincluded. The rules of posting a Problem hold beside those above, and each of these leads to the\nform at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless\n`problem_section` says which of the two the form shows, `new` or `search`: the other is then\nignored and only travels back, and a `new` one left blank has no title. Once the\nSolution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,\n`problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or\n`problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem\nwith the same title and description, however long ago, a Hidden one included:\n`problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting\nProblems is reached: `problema-limite-sitio`, `problema-limite-minuto`,\n`problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward\nthe caps of its own kind, and a new Tag counts once.\n\nA Solution posted is answered with its own page,\n`/soluciones/<number>-<slug>?aviso=solucion-publicada`, or, posted with a new Problem, with\n`aviso=solucion-y-problema-publicados`. So is the same Member posting the same\nRepository for the same Problem again, new or not, within 10 minutes, which stores nothing more.",
+        "operationId": "postStandaloneSolution",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/StandaloneSolutionForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`, or `aviso=solucion-y-problema-publicados` with a new Problem; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/categories": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "The Categories at least one Solution anyone can see is filed under, in the list of\nCategories' order, which the row above the list of Solutions links to: every other one narrows\nthat list to nothing. A Hidden Solution counts for none, for the Member who posted it too.",
+        "operationId": "listSolutionCategories",
+        "responses": {
+          "200": {
+            "description": "The Categories that hold a Solution, in the list's order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
         }
+      }
+    },
+    "/api/v1/solutions/check": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member gives the address of a Repository without starting from a Problem, the first\nstep of posting a Solution, and the API asks the Repository's host whether it is public.",
+        "description": "The form at `/publicar/solucion` is a plain HTML form that posts here, so every answer but a\nmalformed or cross-site request is a `303`. It is the check made on a Problem's page, without\nthe Problem: the same checks in the same order, with the same codes, and both count toward the\nsame 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The\nMember's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from\nhere on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,\n`limite-comprobaciones` with its wait, `repositorio-no-encontrado` or\n`repositorio-sin-respuesta`.\n\nThen what the Repository is on the site, by its host and the host's numeric id. It is a Hidden\nSolution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:\n`Location` is its page at the block where a Member says that it addresses another Problem,\n`/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps\non posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each\nwith its wait.\n\nA public Repository is kept for the Member for an hour, and `Location` is the form,\n`/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the\nRepository, percent-encoded. A check made here serves on a Problem's page too, and the other\nway round.",
+        "operationId": "checkStandaloneRepository",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryCheckForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Repository is public and `Location` is the form, or the page of the Solution it already is; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the first step with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/posting": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "Whether the logged-in Member may post a Solution now, and the Categories, which the pages that\nstart from its Repository ask before the Member gives an address or writes.",
+        "description": "`posting` answers what posting would, from the same checks in the same order, as the read about\nProblems does, counted from the Solutions: a Blocked Member is `blocked`; then the whole site's\ncaps, `siteWide`, then the Member's, the longest wait first, `perMinute`, `firstDay` or\n`perDay`, each with the wait until one more fits. It closes both steps. `checksWait` is the wait\nof a Member who checked 20 Repositories in the last 24 hours, on any page, and closes the first\nstep alone. Another Member's post may still close posting before this Member sends theirs;\nposting checks again.",
+        "operationId": "readSolutionPostingState",
+        "responses": {
+          "200": {
+            "description": "Whether the Member may post now, and the Categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionPostingState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/proposal": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "What the form of a Solution that starts from its Repository shows: the Repository, as its host\ndescribed it to this Member in the first step.",
+        "description": "It is the read of the second step on a Problem's page, without the Problem. It never asks a\nhost. The check must be this Member's own, less than an hour old, and have found the Repository\npublic; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the\nMember back to the first step. When the Repository became a Solution since, `solution` is that\none, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,\nwith no `solution`. `ya-atiende` is never answered here.",
+        "operationId": "readStandaloneProposal",
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "description": "The address of the Repository, as the first step's `Location` carries it in\n`repositorio`, or in any form the first step accepts. Missing, or no address on an\naccepted host, it is one with no usable check.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the form shows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/solutions/search": {
@@ -2957,8 +3271,8 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One page of the Solutions that hold every word searched, in their name, their\n**Repository's** path or their description, best match first, each as a **Public page** shows\nit, with the words as they were searched.",
-        "description": "A name match ranks above a path match, and a path match above a description match; equal\nmatches go newest first. Capitals, accents and ñ do not matter, and a plural finds its\nsingular. The owner, the **Repository's** name alone, one word of that name and any stretch\nof whole parts of the path each find the Solution. **Where to use it**, the **Member** it was\nposted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found\nby nobody, its poster included: the answer is the same for everyone. Missing, empty or only\nfiller words, and words nothing holds nor resembles, answer no items and a `total` of 0,\nnever an error.\n\n`total` counts the exact matches across every page. When nothing matches exactly, the answer\nis instead at most 20 Solutions whose name, or the last part of whose path, is similar to the\nwords, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with\n`similar` true and `total` how many are listed.\n\nThe words are never stored nor logged; the log says only that a search for Solutions ran, how\nmany it matched exactly and whether it fell back to similar ones.",
+        "summary": "One page of the Solutions that hold every word searched, in their name, their\n**Repository's** path, the names of their **Categories**, their **Tags** or their description,\nbest match first, each as a **Public page** shows it, with the words as they were searched.",
+        "description": "A name match ranks above a match on the path, a **Category** or a **Tag**, which rank the same,\nand those above a description match; equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its\nsingular. The owner, the **Repository's** name alone, one word of that name and any stretch\nof whole parts of the path each find the Solution. **Where to use it**, the **Member** it was\nposted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found\nby nobody, its poster included: the answer is the same for everyone but `votedByMe`. Missing,\nempty or only filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,\nnever an error.\n\n`total` counts the exact matches across every page. When nothing matches exactly, the answer\nis instead at most 20 Solutions whose name, or the last part of whose path, is similar to the\nwords, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with\n`similar` true and `total` how many are listed.\n\nThe words are never stored nor logged; the log says only that a search for Solutions ran, how\nmany it matched exactly and whether it fell back to similar ones.",
         "operationId": "searchSolutions",
         "parameters": [
           {
@@ -3024,7 +3338,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/solutions/sitemap": {
@@ -3063,7 +3383,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One Solution in full, with the Problems it addresses that anyone can see, each with its count\nof Votes, in the order it was said of each, and how many they are. Who said it is never sent.\nIts Images come in upload order, and, for the Member it was posted by, whether they may add\none more and if not why, as the read of a Problem says it: it is Hidden, it already holds\nthree, or an upload cap is reached, the whole site's or theirs, which counts the Images they\nadded to Problems and to Solutions together.",
+        "summary": "One Solution in full, with its own **Categories**, in the list's order, and **Tags**, and with\nthe Problems it addresses that anyone can see, each with its count of Votes, in the order it was\nsaid of each, and how many they are. Who said it is never sent. With them, its own count of\nVotes and whether the logged-in Member asking holds one.\nIts Images come in upload order, and, for the Member it was posted by, whether they may add\none more and if not why, as the read of a Problem says it: it is Hidden, it already holds\nthree, or an upload cap is reached, the whole site's or theirs, which counts the Images they\nadded to Problems and to Solutions together. `addressing` is what the block that says it\naddresses another Problem shows any Member logged in, from the checks saying it makes: whether\nthey are Blocked, then the cap on such statements.",
         "description": "A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to\nanyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left\nout, for the Member who posted it too.",
         "operationId": "readSolution",
         "parameters": [
@@ -3118,13 +3438,104 @@
         ]
       }
     },
+    "/api/v1/solutions/{number}/address": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member says on a Solution's page that it addresses another Problem, the one the\nform names. Any Member may, whoever posted either.",
+        "description": "The block with the id `otro-problema` is a plain HTML form that posts here, so every answer but\na malformed or cross-site request, or a number that is not one, is a `303`. It is the statement\nmade from the Problem's page, under the same rules, in the same order, with the same caps, which\ncount both together; nothing is stored on a refusal. Nobody is logged in: `Location` is\n`/entrar?destino=otro-problema-<number>`, and logging in lands on the block. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. No Solution anyone can see\nhas the number, as when it is Hidden: `/soluciones/<number>`, which renders the `404` page, or\nthe Hidden Solution to its poster.\n\nEvery other refusal returns to the block,\n`/soluciones/<number>-<slug>?error=<code>#otro-problema`. `problem` names no Problem, which is\nanswered before the rules are asked: `problema`. The Member is Blocked: `bloqueado`. No Problem\nanyone can see has the number, as when it is Hidden or Removed: `problema-no-disponible`. The\nSolution already addresses it: `ya-atiende&problema=<n>`, its number. The Member's cap is\nreached: `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, each\nwith the wait until one more fits, as `minutos=<n>` or `horas=<n>`.\n\nOnce said, `Location` is the Solution's page,\n`/soluciones/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same Member says\nthe same again within 10 minutes, which stores nothing more. It is undone on the Problem's page.",
+        "operationId": "sayItAddressesAnother",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Solution's page with `aviso=solucion-enlazada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Solution's page with an `error`, or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/solutions/{number}/edit": {
       "post": {
         "tags": [
           "solutions"
         ],
-        "summary": "The logged-in Member who posted a Solution edits its name, its description and where to use it.",
-        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. What is sent overwrites what was\nstored, and no earlier version is kept. The Repository is never edited: its host, its path and\nits licence stay as they were when the Solution was posted, whatever the form holds.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on a refusal.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is\nto an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit\npage, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has\nthe number: it is `/soluciones/<number>`, which shows the Solution if they may see it and\nrenders the `404` page otherwise. The Solution is Hidden: it is its page, with\n`error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the\ncode posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,\n`uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`.\n\nA saved edit sets `editedAt`, and one that changes nothing sets no date; both are answered the\nSolution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward\nno cap.",
+        "summary": "The logged-in Member who posted a Solution edits its name, its description, where to use it,\nits Categories and its Tags.",
+        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. What is sent overwrites what was\nstored, and no earlier version is kept. The Repository is never edited: its host, its path and\nits licence stay as they were when the Solution was posted, whatever the form holds.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on a refusal.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is\nto an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit\npage, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has\nthe number: it is `/soluciones/<number>`, which shows the Solution if they may see it and\nrenders the `404` page otherwise. The Solution is Hidden: it is its page, with\n`error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the\ncode posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,\n`uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one\nof the Categories or the Tags, as posting gives them; a Solution posted before Solutions had\nCategories is filed under none, so its edit is refused with `categoria` until one is ticked. The\nTags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions\ntogether: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or\nticked carries the fields sent back to the edit page, as posting does.\n\nA saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes\nnothing, the Categories and the Tags compared as sets, sets no date; both are answered the\nSolution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward\nno posting cap.",
         "operationId": "editSolution",
         "parameters": [
           {
@@ -3385,8 +3796,8 @@
         "tags": [
           "solutions"
         ],
-        "summary": "The logged-in Member removes a Solution they posted, which is erased at once, then the browser\nis sent to the home list.",
-        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Solution's row, every statement that it addresses a Problem, whoever made it, and the\nReports about it are deleted for good, whether or not it is Hidden. A record with none of its\ncontent is kept, so its number is never given again and it still counts toward the posting\ncaps; its address answers the `404` of a number never assigned from then on. The record does\nnot hold the Repository, which may be posted again at once, as a new Solution. Neither consent\nto the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on\nan older consent remove too.\n\nThe Solution was removed, or this Member removed it a moment before, as when the button is\npressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:\n`/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when\nsomeone else posted it or it was removed long enough ago that its record no longer names them:\n`/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page\notherwise. Nothing changes on any refusal.",
+        "summary": "The logged-in Member removes a Solution they posted, which is erased at once, then the browser\nis sent to the home page.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and\nthe Reports about it are deleted for good, whether or not it is Hidden. A record with none of its\ncontent is kept, so its number is never given again and it still counts toward the posting\ncaps; its address answers the `404` of a number never assigned from then on. The record does\nnot hold the Repository, which may be posted again at once, as a new Solution. Neither consent\nto the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on\nan older consent remove too.\n\nThe Solution was removed, or this Member removed it a moment before, as when the button is\npressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:\n`/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when\nsomeone else posted it or it was removed long enough ago that its record no longer names them:\n`/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page\notherwise. Nothing changes on any refusal.",
         "operationId": "removeSolution",
         "parameters": [
           {
@@ -3535,10 +3946,202 @@
           }
         }
       }
+    },
+    "/api/v1/solutions/{number}/vote": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member casts a Vote on a Solution, that it deserves to be used, then the browser is\nsent back where the pill was pressed.",
+        "description": "It answers as casting one on a Problem does, by the same rules and checks, in the same order.\nThe Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of\na Problem's. Every answer but a malformed or cross-site request, or a number that is not one,\nis a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is\nanswered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,\n`/soluciones?orden=votos#solucion-<number>`, each with the `categoria`, the `etiqueta` and the\n`pagina` the form sends beside it, so a narrowed list or a later page is returned to as it was;\n`inicio`, the home page, `/#solucion-<number>`; anything else, or nothing, the Solution's page, `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the\nsame, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they\nposted, and the Solution's last change does not move. The first check that fails answers, and\nnothing changes on any refusal. Nobody is logged in: `Location` is\n`/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's\nconsent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back\nwhere the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone\ncan see has the number, as when it is Hidden, even to the Member who posted it: it is\n`/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.",
+        "operationId": "castVoteOnSolution",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was cast, or already was, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/{number}/vote/withdraw": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "A logged-in Member withdraws their Vote on a Solution, then the browser is sent back where the\npill was pressed.",
+        "description": "It answers as casting a Vote on a Solution does, from the same checks in the same order, with\nthe same `desde` and the same addresses. A Member who holds no Vote on the Solution is answered\nthe same as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's\nVote stays. A Vote on a Hidden Solution stays, and counts again once it is shown.",
+        "operationId": "withdrawVoteOnSolution",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was withdrawn, or there was none, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "AddressForm": {
+        "type": "object",
+        "description": "What the block on a Solution's page posts, which says that it addresses another Problem.",
+        "properties": {
+          "problem": {
+            "type": "string",
+            "description": "The public number of the Problem, from 1. Blank, missing, or no number the site gives, it\nis no Problem chosen."
+          }
+        }
+      },
       "AddressedProblem": {
         "type": "object",
         "description": "A **Problem** a **Solution** addresses.",
@@ -3626,7 +4229,7 @@
       },
       "Category": {
         "type": "object",
-        "description": "A **Category**: one of the subjects maintainers define, which a Problem is filed under.",
+        "description": "A **Category**: one of the subjects maintainers define, which a Problem or a Solution is\nfiled under.",
         "required": [
           "slug",
           "name"
@@ -3706,6 +4309,29 @@
           "usernameFolded": {
             "type": "string",
             "description": "The Username's folded form, which the address of the Member's **Public page** spells:\nlowercased, accents removed, ñ read as n (ADR 0013, ADR 0021)."
+          }
+        }
+      },
+      "FirstProblem": {
+        "type": "object",
+        "description": "The **Problem** a **Solution's** card names: its title and what its address is built from.",
+        "required": [
+          "number",
+          "title",
+          "slug"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The public number its address carries, from 1 (ADR 0018)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, as `Problem` carries it."
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -3859,7 +4485,7 @@
               "string",
               "null"
             ],
-            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of\nProblems ordered by Votes; `problema-<number>`, the page of the Problem with that\nnumber, written in digits with no leading zero; `solucion-para-<number>`, the block on\nthat page that proposes a Solution; or `solucion-<number>`, the page of the Solution with\nthat number. It is a code, never an address. Any other value is ignored, never refused.\nWithout one on the list, the destination of the login attempt this browser's code replaces\nis kept, else the home page."
+            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of\nProblems ordered by Votes; `problema-<number>`, the page of the Problem with that\nnumber, written in digits with no leading zero; `solucion-para-<number>`, the block on\nthat page that proposes a Solution; `solucion-<number>`, the page of the Solution with\nthat number; `otro-problema-<number>`, the block on that page that says it addresses\nanother Problem; or `publicar-solucion`, the form a Member posts a Solution with from no\nProblem's page. It is a code, never an address. Any other value is ignored, never refused.\nWithout one on the list, the destination of the login attempt this browser's code replaces\nis kept, else the home page."
           },
           "email": {
             "type": "string",
@@ -4067,10 +4693,23 @@
                 "repository",
                 "whereToUse",
                 "postedBy",
+                "votes",
+                "votedByMe",
+                "problemCount",
+                "firstProblem",
+                "categories",
+                "tags",
                 "createdAt",
                 "updatedAt"
               ],
               "properties": {
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  },
+                  "description": "The **Categories** it is filed under, one to three, in the list's order: its own, whatever\nthose of the Problems it addresses; none for a Solution posted before Solutions had them,\nuntil its poster edits it."
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",
@@ -4079,6 +4718,17 @@
                 "excerpt": {
                   "type": "string",
                   "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+                },
+                "firstProblem": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FirstProblem",
+                      "description": "The one of them it was said to address first; null when there is none."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "id": {
                   "type": "string",
@@ -4104,6 +4754,12 @@
                     }
                   ]
                 },
+                "problemCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many **Problems** it addresses that anyone can see, from 0.",
+                  "minimum": 0
+                },
                 "repository": {
                   "$ref": "#/components/schemas/Repository",
                   "description": "Its **Repository**, as its host described it when the Solution was posted."
@@ -4112,10 +4768,27 @@
                   "type": "string",
                   "description": "The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the\ncurrent name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and\nempty when the name leaves nothing usable (ADR 0018)."
                 },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The display form of each **Tag** it carries, at most six, alphabetical by folded form:\ncapitals and accents do not move a Tag."
+                },
                 "updatedAt": {
                   "type": "string",
                   "format": "date-time",
                   "description": "RFC 3339."
+                },
+                "votedByMe": {
+                  "type": "boolean",
+                  "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
+                },
+                "votes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the\nSolution, whatever Problem it is listed for, and count on no Problem.",
+                  "minimum": 0
                 },
                 "whereToUse": {
                   "type": [
@@ -4185,7 +4858,7 @@
       },
       "PostingState": {
         "type": "object",
-        "description": "Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells\nthem before they write. Both fields are null when they may.",
+        "description": "Whether the **Member** asking may post a **Problem** now, or a **Solution** on the read about\nthose, so the form tells them before they write. Both fields are null when they may.",
         "required": [
           "refusal",
           "wait"
@@ -4206,7 +4879,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Wait",
-                "description": "How long until one more Problem fits, for a cap; null otherwise."
+                "description": "How long until one more fits, for a cap; null otherwise."
               },
               {
                 "type": "null"
@@ -4594,7 +5267,7 @@
             "items": {
               "$ref": "#/components/schemas/ProblemSolution"
             },
-            "description": "Every Solution anyone can see that addresses the Problem, the one it was said of first\nleading."
+            "description": "Every Solution anyone can see that addresses the Problem, most **Votes** first and,\namong equal counts, the one it was said of first leading."
           }
         }
       },
@@ -4612,7 +5285,8 @@
           "createdAt",
           "updatedAt",
           "votes",
-          "votedByMe"
+          "votedByMe",
+          "solutionCount"
         ],
         "properties": {
           "createdAt": {
@@ -4655,6 +5329,12 @@
           "slug": {
             "type": "string",
             "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
+          },
+          "solutionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Solutions** anyone can see address it, from 0.",
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -4711,7 +5391,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProposedSolution",
-                "description": "The Solution the Repository already is, which the step offers to say addresses this\nProblem, in place of the form; null for a Repository that is none yet. On the refusal\n`ya-atiende` it is the one that does already."
+                "description": "The Solution the Repository already is; null when it is none yet, and on the refusals\n`repositorio-vencido` and `solucion-no-disponible`. In a proposal for a Problem, the Member\nis asked to confirm that this Solution addresses that Problem, instead of filling in the\nform; on the refusal `ya-atiende`, it already does. In a proposal with no Problem, there is\nnothing to fill in either: the Member goes on at this Solution's page."
               },
               {
                 "type": "null"
@@ -4969,7 +5649,7 @@
       },
       "RepositoryCheckForm": {
         "type": "object",
-        "description": "What the block \"Proponer una Solución\" on a Problem's page posts.",
+        "description": "What the first step posts: the block \"Proponer una Solución\" on a Problem's page, and the page\nthat starts from the Repository.",
         "properties": {
           "repository": {
             "type": "string",
@@ -4990,11 +5670,22 @@
               "hidden",
               "editedAt",
               "problems",
-              "problemCount",
               "images",
-              "imageAdding"
+              "imageAdding",
+              "addressing"
             ],
             "properties": {
+              "addressing": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PostingState",
+                    "description": "Whether the logged-in **Member** asking may say that it addresses one more **Problem**,\nwhoever posted it: `blocked`, or the cap on such statements, `perMinute`, `firstDay` or\n`perDay`, with its wait. Null when nobody is logged in, and on a **Hidden** Solution, which\nnobody may say it of."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "description": {
                 "type": "string",
                 "description": "The whole text, line breaks included."
@@ -5033,11 +5724,6 @@
                 "type": "boolean",
                 "description": "Whether the logged-in **Member** asking posted it; false when nobody is logged in."
               },
-              "problemCount": {
-                "type": "integer",
-                "description": "How many `problems` there are, from 0, which the page that confirms its removal says.",
-                "minimum": 0
-              },
               "problems": {
                 "type": "array",
                 "items": {
@@ -5054,6 +5740,13 @@
         "type": "object",
         "description": "What the edit form of a Solution posts. The Repository is never edited, so the form has no\nfield for it, and one sent all the same is ignored.",
         "properties": {
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "\"¿De qué trata?\": the slug of each **Category** ticked, the field repeated once per box.\nOne to three are required, and \"otro\" goes alone; a slug the list does not hold counts as\nnot ticked."
+          },
           "description": {
             "type": "string",
             "description": "The description: at most 5,000 characters, once cleaned."
@@ -5061,6 +5754,10 @@
           "name": {
             "type": "string",
             "description": "The name: at most 120 characters, once cleaned."
+          },
+          "tags": {
+            "type": "string",
+            "description": "The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to\n30 letters, digits, single spaces or hyphens. Empty or missing is none."
           },
           "where_to_use": {
             "type": "string",
@@ -5072,6 +5769,13 @@
         "type": "object",
         "description": "What the form \"Proponer una Solución\", the second step, posts.",
         "properties": {
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "\"¿De qué trata?\": the slug of each **Category** ticked, the field repeated once per box.\nOne to three are required, and \"otro\" goes alone; a slug the list does not hold counts as\nnot ticked."
+          },
           "description": {
             "type": "string",
             "description": "The description: at most 5,000 characters, once cleaned."
@@ -5083,6 +5787,10 @@
           "repository": {
             "type": "string",
             "description": "The address of the Repository, as the first step's `Location` carries it in\n`repositorio`, or in any form the first step accepts. It only finds the Member's check\nof it: what is stored of the Repository is what its host answered then."
+          },
+          "tags": {
+            "type": "string",
+            "description": "The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to\n30 letters, digits, single spaces or hyphens. Empty or missing is none."
           },
           "where_to_use": {
             "type": "string",
@@ -5098,7 +5806,8 @@
           {
             "type": "object",
             "required": [
-              "category"
+              "category",
+              "tag"
             ],
             "properties": {
               "category": {
@@ -5111,11 +5820,51 @@
                     "type": "null"
                   }
                 ]
+              },
+              "tag": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The display form of the **Tag** the list was narrowed by, whatever spelling was asked\nfor; null when it was not."
               }
             }
           }
         ],
         "description": "One page of the list of every **Solution**, and what narrowed it."
+      },
+      "SolutionPostingState": {
+        "type": "object",
+        "description": "Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and\nwhat its form needs before it has a **Problem**.",
+        "required": [
+          "posting",
+          "checksWait",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "description": "Every Category, in the list's order."
+          },
+          "checksWait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Wait",
+                "description": "How long until one more check of a Repository fits, once the Member made 20 in the last\nday; null otherwise, and to a Blocked Member. It closes the first step alone: a check\nalready made still serves the second."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "posting": {
+            "$ref": "#/components/schemas/PostingState",
+            "description": "Whether one more Solution fits, which closes both steps when it does not."
+          }
+        }
       },
       "SolutionSearchResults": {
         "allOf": [
@@ -5156,7 +5905,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The slug of each **Category** whose list of Solutions holds at least one: a Solution\nanyone can see addresses a Problem anyone can see that is filed under it. In the order\nof the list of Categories. A Category not among them has an empty list."
+            "description": "The slug of each **Category** whose list of Solutions holds at least one: a Solution\nanyone can see is filed under it. In the order of the list of Categories. A Category not\namong them has an empty list."
           },
           "solutions": {
             "type": "array",
@@ -5204,10 +5953,23 @@
           "repository",
           "whereToUse",
           "postedBy",
+          "votes",
+          "votedByMe",
+          "problemCount",
+          "firstProblem",
+          "categories",
+          "tags",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "description": "The **Categories** it is filed under, one to three, in the list's order: its own, whatever\nthose of the Problems it addresses; none for a Solution posted before Solutions had them,\nuntil its poster edits it."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -5216,6 +5978,17 @@
           "excerpt": {
             "type": "string",
             "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+          },
+          "firstProblem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FirstProblem",
+                "description": "The one of them it was said to address first; null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",
@@ -5241,6 +6014,12 @@
               }
             ]
           },
+          "problemCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Problems** it addresses that anyone can see, from 0.",
+            "minimum": 0
+          },
           "repository": {
             "$ref": "#/components/schemas/Repository",
             "description": "Its **Repository**, as its host described it when the Solution was posted."
@@ -5249,10 +6028,27 @@
             "type": "string",
             "description": "The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the\ncurrent name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and\nempty when the name leaves nothing usable (ADR 0018)."
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The display form of each **Tag** it carries, at most six, alphabetical by folded form:\ncapitals and accents do not move a Tag."
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the\nSolution, whatever Problem it is listed for, and count on no Problem.",
+            "minimum": 0
           },
           "whereToUse": {
             "type": [
@@ -5260,6 +6056,67 @@
               "null"
             ],
             "description": "**Where to use it**: an `https` address the site never fetched; null when its poster gave\nnowhere."
+          }
+        }
+      },
+      "StandaloneSolutionForm": {
+        "type": "object",
+        "description": "What the second step of posting a Solution that starts from its Repository posts: the form of\nthe second step on a Problem's page, and the Problem: the number of one on the site, or the\ntitle, the description and the Place of a new one. `problem_section` says which when both are sent.",
+        "properties": {
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "\"¿De qué trata?\": the slug of each **Category** ticked, the field repeated once per box.\nOne to three are required, and \"otro\" goes alone; a slug the list does not hold counts as\nnot ticked."
+          },
+          "description": {
+            "type": "string",
+            "description": "The description: at most 5,000 characters, once cleaned."
+          },
+          "filled_from": {
+            "type": "string",
+            "description": "The public number of the Problem whose Categories and Tags the form was last filled in with,\nwhich only travels back to the form, so that it does not fill them in twice."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name: at most 120 characters, once cleaned."
+          },
+          "problem": {
+            "type": "string",
+            "description": "The public number of the one Problem it addresses, from 1. Blank, missing, or no number the\nsite gives, it is no Problem chosen."
+          },
+          "problem_description": {
+            "type": "string",
+            "description": "The description of the new Problem, required with its title: at most 5,000 characters, once\ncleaned."
+          },
+          "problem_place": {
+            "type": "string",
+            "description": "The Place of the new Problem: at most 80 characters, once cleaned; blank or missing for none."
+          },
+          "problem_section": {
+            "type": "string",
+            "description": "Which of the two the form shows: `new`, the fields of a new Problem, and `problem` is\nignored; or `search`, the search of those on the site, and the fields of a new one are. What\nis ignored travels back to the form with the rest. Missing or anything else, a new Problem is\ntold by its fields, and one beside `problem` is refused."
+          },
+          "problem_title": {
+            "type": "string",
+            "description": "The title of a new Problem, posted with the Solution and addressed by it, filed under the\nsame Categories and carrying the same Tags: at most 120 characters, once cleaned. Required\nwhen `problem_section` is `new`, or, with none, when any field of a new Problem is filled in:\nthe three blank or missing are then no new Problem."
+          },
+          "q": {
+            "type": "string",
+            "description": "The words last searched for that Problem, which only travel back to the form."
+          },
+          "repository": {
+            "type": "string",
+            "description": "The address of the Repository, as in `SolutionForm`."
+          },
+          "tags": {
+            "type": "string",
+            "description": "The **Tags**, as typed, separated by commas; at most six once repeats are merged, each 2 to\n30 letters, digits, single spaces or hyphens. Empty or missing is none."
+          },
+          "where_to_use": {
+            "type": "string",
+            "description": "Where to use it, as in `SolutionForm`."
           }
         }
       },
@@ -5275,11 +6132,23 @@
       },
       "VoteForm": {
         "type": "object",
-        "description": "What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.",
+        "description": "What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw\none.",
         "properties": {
+          "categoria": {
+            "type": "string",
+            "description": "With a `desde` that names a list, the slug of the **Category** that narrows it. The browser\nis sent back to the list so narrowed."
+          },
           "desde": {
             "type": "string",
-            "description": "Where the pill was pressed, which the browser is sent back to: `lista` (the list,\nnewest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the\n**Problem's** own page."
+            "description": "Where the pill was pressed, which the browser is sent back to: `lista` (the list of the\npost's kind, newest first), `mas-votados` (that list by **Votes**) or `inicio` (the home\npage). Any other value, or none, is the post's own page."
+          },
+          "etiqueta": {
+            "type": "string",
+            "description": "The **Tag** that narrows that list, in the same way."
+          },
+          "pagina": {
+            "type": "string",
+            "description": "The page of that list the pill was on. Anything but a number from 2 is the first."
           }
         }
       },

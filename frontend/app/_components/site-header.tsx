@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { currentMember } from "@/lib/api/members";
 import { MemberMenu } from "./member-menu";
 import { currentList, currentSearchedWords } from "@/lib/request-context";
+import { listPath } from "@/lib/list-address";
 import { solutionListPath } from "@/lib/solution-list-address";
 import {
   SEARCHED_WORDS_MAX,
@@ -10,14 +11,14 @@ import {
   SEARCH_PATH,
 } from "@/lib/searched-words";
 
-// "Problemas" leads to `/`, the list of Problems, which is also the way home, and "Soluciones" to
-// the list of Solutions; the link of the list being read is marked as the current page (spec
-// #383). Then a search box: a GET form that works without JavaScript (ADR 0001), holding the words
-// searched on /buscar, which takes the header's free room. Logged out, or with a Pending login, the
-// header ends with the login page; logged in, with the Member menu. "Publicar un Problema" is not
-// in the row: the headers of the lists of Problems offer it to everyone, and the Member menu to a
-// Member on every page. The site's name is not here: it is in every page's title and in the
-// footer.
+// "Problemas" leads to the list of Problems and "Soluciones" to the list of Solutions; the link of
+// the list being read is marked as the current page (spec #383), and neither on the home page. Then
+// a search box: a GET form that works without JavaScript (ADR 0001), holding the words searched on
+// /buscar, which takes the header's free room. Logged out, or with a Pending login, the header ends
+// with the login page; logged in, with the Member menu. "Publicar un Problema" and "Publicar una
+// Solución" are not in the row: the headers of both lists and the home page offer them to everyone,
+// and the Member menu to a Member on every page. The site's name is not here: it is in every page's
+// title and in the footer, where it leads home.
 export async function SiteHeader() {
   const [member, searchedWords, list, t] = await Promise.all([
     currentMember(),
@@ -31,7 +32,7 @@ export async function SiteHeader() {
     list === linked ? ("page" as const) : undefined;
   return (
     <header className="site-header">
-      <Link href="/" aria-current={current("problems")}>
+      <Link href={listPath()} aria-current={current("problems")}>
         {t("problems")}
       </Link>
       <Link href={solutionListPath()} aria-current={current("solutions")}>

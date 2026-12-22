@@ -1,19 +1,16 @@
-use super::ports::ProblemRepository;
+use super::ports::TagRepository;
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
 /// A maintainer forgets the refusal of `tag` (spec #311), so a refusal made by mistake is not
-/// permanent: a **Member** may type it again. It puts the **Tag** back on no **Problem**.
+/// permanent: a **Member** may type it again. It puts the **Tag** back on no post.
 /// Answers whether it was refused.
 ///
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed; nothing changed.
-pub async fn allow_tag<P: ProblemRepository>(
-    problems: &P,
-    tag: &Tag,
-) -> Result<bool, RepositoryError> {
-    problems.allow_tag(tag).await
+pub async fn allow_tag<T: TagRepository>(tag_pool: &T, tag: &Tag) -> Result<bool, RepositoryError> {
+    tag_pool.allow(tag).await
 }
 
 #[cfg(test)]

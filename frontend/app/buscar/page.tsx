@@ -9,6 +9,7 @@ import { SolutionList } from "@/components/solution-list";
 import type { ProblemSearchResults } from "@/lib/api/problems";
 import type { SolutionSearchResults } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { listPath } from "@/lib/list-address";
 import { pageNumber } from "@/lib/page-number";
 import {
   type KindResults,
@@ -103,9 +104,9 @@ export async function generateMetadata({
       : t("emptyTitle"),
     // Every search is a page of its own, endlessly many: search engines index none of them and
     // follow their links to the Problems and the Solutions (ADR 0018), with the canonical at the
-    // home list.
+    // list of Problems.
     robots: { index: false, follow: true },
-    alternates: { canonical: "/" },
+    alternates: { canonical: listPath() },
   };
 }
 
@@ -234,17 +235,19 @@ export default async function SearchPage({
           {similar && (
             <p className="search-similar">{t("similar", { query })}</p>
           )}
-          {/* A Problem's pill, pressed here, sends no `desde`, so the API lands on the Problem's
-              page: returning to /buscar would put the words searched among the places a Vote
-              returns to. Logged out, it leads to the login that comes back to that Problem. A
-              Solution's card has no pill. */}
+          {/* A pill, pressed here, sends no `desde`, so the API lands on the post's own page:
+              returning to /buscar would put the words searched among the places a Vote
+              returns to. Logged out, it leads to the login that comes back to that post. */}
           {shown.kind === "problems" ? (
             <ProblemList
               problems={shown.results.items}
               loggedIn={member !== null}
             />
           ) : (
-            <SolutionList solutions={shown.results.items} />
+            <SolutionList
+              solutions={shown.results.items}
+              loggedIn={member !== null}
+            />
           )}
           <PageLinks
             page={page}

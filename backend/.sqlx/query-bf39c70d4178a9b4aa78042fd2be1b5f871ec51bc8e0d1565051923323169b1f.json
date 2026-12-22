@@ -1,0 +1,180 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, number, name, description, host, path, licence, where_to_use,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            false AS \"posted_by_me!\", false AS \"hidden!\", false AS \"may_withdraw!\", created_at,\n            updated_at, edited_at FROM solutions WHERE hidden_at IS NULL AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_categories\n                WHERE solution_id = solutions.id AND category_slug = $3))\n         AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id\n                WHERE solution_id = solutions.id AND folded = $4))\n         ORDER BY CASE WHEN $5 THEN (SELECT count(*) FROM solution_votes\n                WHERE solution_id = solutions.id) END DESC NULLS LAST, created_at DESC, id DESC\n         LIMIT $1 OFFSET $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "host"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "licence",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "licence"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "where_to_use",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "where_to_use"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "posted_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "posted_by_me!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "may_withdraw!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "edited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "edited_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "bf39c70d4178a9b4aa78042fd2be1b5f871ec51bc8e0d1565051923323169b1f"
+}

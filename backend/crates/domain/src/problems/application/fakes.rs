@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, RemovedVotes, Removing, Revision, TagRepository, TaggedPosts, VoteRepository,
+    VotedProblem, Voting,
 };
 use super::post_problem::{PostProblemError, PostingRequest, ProblemPosted, post_problem};
 use super::vote_request::VoteRequest;
@@ -57,6 +58,49 @@ pub const CATEGORIES: [&str; 12] = [
     "otro",
 ];
 
+/// The rows of the **Tags** and the log of those created, as the repository of either kind of post
+/// keeps them.
+#[derive(Default)]
+pub struct TagRows {
+    /// The folded form of each **Tag** that has a row.
+    pub folded: RefCell<BTreeSet<String>>,
+    /// The log of **Tags** created: who created one, and when.
+    pub creations: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+}
+
+impl TagRows {
+    /// Whether the **Tags** of `tags` the cap counts that have no row fit `cap` for
+    /// `member_id`; if so, gives each a row and logs it as created by them at `now`, and gives
+    /// a row, logging nothing, to each Tag reached by a merge that has none.
+    pub fn create(
+        &self,
+        tags: &Tags,
+        member_id: MemberId,
+        cap: &NewTagCap,
+        now: OffsetDateTime,
+    ) -> Result<(), TagCapReached> {
+        let new: Vec<String> = tags
+            .countable()
+            .map(Tag::folded)
+            .filter(|folded| !self.folded.borrow().contains(*folded))
+            .map(str::to_owned)
+            .collect();
+        let created: Vec<_> = self
+            .creations
+            .borrow()
+            .iter()
+            .filter(|(by, at)| *by == member_id && *at > cap.counted_after())
+            .map(|(_, at)| *at)
+            .collect();
+        cap.judge(&created, new.len())?;
+        let mut rows = self.folded.borrow_mut();
+        rows.extend(tags.as_slice().iter().map(|tag| tag.folded().to_owned()));
+        let mut log = self.creations.borrow_mut();
+        log.extend(new.iter().map(|_| (member_id, now)));
+        Ok(())
+    }
+}
+
 /// The state of each **Problem**, by number, the ones **Members** posted, the **Votes**,
 /// **Reports** and **Images** on them and the records of the **Removed** ones, kept in memory. It can be told
 /// to fail, and that a **Member** left the site.
@@ -65,15 +109,14 @@ pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, ProblemState>>,
     posts: RefCell<Vec<Post>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
+    /// Held only for the removal of a **Member's**, which takes those of both kinds.
+    votes_on_solutions: RefCell<Vec<(i64, MemberId)>>,
     reports: RefCell<Vec<i64>>,
     records: RefCell<Vec<RemovalRecord>>,
     /// The key of each **Image**, by the number of the **Problem** it is on.
     images: RefCell<Vec<(i64, ImageKey)>>,
     edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
-    /// The folded form of each **Tag** that has a row.
-    tags: RefCell<BTreeSet<String>>,
-    /// The log of **Tags** created: who created one, and when.
-    tag_creations: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+    tag_rows: TagRows,
     /// The folded forms refused.
     refused_tags: RefCell<BTreeSet<String>>,
     /// The display form of the **Tag** each folded form stands for, by a merge.
@@ -100,6 +143,14 @@ impl InMemoryProblems {
     /// state.
     pub fn with_vote(self, number: i64, member_id: MemberId) -> Self {
         self.votes.borrow_mut().push((number, member_id));
+        self
+    }
+
+    /// Keeps a **Vote** by `member_id` on the **Solution** numbered `number`.
+    pub fn with_vote_on_solution(self, number: i64, member_id: MemberId) -> Self {
+        self.votes_on_solutions
+            .borrow_mut()
+            .push((number, member_id));
         self
     }
 
@@ -146,15 +197,21 @@ impl InMemoryProblems {
         self.votes.borrow().clone()
     }
 
+    /// Each **Vote** kept on a **Solution**, as its number and who holds it.
+    pub fn votes_on_solutions(&self) -> Vec<(i64, MemberId)> {
+        self.votes_on_solutions.borrow().clone()
+    }
+
     /// Keeps a row for the **Tag** folded as `folded`, whether or not a **Problem** carries it.
     pub fn with_tag(self, folded: &str) -> Self {
-        self.tags.borrow_mut().insert(folded.to_owned());
+        self.tag_rows.folded.borrow_mut().insert(folded.to_owned());
         self
     }
 
     /// Logs a **Tag** created by `member_id` at `created_at`.
     pub fn with_tag_created(self, member_id: MemberId, created_at: OffsetDateTime) -> Self {
-        self.tag_creations
+        self.tag_rows
+            .creations
             .borrow_mut()
             .push((member_id, created_at));
         self
@@ -162,12 +219,12 @@ impl InMemoryProblems {
 
     /// The folded form of each **Tag** that has a row, in order.
     pub fn tags(&self) -> Vec<String> {
-        self.tags.borrow().iter().cloned().collect()
+        self.tag_rows.folded.borrow().iter().cloned().collect()
     }
 
     /// The log of **Tags** created, in the order they were logged.
     pub fn tag_creations(&self) -> Vec<(MemberId, OffsetDateTime)> {
-        self.tag_creations.borrow().clone()
+        self.tag_rows.creations.borrow().clone()
     }
 
     /// Records the folded form `folded` as refused, as `tag refuse` does.
@@ -202,37 +259,6 @@ impl InMemoryProblems {
             .collect()
     }
 
-    /// Whether the **Tags** of `tags` the cap counts that have no row fit `cap` for
-    /// `member_id`; if so, gives each a row and logs it as created by them at `now`, and gives
-    /// a row, logging nothing, to each Tag reached by a merge that has none.
-    fn create_tags(
-        &self,
-        tags: &Tags,
-        member_id: MemberId,
-        cap: &NewTagCap,
-        now: OffsetDateTime,
-    ) -> Result<(), TagCapReached> {
-        let new: Vec<String> = tags
-            .countable()
-            .map(Tag::folded)
-            .filter(|folded| !self.tags.borrow().contains(*folded))
-            .map(str::to_owned)
-            .collect();
-        let created: Vec<_> = self
-            .tag_creations
-            .borrow()
-            .iter()
-            .filter(|(by, at)| *by == member_id && *at > cap.counted_after())
-            .map(|(_, at)| *at)
-            .collect();
-        cap.judge(&created, new.len())?;
-        let mut rows = self.tags.borrow_mut();
-        rows.extend(tags.as_slice().iter().map(|tag| tag.folded().to_owned()));
-        let mut log = self.tag_creations.borrow_mut();
-        log.extend(new.iter().map(|_| (member_id, now)));
-        Ok(())
-    }
-
     /// Deletes the row of each **Tag** of `candidates`, every one when `None`, that no
     /// **Problem** carries, and answers how many: an edit and a removal pass the Tags they took
     /// off, as the adapter deletes only those, and the cleanup passes `None`.
@@ -243,7 +269,7 @@ impl InMemoryProblems {
             .iter()
             .flat_map(|post| folded(&post.tags))
             .collect();
-        let mut tags = self.tags.borrow_mut();
+        let mut tags = self.tag_rows.folded.borrow_mut();
         let before = tags.len();
         tags.retain(|tag| {
             carried.contains(tag) || candidates.is_some_and(|taken_off| !taken_off.contains(tag))
@@ -338,12 +364,16 @@ impl InMemoryProblems {
 
     /// The **Problem** numbered `number` if anyone can see it, or why a **Vote** on it by
     /// `member_id` changes nothing.
-    fn votable(&self, number: i64, member_id: MemberId) -> Result<VotedProblem, Voting> {
+    fn votable(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<VotedProblem, Voting<VotedProblem>> {
         if self.departed.borrow().contains(&member_id) {
             return Err(Voting::NoMember);
         }
         if self.states.borrow().get(&number) != Some(&ProblemState::Shown) {
-            return Err(Voting::NoProblem);
+            return Err(Voting::NoPost);
         }
         let title = self
             .posts
@@ -430,7 +460,7 @@ impl ProblemRepository for InMemoryProblems {
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
         let created_at = problem.created_at();
-        if let Err(reached) = self.create_tags(tags, posted_by, new_tags, created_at) {
+        if let Err(reached) = self.tag_rows.create(tags, posted_by, new_tags, created_at) {
             return Ok(Posting::TagCapReached(reached));
         }
         let number = self.next_number();
@@ -560,7 +590,10 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(duplicate) = duplicate {
             return Ok(Editing::Duplicate(duplicate.number));
         }
-        if let Err(reached) = self.create_tags(revision.tags, edited_by, new_tags, edited_at) {
+        if let Err(reached) = self
+            .tag_rows
+            .create(revision.tags, edited_by, new_tags, edited_at)
+        {
             return Ok(Editing::TagCapReached(reached));
         }
         let stored = &posts[index].problem;
@@ -581,110 +614,6 @@ impl ProblemRepository for InMemoryProblems {
         drop(posts);
         self.drop_unused_tags(Some(&taken_off));
         Ok(Editing::Edited)
-    }
-
-    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError> {
-        self.check()?;
-        let merged: Vec<(String, Tag)> = typed
-            .iter()
-            .filter_map(|tag| {
-                let display = self.merged_tags.borrow().get(tag.folded()).cloned()?;
-                Some((tag.folded().to_owned(), Tag::new(&display).unwrap()))
-            })
-            .collect();
-        let named: BTreeSet<&str> = typed
-            .iter()
-            .chain(merged.iter().map(|(_, target)| target))
-            .map(Tag::folded)
-            .collect();
-        let refused: Vec<String> = self
-            .refused_tags
-            .borrow()
-            .iter()
-            .filter(|folded| named.contains(folded.as_str()))
-            .cloned()
-            .collect();
-        Ok(TagRulings::new(refused, merged))
-    }
-
-    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError> {
-        self.check()?;
-        let mut touched = 0;
-        for post in self.posts.borrow_mut().iter_mut() {
-            let before = post.tags.len();
-            post.tags.retain(|display| !displays_as(display, tag));
-            touched += u64::from(post.tags.len() != before);
-        }
-        self.tags.borrow_mut().remove(tag.folded());
-        self.refused_tags
-            .borrow_mut()
-            .insert(tag.folded().to_owned());
-        Ok(touched)
-    }
-
-    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError> {
-        self.check()?;
-        Ok(self.refused_tags.borrow_mut().remove(tag.folded()))
-    }
-
-    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError> {
-        self.check()?;
-        let mut touched = 0;
-        for post in self.posts.borrow_mut().iter_mut() {
-            if let Some(first) = post
-                .tags
-                .iter()
-                .position(|display| displays_as(display, from))
-            {
-                touched += 1;
-                post.tags[first] = into.display().to_owned();
-                let mut seen = false;
-                post.tags.retain(|display| {
-                    let repeat = seen && displays_as(display, into);
-                    seen |= displays_as(display, into);
-                    !repeat
-                });
-            }
-            for display in post
-                .tags
-                .iter_mut()
-                .filter(|display| displays_as(display, into))
-            {
-                into.display().clone_into(display);
-            }
-        }
-        let mut tags = self.tags.borrow_mut();
-        if touched > 0 {
-            tags.insert(into.folded().to_owned());
-        }
-        let mut merged = self.merged_tags.borrow_mut();
-        merged.remove(into.folded());
-        for target in merged.values_mut() {
-            if displays_as(target, from) || displays_as(target, into) {
-                into.display().clone_into(target);
-            }
-        }
-        if from != into {
-            tags.remove(from.folded());
-            merged.insert(from.folded().to_owned(), into.display().to_owned());
-        }
-        Ok(touched)
-    }
-
-    async fn forget_tag_creations_before(
-        &self,
-        before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        self.check()?;
-        drop_where(&mut self.tag_creations.borrow_mut(), |(_, at)| {
-            *at <= before
-        });
-        Ok(())
-    }
-
-    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError> {
-        self.check()?;
-        Ok(self.drop_unused_tags(None))
     }
 
     async fn forget_posters_before(
@@ -739,6 +668,118 @@ impl ProblemRepository for InMemoryProblems {
     }
 }
 
+impl TagRepository for InMemoryProblems {
+    async fn rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError> {
+        self.check()?;
+        let merged: Vec<(String, Tag)> = typed
+            .iter()
+            .filter_map(|tag| {
+                let display = self.merged_tags.borrow().get(tag.folded()).cloned()?;
+                Some((tag.folded().to_owned(), Tag::new(&display).unwrap()))
+            })
+            .collect();
+        let named: BTreeSet<&str> = typed
+            .iter()
+            .chain(merged.iter().map(|(_, target)| target))
+            .map(Tag::folded)
+            .collect();
+        let refused: Vec<String> = self
+            .refused_tags
+            .borrow()
+            .iter()
+            .filter(|folded| named.contains(folded.as_str()))
+            .cloned()
+            .collect();
+        Ok(TagRulings::new(refused, merged))
+    }
+
+    async fn refuse(&self, tag: &Tag) -> Result<TaggedPosts, RepositoryError> {
+        self.check()?;
+        let mut touched = 0;
+        for post in self.posts.borrow_mut().iter_mut() {
+            let before = post.tags.len();
+            post.tags.retain(|display| !displays_as(display, tag));
+            touched += u64::from(post.tags.len() != before);
+        }
+        self.tag_rows.folded.borrow_mut().remove(tag.folded());
+        self.refused_tags
+            .borrow_mut()
+            .insert(tag.folded().to_owned());
+        Ok(problems_alone(touched))
+    }
+
+    async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError> {
+        self.check()?;
+        Ok(self.refused_tags.borrow_mut().remove(tag.folded()))
+    }
+
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<TaggedPosts, RepositoryError> {
+        self.check()?;
+        let mut touched = 0;
+        for post in self.posts.borrow_mut().iter_mut() {
+            if let Some(first) = post
+                .tags
+                .iter()
+                .position(|display| displays_as(display, from))
+            {
+                touched += 1;
+                post.tags[first] = into.display().to_owned();
+                let mut seen = false;
+                post.tags.retain(|display| {
+                    let repeat = seen && displays_as(display, into);
+                    seen |= displays_as(display, into);
+                    !repeat
+                });
+            }
+            for display in post
+                .tags
+                .iter_mut()
+                .filter(|display| displays_as(display, into))
+            {
+                into.display().clone_into(display);
+            }
+        }
+        let mut tags = self.tag_rows.folded.borrow_mut();
+        if touched > 0 {
+            tags.insert(into.folded().to_owned());
+        }
+        let mut merged = self.merged_tags.borrow_mut();
+        merged.remove(into.folded());
+        for target in merged.values_mut() {
+            if displays_as(target, from) || displays_as(target, into) {
+                into.display().clone_into(target);
+            }
+        }
+        if from != into {
+            tags.remove(from.folded());
+            merged.insert(from.folded().to_owned(), into.display().to_owned());
+        }
+        Ok(problems_alone(touched))
+    }
+
+    async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
+        self.check()?;
+        drop_where(&mut self.tag_rows.creations.borrow_mut(), |(_, at)| {
+            *at <= before
+        });
+        Ok(())
+    }
+
+    async fn delete_unused(&self) -> Result<u64, RepositoryError> {
+        self.check()?;
+        Ok(self.drop_unused_tags(None))
+    }
+}
+
+/// `problems` **Problems** and no **Solution**: what a command on a **Tag** acted on here, since
+/// this fake holds Problems alone.
+pub const fn problems_alone(problems: u64) -> TaggedPosts {
+    TaggedPosts {
+        problems,
+        solutions: 0,
+    }
+}
+
 /// Whether `display` is a display form of `tag`, in any spelling.
 fn displays_as(display: &str, tag: &Tag) -> bool {
     fold_all(display) == tag.folded()
@@ -776,7 +817,7 @@ impl VoteRepository for InMemoryProblems {
         number: i64,
         member_id: MemberId,
         _cast_at: OffsetDateTime,
-    ) -> Result<Voting, RepositoryError> {
+    ) -> Result<Voting<VotedProblem>, RepositoryError> {
         self.check()?;
         let problem = match self.votable(number, member_id) {
             Ok(problem) => problem,
@@ -789,7 +830,11 @@ impl VoteRepository for InMemoryProblems {
         Ok(Voting::Done(problem))
     }
 
-    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError> {
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<VotedProblem>, RepositoryError> {
         self.check()?;
         let problem = match self.votable(number, member_id) {
             Ok(problem) => problem,
@@ -801,12 +846,19 @@ impl VoteRepository for InMemoryProblems {
         Ok(Voting::Done(problem))
     }
 
-    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError> {
+    async fn remove_every_vote_of(
+        &self,
+        member_id: MemberId,
+    ) -> Result<RemovedVotes, RepositoryError> {
         self.check()?;
-        let mut votes = self.votes.borrow_mut();
-        let before = votes.len();
-        votes.retain(|(_, voter)| *voter != member_id);
-        Ok(u64::try_from(before - votes.len()).unwrap())
+        Ok(RemovedVotes {
+            on_problems: drop_where(&mut self.votes.borrow_mut(), |(_, voter)| {
+                *voter == member_id
+            }),
+            on_solutions: drop_where(&mut self.votes_on_solutions.borrow_mut(), |(_, voter)| {
+                *voter == member_id
+            }),
+        })
     }
 }
 
@@ -848,7 +900,15 @@ pub fn betos_problem() -> InMemoryProblems {
         tags: "",
     };
     let operator = InMemoryOperator::default();
-    block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();
+    block_on(post_problem(
+        &site(),
+        &problems,
+        &problems,
+        &operator,
+        posting,
+        NOW,
+    ))
+    .unwrap();
     problems
 }
 
@@ -876,6 +936,7 @@ pub fn ana_posts_tagged(
     let days = i64::try_from(seed).unwrap();
     block_on(post_problem(
         &site(),
+        problems,
         problems,
         &operator,
         posting,

@@ -50,17 +50,28 @@ impl ProblemForm {
     }
 }
 
-/// What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.
+/// What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw
+/// one.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct VoteForm {
-    /// Where the pill was pressed, which the browser is sent back to: `lista` (the list,
-    /// newest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the
-    /// **Problem's** own page.
+    /// Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
+    /// post's kind, newest first), `mas-votados` (that list by **Votes**) or `inicio` (the home
+    /// page). Any other value, or none, is the post's own page.
     #[serde(default, rename = "desde")]
     pub from: String,
+    /// With a `desde` that names a list, the slug of the **Category** that narrows it. The browser
+    /// is sent back to the list so narrowed.
+    #[serde(default, rename = "categoria")]
+    pub category: String,
+    /// The **Tag** that narrows that list, in the same way.
+    #[serde(default, rename = "etiqueta")]
+    pub tag: String,
+    /// The page of that list the pill was on. Anything but a number from 2 is the first.
+    #[serde(default, rename = "pagina")]
+    pub page: String,
 }
 
-/// The list's query parameter beside the page's.
+/// The order of a list of either kind of post, beside its page.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListOrderParams {

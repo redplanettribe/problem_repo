@@ -16,8 +16,8 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, NewSolution, TestResponse, hide_solution, logged_in_member,
-    percent_encoded, read, said, with_problem_by_nobody, with_solution_addressing_no_problem,
-    with_solution_by_nobody,
+    percent_encoded, read, said, with_problem_by_nobody, with_solution,
+    with_solution_addressing_no_problem, with_solution_by_nobody,
 };
 
 /// A Solution as a test stores it.
@@ -275,6 +275,41 @@ async fn a_name_match_is_above_a_path_match_above_a_description_match(pool: PgPo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_category_or_a_tag_match_ranks_as_a_path_match_between_a_name_and_a_description_match(
+    pool: PgPool,
+) {
+    // "Basura y reciclaje" is the name of the Category "basura".
+    let from_oldest = [
+        NewSolution::named("Reciclaje a la vista"),
+        NewSolution::named("En su camino").at_path("zzz/reciclaje"),
+        NewSolution::named("En su Categoría").under(&["basura"]),
+        NewSolution::named("En su Tag").tagged(&["reciclaje"]),
+        NewSolution::named("En otro camino").at_path("yyy/reciclaje"),
+        NewSolution::named("En su descripción").described("Avisa del reciclaje."),
+    ];
+    let ana = logged_in_member(&pool, "Ana").await;
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Sin agua")).await;
+    for (solution, days_ago) in from_oldest.into_iter().zip((0..6).rev()) {
+        let solution = solution.posted_ago(Duration::days(days_ago));
+        with_solution(&pool, &ana, solution, problem).await;
+    }
+
+    // Those matched on a path, a Category or a Tag interleave by date alone, so they rank the
+    // same, as a Problem's match on its Place, a Category or a Tag does.
+    assert_eq!(
+        found(&pool, "reciclaje").await,
+        [
+            "Reciclaje a la vista",
+            "En otro camino",
+            "En su Tag",
+            "En su Categoría",
+            "En su camino",
+            "En su descripción",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn equal_matches_are_newest_first(pool: PgPool) {
     Stored::named("Mapa viejo")
         .posted_days_ago(3)
@@ -514,6 +549,21 @@ async fn a_word_of_the_description_is_similar_to_nothing(pool: PgPool) {
         search(&pool, "mensage").await.body,
         nothing_found("mensage")
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_category_or_a_tag_is_similar_to_nothing(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Sin agua")).await;
+    let solution = NewSolution::named("Fila virtual")
+        .under(&["movilidad"])
+        .tagged(&["ciclovía"]);
+    with_solution(&pool, &ana, solution, problem).await;
+
+    // The similar Solutions are read from the name and the last part of the path only.
+    for typo in ["transprte", "ciclovya"] {
+        assert!(similar(&pool, typo).await.is_empty(), "{typo:?}");
+    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

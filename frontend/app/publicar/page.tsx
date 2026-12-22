@@ -9,6 +9,7 @@ import { PostingGuidance } from "@/components/problem-form/posting-guidance";
 import { ProblemForm } from "@/components/problem-form/problem-form";
 import { POST_PROBLEM_PATH, readPostingState } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { listPath } from "@/lib/list-address";
 import { PostingClosed } from "./_components/posting-closed";
 
 // Where a person who is not logged in is sent: the login page, told to come back here once
@@ -55,7 +56,7 @@ export default async function PostingPage({
             <ProblemForm
               purpose="post"
               action={POST_PROBLEM_PATH}
-              cancelHref="/"
+              cancelHref={listPath()}
               error={query.error}
               number={query.numero}
               tag={query.etiqueta}

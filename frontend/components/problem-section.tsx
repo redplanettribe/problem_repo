@@ -1,0 +1,92 @@
+import { NewProblemFields } from "@/components/new-problem-fields";
+import { ProblemPicker } from "@/components/problem-picker";
+import type { Problem } from "@/lib/api/problems";
+import { REPOSITORY_PARAMETER } from "@/lib/api/solutions";
+import { SEARCH_FIELD } from "@/lib/searched-words";
+import {
+  NEW_PROBLEM,
+  NEW_PROBLEM_FIELDS,
+  PROBLEM_SEARCH,
+  PROBLEM_SECTION_FIELD,
+  type ProblemText,
+} from "@/lib/solution-form-values";
+
+/** What the part of the form that asks for the Problem opens with. */
+export type ProblemAsked = {
+  /** The words last searched. */
+  words: string;
+  /** The Problem picked on the site, kept while a new one is written. */
+  picked: Problem | null;
+  /** Whether one was picked that nobody can see any more. */
+  pickedIsGone: boolean;
+  /** The number of the Problem the Categories and the Tags were last filled in from. */
+  filledFrom: number | null;
+  /** Whether it shows the fields of a new Problem in place of the search. */
+  writing: boolean;
+  /** What was typed of a new Problem, kept while the search is shown. */
+  typed: ProblemText;
+  /** The cap on Problems that a Member who asked to write one is at, in words. */
+  limit: string | null;
+  /** The Problem a new one repeats, when a refusal named one anyone can see. */
+  duplicate: Problem | null;
+};
+
+/**
+ * The part of a Solution's form that asks for the one Problem it addresses, when it starts from no
+ * Problem's page: the search of those on the site or, once "No encuentro el Problema" opened them,
+ * the fields of a new one. Each sends what the other holds along in hidden fields, so opening and
+ * closing keeps everything, and says which is shown, so the API posts that one alone.
+ */
+export function ProblemSection({
+  repositoryUrl,
+  asked,
+  error,
+}: {
+  repositoryUrl: string;
+  asked: ProblemAsked;
+  error: string | string[] | undefined;
+}) {
+  const { words, picked, filledFrom, writing, typed, limit, duplicate } = asked;
+  const kept = writing
+    ? { problem: picked?.number, [SEARCH_FIELD]: words }
+    : Object.fromEntries(
+        Object.entries(NEW_PROBLEM_FIELDS).map(([field, name]) => [
+          name,
+          typed[field as keyof ProblemText],
+        ]),
+      );
+  const hidden = {
+    // The name the page reads the Repository by, where the post sends `repository`.
+    [REPOSITORY_PARAMETER]: repositoryUrl,
+    [PROBLEM_SECTION_FIELD]: writing ? NEW_PROBLEM : PROBLEM_SEARCH,
+    filled_from: filledFrom ?? undefined,
+    ...kept,
+  };
+  return (
+    <>
+      {Object.entries(hidden).map(
+        ([name, value]) =>
+          value !== undefined &&
+          value !== "" && (
+            <input key={name} type="hidden" name={name} value={value} />
+          ),
+      )}
+      {writing ? (
+        <NewProblemFields
+          typed={typed}
+          limit={limit}
+          duplicate={duplicate}
+          error={error}
+        />
+      ) : (
+        <ProblemPicker
+          words={words}
+          picked={picked}
+          pickedIsGone={asked.pickedIsGone}
+          limit={limit}
+          error={error}
+        />
+      )}
+    </>
+  );
+}

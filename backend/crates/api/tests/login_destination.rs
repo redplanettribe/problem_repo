@@ -3,7 +3,10 @@
 //! the person lands on it once logged in, through the **Login code**, the **Username** and
 //! consent steps. The posting form (spec #202), and the list ordered by **Votes** and one
 //! **Problem's** page, where a person logs in on the way to voting (spec #237); and the
-//! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333).
+//! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333);
+//! and the form that posts a **Solution** from no **Problem's** page, and the list of
+//! **Solutions** ordered by **Votes**, and the block on a **Solution's** page that says it
+//! addresses another **Problem** (spec #402).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.
@@ -119,9 +122,10 @@ async fn a_person_another_browser_made_a_member_first_lands_on_the_posting_form(
 }
 
 /// The destinations of a login on the way to voting, each with the page it lands on.
-const ON_THE_WAY_TO_VOTE: [(&str, &str); 2] = [
+const ON_THE_WAY_TO_VOTE: [(&str, &str); 3] = [
     ("problema-12", "/problemas/12"),
-    ("mas-votados", "/?orden=votos"),
+    ("solucion-12", "/soluciones/12"),
+    ("mas-votados", "/problemas?orden=votos"),
 ];
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -180,6 +184,34 @@ async fn a_login_on_the_way_to_edit_a_solution_lands_on_its_page(pool: PgPool) {
     let returned = type_the_code(&site, &cookie, &vecina.email).await;
 
     assert_logged_in_at(&returned, "/soluciones/12");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_say_a_solution_addresses_another_problem_lands_on_its_block(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let returning = ask_for_code(&site, &vecina.email, "&destination=otro-problema-12").await;
+    let new = ask_for_code(&site, "ana@example.test", "&destination=otro-problema-12").await;
+    type_the_code(&site, &new, "ana@example.test").await;
+
+    let returned = type_the_code(&site, &returning, &vecina.email).await;
+    let consented = pick(&site, &new, "Ana").await;
+
+    assert_logged_in_at(&returned, "/soluciones/12#otro-problema");
+    assert_logged_in_at(&consented, "/soluciones/12#otro-problema");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_post_a_solution_lands_on_its_form(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let cookie = ask_for_code(&site, &vecina.email, "&destination=publicar-solucion").await;
+
+    let returned = type_the_code(&site, &cookie, &vecina.email).await;
+
+    assert_logged_in_at(&returned, "/publicar/solucion");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -311,6 +343,7 @@ async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
         "problema-12",
         "solucion-para-12",
         "solucion-12",
+        "publicar-solucion",
     ]
     .into_iter()
     .enumerate()
@@ -338,6 +371,7 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         "problema-12",
         "solucion-para-12",
         "solucion-12",
+        "publicar-solucion",
     ] {
         let on_the_list = press(&site, SEND, format!("email=no&destination={code}"), None).await;
 

@@ -20,11 +20,12 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, NewReport, TestResponse, assert_sent_to, block, check_repository_as,
-    consent_to_the_older_notice, date_record_of, delete_solution_row, hide_solution,
+    consent_to_the_older_notice, count, date_record_of, delete_solution_row, hide_solution,
     hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member,
     percent_encoded, post_solution_as, press, press_from_another_site, problems_and_count_of,
     read_as, records, remove_problem_as, remove_solution_as, say_addresses_as,
-    solutions_and_count_of, until_a_statement_waits, with_problem, with_report,
+    solutions_and_count_of, until_a_statement_waits, vote_on_solution_as, with_problem,
+    with_report,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -67,7 +68,7 @@ async fn joses_solution_of_anas_problem(pool: &PgPool) -> People {
 /// and is answered by the second.
 async fn propose(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
     let form = format!(
-        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
+        "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.&category=otro",
         percent_encoded(repository)
     );
     check_repository_as(pool, member, problem, &form).await;
@@ -151,6 +152,22 @@ async fn a_removal_leaves_a_record_with_no_content_and_takes_its_reports(pool: P
         .await
         .unwrap();
     assert_eq!(reports, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_takes_its_votes_and_leaves_those_of_another_solution(pool: PgPool) {
+    let people = joses_solution_of_anas_problem(&pool).await;
+    propose(&pool, &people.ana, 1, CUTS).await;
+    for (member, solution) in [(&people.ana, 1), (&people.jose, 1), (&people.jose, 2)] {
+        vote_on_solution_as(&pool, member, solution, "").await;
+    }
+    assert_eq!(count(&pool, "solution_votes").await, 3);
+
+    remove_solution_as(&pool, &people.jose, 1).await;
+
+    assert_eq!(count(&pool, "solution_votes").await, 1);
+    let other = read_as(&pool, "/api/v1/solutions/2", None).await;
+    assert_eq!(other.body["votes"], 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

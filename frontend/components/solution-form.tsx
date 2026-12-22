@@ -2,10 +2,20 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { isKeyOf } from "@/lib/is-key-of";
+import type { SolutionFormValues } from "@/lib/solution-form-values";
+import {
+  CategoriesField,
+  filingRefusal,
+  isFilingError,
+  TagsField,
+} from "./filing-fields";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
+import { SOLUTION_CATEGORIES_ID } from "./problem-picker";
+import { type ProblemAsked, ProblemSection } from "./problem-section";
 
-// The codes the API sends a refused post or edit back with, one for each rule a field breaks,
-// and the field it is about. Any other code shows nothing.
+// The codes the API sends a refused post or edit back with, one for each rule a text breaks, and
+// the field it is about; those of the Categories and the Tags are with their fields
+// (filing-fields.tsx). Any other code shows nothing.
 const ERRORS = {
   nombre: { copy: "errors.blankName", field: "name" },
   "nombre-largo": { copy: "errors.nameTooLong", field: "name" },
@@ -32,43 +42,53 @@ type Field = (typeof ERRORS)[keyof typeof ERRORS]["field"];
 
 /** Whether a code of the query string names a rule a field broke, which the form says under it. */
 export function isSolutionFieldError(code: unknown): boolean {
-  return isKeyOf(ERRORS, code);
+  return isKeyOf(ERRORS, code) || isFilingError(code);
 }
 
-/** What the three fields open with: empty to post, the Solution as stored to edit it. */
-export type SolutionFormValues = {
-  name: string;
-  description: string;
-  whereToUse: string;
-};
+const TAGS_ID = "solution-tags";
 
-const EMPTY: SolutionFormValues = { name: "", description: "", whereToUse: "" };
-
-// The form that posts a Solution, in the second step of proposing one, or edits it: a plain one
+// The form that posts a Solution, in the second step of either way in, or edits it: a plain one
 // the browser itself posts to the Rust API at `action`, which answers 303 to a page of the site or
 // back here with why, so it works without JavaScript. `required` and `maxLength` let the browser
-// stop a blank or long answer first, as the posting form does. A refused form comes back with what
-// it opened with, since nothing typed travels in the URL: posting, a line here says how to recover
-// it; the edit page says so itself, above the form. `repositoryUrl` is the checked address a post
-// sends, which is not a field to type in; an edit sends none, as the Repository never changes.
+// stop a blank or long answer first, as the posting form does. `repositoryUrl` is the checked
+// address a post sends, which is not a field to type in; an edit sends none, as the Repository never
+// changes.
+//
+// `values` are what the fields open with, or what was typed when a search or a refusal brought it
+// back (solution-form-values.ts). `textMissing` says that a refusal left out one too long to travel, and
+// a line here says how to recover it; the edit page says so itself, above the form.
+//
+// `problem` is given when no Problem's page was the start, and adds the part that asks for the
+// Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
+// are filled in from the one picked; `justFilledIn` says so above them, and that they may be
+// changed. While a new one is written, a line there says that they are filed on both.
 export async function SolutionForm({
   purpose,
   action,
   cancelHref,
   repositoryUrl,
-  values = EMPTY,
+  values,
+  justFilledIn = false,
+  textMissing = false,
+  problem,
   error: code,
+  tag,
 }: {
   purpose: FormPurpose;
   action: string;
   cancelHref: string;
   repositoryUrl?: string;
-  values?: SolutionFormValues;
+  values: SolutionFormValues;
+  justFilledIn?: boolean;
+  textMissing?: boolean;
+  problem?: ProblemAsked;
   error: string | string[] | undefined;
+  tag: string | string[] | undefined;
 }) {
-  const [t, copy] = await Promise.all([
+  const [t, copy, filingRefused] = await Promise.all([
     getTranslations("SolutionForm"),
     formCopy(purpose),
+    filingRefusal(code, tag),
   ]);
   const refused = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
   const errorOn = (field: Field) =>
@@ -76,15 +96,17 @@ export async function SolutionForm({
   const nameError = errorOn("name");
   const descriptionError = errorOn("description");
   const whereToUseError = errorOn("whereToUse");
+  const filingField = (field: "categories" | "tags") => ({
+    invalid: filingRefused?.field === field,
+    error: filingRefused?.field === field ? filingRefused.sentence : undefined,
+  });
 
   return (
     <form className="proposal-form" method="post" action={action}>
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
-      {purpose === "post" && refused && (
-        <p className="proposal-recover">{copy.recover}</p>
-      )}
+      {textMissing && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
         <input
@@ -148,6 +170,36 @@ export async function SolutionForm({
           }
         />
         <FieldNote id="solution-where-to-use-note" error={whereToUseError} />
+      </div>
+      {problem && repositoryUrl !== undefined && (
+        <ProblemSection
+          repositoryUrl={repositoryUrl}
+          asked={problem}
+          error={code}
+        />
+      )}
+      {problem?.writing && (
+        <p className="proposal-filled-in">{t("filedOnBoth")}</p>
+      )}
+      {justFilledIn && (
+        <p className="proposal-filled-in" role="status">
+          {t("filledIn")}
+        </p>
+      )}
+      <div className="proposal-filing">
+        <CategoriesField
+          id={SOLUTION_CATEGORIES_ID}
+          ticked={values.categories}
+          {...filingField("categories")}
+        />
+      </div>
+      <div className="proposal-filing">
+        <TagsField
+          id={TAGS_ID}
+          post="Solution"
+          value={values.tags}
+          {...filingField("tags")}
+        />
       </div>
       <div className="proposal-actions">
         <button type="submit" className="button">

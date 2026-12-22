@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use super::judged_tags::judged_tags;
-use super::ports::{Editing, ProblemRepository, Revision};
+use super::ports::{Editing, ProblemRepository, Revision, TagRepository};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
 use crate::problems::{
@@ -113,9 +113,10 @@ pub enum EditProblemError {
 ///
 /// [`EditProblemError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
+pub async fn edit_problem<M: MemberRepository, P: ProblemRepository, T: TagRepository>(
     members: &M,
     problems: &P,
+    tag_pool: &T,
     request: EditRequest<'_>,
     now: OffsetDateTime,
 ) -> Result<ProblemEdited, EditProblemError> {
@@ -127,7 +128,7 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
         return Err(EditProblemError::Blocked);
     }
     let known = problems.category_slugs().await?;
-    let tags = judged_tags(problems, request.tags).await?;
+    let tags = judged_tags(tag_pool, request.tags).await?;
     let judged = JudgedForm::new(&request, &known, tags);
     let revision = judged.as_ref().ok().map(JudgedForm::revision);
     let editing = problems
@@ -250,7 +251,7 @@ mod tests {
         problems: &InMemoryProblems,
         request: EditRequest<'_>,
     ) -> Result<ProblemEdited, EditProblemError> {
-        block_on(edit_problem(members, problems, request, later()))
+        block_on(edit_problem(members, problems, problems, request, later()))
     }
 
     fn edited(title: &str) -> EditedProblem {
@@ -282,6 +283,7 @@ mod tests {
         let posted_at = NOW + Duration::days(1);
         block_on(post_problem(
             &site(),
+            problems,
             problems,
             &operator,
             posting,
@@ -494,6 +496,7 @@ mod tests {
         let saved = block_on(edit_problem(
             &site(),
             &problems,
+            &problems,
             as_posted(&beto),
             much_later,
         ));
@@ -523,6 +526,7 @@ mod tests {
 
         let saved = block_on(edit_problem(
             &site(),
+            &problems,
             &problems,
             typed,
             later() + Duration::days(1),
@@ -690,7 +694,15 @@ mod tests {
             tags: "",
         };
         let operator = InMemoryOperator::default();
-        block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();
+        block_on(post_problem(
+            &site(),
+            &problems,
+            &problems,
+            &operator,
+            posting,
+            NOW,
+        ))
+        .unwrap();
 
         let saved = edit(&site(), &problems, request(&beto, 1));
 
@@ -917,6 +929,7 @@ mod tests {
         let untagged = block_on(edit_problem(
             &site(),
             &problems,
+            &problems,
             as_posted(&beto),
             later() + Duration::minutes(1),
         ));
@@ -925,6 +938,7 @@ mod tests {
 
         let again = block_on(edit_problem(
             &site(),
+            &problems,
             &problems,
             EditRequest {
                 tags: "farmacia",

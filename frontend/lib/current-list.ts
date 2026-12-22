@@ -10,12 +10,11 @@ export type CurrentList = "problems" | "solutions";
 // Internal to Node: proxy.ts drops any copy a client sent before setting its own.
 export const CURRENT_LIST_HEADER = "x-current-list";
 
-// The list of Problems is `/` and, narrowed by a Category or a Tag, /problemas on any page of it;
-// the list of Solutions is /soluciones, narrowed or not. The page of one Problem or one Solution
-// is below these paths and is neither, as is every other page, /buscar included. The paths are
+// The list of Problems is /problemas and that of Solutions /soluciones, each narrowed or not. The
+// page of one Problem or one Solution is below these paths and is neither, as is every other
+// page, the home page and /buscar included. The paths are
 // written here, not imported from the lists' address modules, which proxy.ts must not load.
 const LIST_PATHS: Record<string, CurrentList> = {
-  "/": "problems",
   "/problemas": "problems",
   "/soluciones": "solutions",
 };

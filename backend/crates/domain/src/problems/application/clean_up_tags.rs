@@ -1,15 +1,15 @@
 use time::OffsetDateTime;
 
-use super::ports::ProblemRepository;
+use super::ports::TagRepository;
 use crate::members::application::RepositoryError;
 use crate::problems::TAG_CREATIONS_KEPT_FOR;
 
 /// The **Tags'** part of the hourly cleanup, as of `now` (spec #311): forgets each creation
 /// logged more than [`TAG_CREATIONS_KEPT_FOR`] ago, which no cap counts any more, then deletes
-/// every Tag no **Problem** carries, a **Hidden** one counted. A post, an edit and a removal
-/// already delete a Tag with its last Problem; this finishes what they did not cover, as after
-/// a release rolled back to, or removals reapplied after a restore. Answers how many Tags it
-/// deleted.
+/// every Tag no post carries, a **Hidden** one counted. A post, an edit and a removal already
+/// delete a Tag with the last post that carried it; this finishes what they did not cover, as
+/// after a release rolled back to, or removals reapplied after a restore. Answers how many Tags
+/// it deleted.
 ///
 /// The Tags are deleted even when the log could not be pruned, as the two do not depend on each
 /// other.
@@ -20,14 +20,14 @@ use crate::problems::TAG_CREATIONS_KEPT_FOR;
 ///
 /// [`RepositoryError`] when storage failed, after doing what it allowed; the next run does the
 /// rest.
-pub async fn clean_up_tags<P: ProblemRepository>(
-    problems: &P,
+pub async fn clean_up_tags<T: TagRepository>(
+    tag_pool: &T,
     now: OffsetDateTime,
 ) -> Result<u64, RepositoryError> {
-    let forgotten = problems
-        .forget_tag_creations_before(now - TAG_CREATIONS_KEPT_FOR)
+    let forgotten = tag_pool
+        .forget_creations_before(now - TAG_CREATIONS_KEPT_FOR)
         .await;
-    let deleted = problems.delete_tags_no_problem_carries().await?;
+    let deleted = tag_pool.delete_unused().await?;
     forgotten.map(|()| deleted)
 }
 
@@ -58,7 +58,15 @@ mod tests {
             tags,
         };
         let operator = InMemoryOperator::default();
-        block_on(post_problem(&site(), problems, &operator, request, NOW)).unwrap();
+        block_on(post_problem(
+            &site(),
+            problems,
+            problems,
+            &operator,
+            request,
+            NOW,
+        ))
+        .unwrap();
     }
 
     #[test]

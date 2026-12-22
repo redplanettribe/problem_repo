@@ -1,6 +1,7 @@
 use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
-use domain::solutions::application::{ProposingCap, ProposingState};
+use domain::problems::application::PostingState;
+use domain::solutions::application::{ProposingCap, ProposingState, SolutionPostingState};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -11,10 +12,13 @@ use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
-use crate::problems::{AddressedProblemReadModel, CategoryResponse};
+use crate::problems::{
+    AddressedProblemReadModel, CategoryReadModel, CategoryResponse, PostingStateResponse,
+};
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
-    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+    SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel, SolutionSearchReadModel,
+    SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -32,9 +36,11 @@ pub struct ProposalResponse {
     /// The Repository, as its host described it to this Member; null on a refusal.
     #[schema(required = true)]
     pub repository: Option<RepositoryResponse>,
-    /// The Solution the Repository already is, which the step offers to say addresses this
-    /// Problem, in place of the form; null for a Repository that is none yet. On the refusal
-    /// `ya-atiende` it is the one that does already.
+    /// The Solution the Repository already is; null when it is none yet, and on the refusals
+    /// `repositorio-vencido` and `solucion-no-disponible`. In a proposal for a Problem, the Member
+    /// is asked to confirm that this Solution addresses that Problem, instead of filling in the
+    /// form; on the refusal `ya-atiende`, it already does. In a proposal with no Problem, there is
+    /// nothing to fill in either: the Member goes on at this Solution's page.
     #[schema(required = true)]
     pub solution: Option<ProposedSolutionResponse>,
 }
@@ -67,6 +73,36 @@ impl ProposalResponse {
             solution: solution
                 .filter(|solution| !solution.hidden)
                 .map(ProposedSolutionResponse::from),
+        }
+    }
+}
+
+/// Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and
+/// what its form needs before it has a **Problem**.
+// Named `SolutionPostingState` in the API contract, as the use case's answer is named in the
+// domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionPostingState)]
+pub struct SolutionPostingStateResponse {
+    /// Whether one more Solution fits, which closes both steps when it does not.
+    pub posting: PostingStateResponse,
+    /// How long until one more check of a Repository fits, once the Member made 20 in the last
+    /// day; null otherwise, and to a Blocked Member. It closes the first step alone: a check
+    /// already made still serves the second.
+    #[schema(required = true)]
+    pub checks_wait: Option<WaitResponse>,
+    /// Every Category, in the list's order.
+    pub categories: Vec<CategoryResponse>,
+}
+
+impl SolutionPostingStateResponse {
+    /// The state `state`, beside the list of `categories`.
+    pub fn new(state: SolutionPostingState, categories: Vec<CategoryReadModel>) -> Self {
+        Self {
+            posting: PostingStateResponse::from(state.posting),
+            checks_wait: state.checks_used_up.map(WaitResponse::from),
+            categories: categories.into_iter().map(CategoryResponse::from).collect(),
         }
     }
 }
@@ -166,43 +202,59 @@ pub struct SolutionResponse {
     /// The **Problems** it addresses that anyone can see, in the order it was said of each;
     /// none once they are all gone. Who said it is never sent.
     pub problems: Vec<AddressedProblemResponse>,
-    /// How many `problems` there are, from 0, which the page that confirms its removal says.
-    #[schema(minimum = 0)]
-    pub problem_count: usize,
     /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
     pub images: Vec<ImageResponse>,
     /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
     /// for anyone but the Member it was posted by.
     #[schema(required = true)]
     pub image_adding: Option<ImageAddingResponse>,
+    /// Whether the logged-in **Member** asking may say that it addresses one more **Problem**,
+    /// whoever posted it: `blocked`, or the cap on such statements, `perMinute`, `firstDay` or
+    /// `perDay`, with its wait. Null when nobody is logged in, and on a **Hidden** Solution, which
+    /// nobody may say it of.
+    #[schema(required = true)]
+    pub addressing: Option<PostingStateResponse>,
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, which addresses `problems`, in their order, and holds `images`
-    /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
-    /// one does.
+    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses `problems`,
+    /// in their order, and holds `images` in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
+    /// one does, and who may say that it addresses another as `addressing` tells.
     pub fn new(
         solution: SolutionReadModel,
+        filing: SolutionFilingReadModel,
+        votes: SolutionVotesReadModel,
         problems: Vec<AddressedProblemReadModel>,
         images: Vec<ImageReadModel>,
         cap: Option<CapReached>,
+        addressing: Option<PostingState>,
     ) -> Self {
         let image_adding = solution
             .posted_by_me
             .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
+        let problem_count = i64::try_from(problems.len()).unwrap_or(i64::MAX);
+        let first_problem = problems
+            .first()
+            .map(|first| FirstProblemResponse::new(first.number, first.title.clone()));
         Self {
             images: images.into_iter().map(ImageResponse::from).collect(),
             image_adding,
+            addressing: addressing.map(PostingStateResponse::from),
             description: solution.description.clone(),
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,
             edited_at: solution.edited_at,
-            problem_count: problems.len(),
             problems: problems
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::from(solution),
+            summary: SolutionSummaryResponse::new(
+                solution,
+                filing,
+                votes,
+                problem_count,
+                first_problem,
+            ),
         }
     }
 }
@@ -243,8 +295,8 @@ pub struct SolutionSitemapResponse {
     /// Every Solution anyone can see, in order of number.
     pub solutions: Vec<SolutionSitemapEntryResponse>,
     /// The slug of each **Category** whose list of Solutions holds at least one: a Solution
-    /// anyone can see addresses a Problem anyone can see that is filed under it. In the order
-    /// of the list of Categories. A Category not among them has an empty list.
+    /// anyone can see is filed under it. In the order of the list of Categories. A Category not
+    /// among them has an empty list.
     pub categories: Vec<String>,
 }
 
@@ -282,8 +334,8 @@ impl From<AddressedProblemReadModel> for AddressedProblemResponse {
 #[serde(rename_all = "camelCase")]
 #[schema(as = ProblemSolutions)]
 pub struct ProblemSolutionsResponse {
-    /// Every Solution anyone can see that addresses the Problem, the one it was said of first
-    /// leading.
+    /// Every Solution anyone can see that addresses the Problem, most **Votes** first and,
+    /// among equal counts, the one it was said of first leading.
     pub solutions: Vec<ProblemSolutionResponse>,
     /// Whether the **Member** asking may propose another; null when nobody is logged in, and on a
     /// **Hidden** Problem, which nobody may propose one for.
@@ -292,13 +344,21 @@ pub struct ProblemSolutionsResponse {
 }
 
 impl ProblemSolutionsResponse {
-    /// The Solutions `solutions`, in their order, read by a Member in the state `proposing`.
-    pub fn new(solutions: Vec<SolutionReadModel>, proposing: Option<ProposingState>) -> Self {
+    /// The Solutions `solutions`, in their order, each with what `cards` holds for it by its id,
+    /// read by a Member in the state `proposing`.
+    pub fn new(
+        solutions: Vec<SolutionReadModel>,
+        mut cards: SolutionCardsReadModel,
+        proposing: Option<ProposingState>,
+    ) -> Self {
         Self {
             proposing: proposing.map(ProposingStateResponse::from),
             solutions: solutions
                 .into_iter()
-                .map(ProblemSolutionResponse::from)
+                .map(|solution| ProblemSolutionResponse {
+                    may_withdraw: solution.may_withdraw,
+                    summary: SolutionSummaryResponse::from_cards(solution, &mut cards),
+                })
                 .collect(),
         }
     }
@@ -316,15 +376,6 @@ pub struct ProblemSolutionResponse {
     /// said it, and it addresses another too, a **Hidden** one counted. Who said it is never
     /// sent.
     pub may_withdraw: bool,
-}
-
-impl From<SolutionReadModel> for ProblemSolutionResponse {
-    fn from(solution: SolutionReadModel) -> Self {
-        Self {
-            may_withdraw: solution.may_withdraw,
-            summary: SolutionSummaryResponse::from(solution),
-        }
-    }
 }
 
 /// The second list of a **Member's** **Public page**: their **Username**, their **Avatar**, one
@@ -393,12 +444,16 @@ pub struct PublicPageSolutionResponse {
     pub hidden: bool,
 }
 
-impl From<SolutionReadModel> for PublicPageSolutionResponse {
-    fn from(solution: SolutionReadModel) -> Self {
-        Self {
-            hidden: solution.hidden,
-            summary: SolutionSummaryResponse::from(solution),
-        }
+impl PublicPageSolutionResponse {
+    /// Each of `solutions`, in its order, with what `cards` holds for it by its id.
+    pub fn each(solutions: Vec<SolutionReadModel>, mut cards: SolutionCardsReadModel) -> Vec<Self> {
+        solutions
+            .into_iter()
+            .map(|solution| Self {
+                hidden: solution.hidden,
+                summary: SolutionSummaryResponse::from_cards(solution, &mut cards),
+            })
+            .collect()
     }
 }
 
@@ -512,6 +567,26 @@ pub struct SolutionSummaryResponse {
     /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
     pub posted_by: Option<PostedByResponse>,
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the
+    /// Solution, whatever Problem it is listed for, and count on no Problem.
+    #[schema(minimum = 0)]
+    pub votes: i64,
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+    /// logged in.
+    pub voted_by_me: bool,
+    /// How many **Problems** it addresses that anyone can see, from 0.
+    #[schema(minimum = 0)]
+    pub problem_count: i64,
+    /// The one of them it was said to address first; null when there is none.
+    #[schema(required = true)]
+    pub first_problem: Option<FirstProblemResponse>,
+    /// The **Categories** it is filed under, one to three, in the list's order: its own, whatever
+    /// those of the Problems it addresses; none for a Solution posted before Solutions had them,
+    /// until its poster edits it.
+    pub categories: Vec<CategoryResponse>,
+    /// The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+    /// capitals and accents do not move a Tag.
+    pub tags: Vec<String>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -520,8 +595,36 @@ pub struct SolutionSummaryResponse {
     pub updated_at: OffsetDateTime,
 }
 
-impl From<SolutionReadModel> for SolutionSummaryResponse {
-    fn from(solution: SolutionReadModel) -> Self {
+impl SolutionSummaryResponse {
+    /// Each of `solutions`, in its order, with what `cards` holds for it by its id.
+    pub fn each(solutions: Vec<SolutionReadModel>, mut cards: SolutionCardsReadModel) -> Vec<Self> {
+        solutions
+            .into_iter()
+            .map(|solution| Self::from_cards(solution, &mut cards))
+            .collect()
+    }
+
+    /// The Solution `solution`, with what `cards` holds for it by its id, which it takes out: no
+    /// Problem, no Category and no Tag, or no Vote, when it is not a key.
+    fn from_cards(solution: SolutionReadModel, cards: &mut SolutionCardsReadModel) -> Self {
+        let filing = cards.filed.remove(&solution.id).unwrap_or_default();
+        let votes = cards.voted.remove(&solution.id).unwrap_or_default();
+        let Some(problems) = cards.addressed.remove(&solution.id) else {
+            return Self::new(solution, filing, votes, 0, None);
+        };
+        let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
+        Self::new(solution, filing, votes, problems.count, Some(first))
+    }
+
+    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses
+    /// `problem_count` Problems anyone can see, the first of them `first_problem`.
+    fn new(
+        solution: SolutionReadModel,
+        filing: SolutionFilingReadModel,
+        votes: SolutionVotesReadModel,
+        problem_count: i64,
+        first_problem: Option<FirstProblemResponse>,
+    ) -> Self {
         Self {
             id: solution.id,
             number: solution.number,
@@ -535,8 +638,41 @@ impl From<SolutionReadModel> for SolutionSummaryResponse {
             },
             where_to_use: solution.where_to_use,
             posted_by: solution.posted_by.map(PostedByResponse::from),
+            votes: votes.votes,
+            voted_by_me: votes.voted_by_me,
+            problem_count,
+            first_problem,
+            categories: filing
+                .categories
+                .into_iter()
+                .map(CategoryResponse::from)
+                .collect(),
+            tags: filing.tags,
             created_at: solution.created_at,
             updated_at: solution.updated_at,
+        }
+    }
+}
+
+/// The **Problem** a **Solution's** card names: its title and what its address is built from.
+// Named `FirstProblem` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = FirstProblem)]
+pub struct FirstProblemResponse {
+    /// The public number its address carries, from 1 (ADR 0018).
+    pub number: i64,
+    pub title: String,
+    /// The decorative part of its address, as `Problem` carries it.
+    pub slug: String,
+}
+
+impl FirstProblemResponse {
+    fn new(number: i64, title: String) -> Self {
+        Self {
+            number,
+            slug: text::slug(&title),
+            title,
         }
     }
 }
@@ -550,9 +686,13 @@ pub struct SolutionListResponse {
     #[serde(flatten)]
     pub page: Page<SolutionSummaryResponse>,
     /// The **Category** the list was narrowed by; null when it was not.
-    // Sent as null rather than left out, so the contract marks it required.
+    // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
     pub category: Option<CategoryResponse>,
+    /// The display form of the **Tag** the list was narrowed by, whatever spelling was asked
+    /// for; null when it was not.
+    #[schema(required = true)]
+    pub tag: Option<String>,
 }
 
 /// What a search found: one page of **Solutions** as a **Public page** shows them, best match
@@ -576,10 +716,15 @@ pub struct SolutionSearchResultsResponse {
 }
 
 impl SolutionSearchResultsResponse {
-    /// What a search found, on the page asked for, for the words as cleaned. Similar Solutions
-    /// are one page whatever page was asked for, with `total` the number listed, so the answer
-    /// describes what it holds.
-    pub fn new(found: SolutionSearchReadModel, page: PageRequest, query: String) -> Self {
+    /// What a search found, on the page asked for, for the words as cleaned, each Solution with
+    /// what `cards` holds for it by its id. Similar Solutions are one page whatever page was
+    /// asked for, with `total` the number listed, so the answer describes what it holds.
+    pub fn new(
+        found: SolutionSearchReadModel,
+        page: PageRequest,
+        query: String,
+        cards: SolutionCardsReadModel,
+    ) -> Self {
         let (page, solutions, total, similar) = match found {
             SolutionSearchReadModel::Matched { solutions, total } => {
                 (page, solutions, total, false)
@@ -597,10 +742,7 @@ impl SolutionSearchResultsResponse {
                 (one_page, solutions, listed, true)
             }
         };
-        let items = solutions
-            .into_iter()
-            .map(SolutionSummaryResponse::from)
-            .collect();
+        let items = SolutionSummaryResponse::each(solutions, cards);
         Self {
             page: Page::new(page, items, total),
             query,

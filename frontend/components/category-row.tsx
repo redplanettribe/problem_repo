@@ -3,11 +3,11 @@ import { getTranslations } from "next-intl/server";
 import type { Category } from "@/lib/api/problems";
 
 /**
- * The row of links above a list that narrows it by Category: "Todas", then every Category in
- * the list's order. The chosen one, or "Todas" when none is, is marked as the order links mark
+ * The row of links above a list that narrows it by Category: "Todas", then `categories`, in the
+ * order given: every one above the list of Problems, those that hold a Solution above that of
+ * Solutions. The chosen one, or "Todas" when none is, is marked as the order links mark
  * theirs. `pathOf` builds the address of the list narrowed by a slug, or of all of it for
- * undefined, so any list can take the row with its own query: the list of Problems keeps its
- * order and its Tag, and the list of Solutions keeps its links within /soluciones.
+ * undefined, so each list keeps the rest of its own view within its own address.
  */
 export async function CategoryRow({
   categories,

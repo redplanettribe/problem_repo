@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
 import { RepositoryLink } from "@/components/repository-link";
+import { VoteCount } from "@/components/vote-count";
 import { WhereToUseLink } from "@/components/where-to-use-link";
 import {
   type ProblemSolution,
@@ -11,8 +12,10 @@ import {
 } from "@/lib/api/solutions";
 
 // The Solutions that address a Problem, as dense rows in one block, in the order the API answers
-// them: the one it was said of first leading. The page puts the block that proposes another
-// under them, as `children`.
+// them: most voted first, then the one it was said of first, each with its count. The count is not a
+// pill, as it is not for the Problems on a Solution's page: a Vote is cast on the Solution's card or
+// page. The page puts
+// the block that proposes another under them, as `children`.
 export async function ProblemSolutions({
   problemNumber,
   solutions,
@@ -67,6 +70,7 @@ async function SolutionRow({
       <p className="solution-excerpt">{solution.excerpt}</p>
       {/* Not a paragraph, which could not hold the form. */}
       <div className="solution-meta">
+        <VoteCount votes={solution.votes} />
         {whereToUse !== null && <WhereToUseLink whereToUse={whereToUse} />}
         <span>
           <PostedBy

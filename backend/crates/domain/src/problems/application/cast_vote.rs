@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use super::ports::{VoteRepository, VotedProblem};
-use super::vote_request::{VoteError, VoteRequest, answer, may_vote};
+use super::vote_request::{VoteError, VoteRequest, may_vote, voted_post};
 use crate::members::application::MemberRepository;
 
 /// A **Member** casts a **Vote** on a **Problem** at `now` (spec #237), and answers the
@@ -25,7 +25,7 @@ pub async fn cast_vote<M: MemberRepository, V: VoteRepository>(
 ) -> Result<VotedProblem, VoteError> {
     may_vote(members, request, now).await?;
     let voting = votes.cast(request.number, request.member.id(), now).await?;
-    answer(voting)
+    voted_post(voting)
 }
 
 #[cfg(test)]
@@ -127,7 +127,7 @@ mod tests {
 
         let cast = cast(&site(), &problems, request(&ana, 2));
 
-        assert_eq!(cast, Err(VoteError::NoProblem));
+        assert_eq!(cast, Err(VoteError::NoPost));
         assert_eq!(problems.votes(), []);
     }
 
@@ -140,8 +140,8 @@ mod tests {
         let by_another = cast(&site(), &problems, request(&ana, 1));
         let by_its_poster = cast(&site(), &problems, request(&beto, 1));
 
-        assert_eq!(by_another, Err(VoteError::NoProblem));
-        assert_eq!(by_its_poster, Err(VoteError::NoProblem));
+        assert_eq!(by_another, Err(VoteError::NoPost));
+        assert_eq!(by_its_poster, Err(VoteError::NoPost));
         assert_eq!(problems.votes(), []);
     }
 

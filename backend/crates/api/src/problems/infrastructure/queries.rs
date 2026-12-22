@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::read_models::{
-    AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
+    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
     PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
     ProblemSitemapEntryReadModel,
 };
@@ -52,7 +52,7 @@ macro_rules! visible_problems {
     };
 }
 
-/// The order of the list.
+/// The order of the list of either kind of post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListOrder {
     /// Newest first.
@@ -61,12 +61,13 @@ pub enum ListOrder {
     Votes,
 }
 
-/// What narrows the list: at most one **Category** and one **Tag**, both when both are given.
+/// What narrows the list of either kind of post: at most one **Category** and one **Tag**, both
+/// when both are given.
 #[derive(Debug, Clone, Copy)]
 pub struct ListNarrowing<'a> {
-    /// The slug of the Category its Problems are filed under.
+    /// The slug of the Category its posts are filed under.
     pub category: Option<&'a str>,
-    /// The Tag its Problems carry, compared by the folded form the `domain` crate gave it:
+    /// The Tag its posts carry, compared by the folded form the `domain` crate gave it:
     /// SQL compares stored folded forms and never folds a Tag.
     pub tag: Option<&'a Tag>,
 }
@@ -401,6 +402,34 @@ pub async fn addressed_by(
     .await
 }
 
+/// What the card of each of the **Solutions** `solution_ids` says of the Problems anyone can see
+/// that it addresses, by the Solution's id: how many, and the first in the order of
+/// [`addressed_by`]. A Solution that addresses none anyone sees is not a key.
+pub async fn addressed_by_each(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+) -> Result<HashMap<Uuid, AddressedOnCardReadModel>, sqlx::Error> {
+    // visible_problems! closes the subquery the first literal opens. The count is taken over a
+    // Solution's rows before `DISTINCT ON` keeps the first of them.
+    let addressed = visible_problems!(query_as!(
+        AddressedOnCardReadModel,
+        r#"SELECT DISTINCT ON (solution_id) solution_id,
+            count(*) OVER (PARTITION BY solution_id) AS "count!",
+            visible.number AS first_number, visible.title AS first_title
+         FROM solution_addresses_problem JOIN (SELECT id, number, title"#,
+        ") AS visible ON visible.id = problem_id
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, said_at, visible.number",
+        solution_ids,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(addressed
+        .into_iter()
+        .map(|on_card| (on_card.solution_id, on_card))
+        .collect())
+}
+
 /// Every **Category** maintainers defined, in the list's order.
 pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
     sqlx::query_as!(
@@ -427,8 +456,8 @@ pub async fn category_by_slug(
 }
 
 /// The display form `tag` is stored under, found by its folded form, if a visible Problem
-/// carries it. A **Tag** that only **Hidden** Problems carry has a row and is not found, for
-/// anyone.
+/// carries it. A **Tag** that only **Hidden** Problems or only **Solutions** carry has a row and is
+/// not found, for anyone.
 pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
     // visible_problems! splices the Problems anyone sees into the subquery the first literal
     // opens.
@@ -442,17 +471,27 @@ pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sql
     .await
 }
 
-/// The display forms of the at most `limit` **Tags** carried by the most visible Problems,
-/// most used first, equal counts alphabetical by folded form. A **Hidden** Problem counts for
-/// none of its Tags, so a Tag only Hidden ones carry is not among them.
+/// The display forms of the at most `limit` **Tags** carried by the most visible posts, a
+/// **Problem** and a **Solution** counted alike since the Tags are one pool (ADR 0027), most
+/// used first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its
+/// Tags, so a Tag only Hidden ones carry is not among them.
 pub async fn popular_tags(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error> {
-    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
-    visible_problems!(query_scalar!(
-        r#"SELECT tags.display AS "display!" FROM tags JOIN problem_tags ON tags.id = tag_id
-            WHERE problem_id IN (SELECT id"#,
-        ") GROUP BY tags.id ORDER BY count(*) DESC, tags.folded LIMIT $1",
+    // Two tables, so neither visible_problems! nor visible_solutions! can splice them: each
+    // subquery says what those macros say.
+    sqlx::query_scalar!(
+        r#"SELECT tags.display AS "display!"
+           FROM tags
+           JOIN (SELECT tag_id FROM problem_tags
+                 WHERE problem_id IN (SELECT id FROM problems WHERE hidden_at IS NULL)
+                 UNION ALL
+                 SELECT tag_id FROM solution_tags
+                 WHERE solution_id IN (SELECT id FROM solutions WHERE hidden_at IS NULL))
+                AS carried ON tags.id = carried.tag_id
+           GROUP BY tags.id
+           ORDER BY count(*) DESC, tags.folded
+           LIMIT $1"#,
         limit,
-    ))
+    )
     .fetch_all(pool)
     .await
 }

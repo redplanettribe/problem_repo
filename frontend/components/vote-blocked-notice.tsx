@@ -4,7 +4,7 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 
 /**
  * Says a Blocked Member's Vote was not counted, and whom to write to (ADR 0020): one notice, so
- * the list and a Problem's page, where the API sends them back with `error=voto-bloqueado`, say
+ * the lists and the page of a Problem or a Solution, where the API sends them back with `error=voto-bloqueado`, say
  * it the same way.
  */
 export async function VoteBlockedNotice() {

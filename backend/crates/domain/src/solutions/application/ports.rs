@@ -4,8 +4,11 @@ use uuid::Uuid;
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
-use crate::problems::{CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Remover};
+use crate::problems::application::{CountedPosts, Voting};
+use crate::problems::{
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
+    Remover, TagCapReached, Tags,
+};
 use crate::solutions::{
     AddressStatement, RepositoryAddress, RepositoryHost, SolutionText, WithdrawalRefusal,
 };
@@ -59,6 +62,15 @@ pub struct ProposalProblem {
     pub number: i64,
     /// Its title, which the slug of its address is derived from.
     pub title: String,
+}
+
+/// A **Solution** on the site, as far as its address there needs it (ADR 0018).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedSolution {
+    /// Its public number, its own and not a **Problem's**.
+    pub number: i64,
+    /// Its name as stored, which the slug of its address is derived from.
+    pub name: String,
 }
 
 /// A check of a **Repository** a **Member** asks for, before its host is asked.
@@ -154,6 +166,18 @@ pub trait RepositoryCheckRepository {
     ) -> Result<(), RepositoryError>;
 }
 
+/// What the form of a **Solution** gives it, every part of it judged: what posting stores and an
+/// edit writes over what was stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SolutionContent {
+    /// The name, the description and **Where to use it**, cleaned.
+    pub text: SolutionText,
+    /// The **Categories** to file it under, its own and not those of a **Problem** it addresses.
+    pub categories: CategoryChoice,
+    /// The **Tags** to put on it, none included.
+    pub tags: Tags,
+}
+
 /// A **Solution** a **Member** posts, with the statement that it addresses the **Problem** they
 /// propose it for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,8 +186,8 @@ pub struct NewSolution {
     pub id: Uuid,
     /// Its **Repository**, as its host described it and never as a form did.
     pub repository: PublicRepository,
-    /// What the **Member** typed, cleaned and held to its rules.
-    pub text: SolutionText,
+    /// What the **Member** typed and ticked.
+    pub content: SolutionContent,
     /// The **Member** it is posted by, who also says that it addresses the **Problem**.
     pub posted_by: MemberId,
     /// When it is posted, and the statement made.
@@ -171,14 +195,14 @@ pub struct NewSolution {
 }
 
 /// The **Solution** a **Repository** already is, beside the **Problem** it is proposed for
-/// again.
+/// again, if it is proposed for one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExistingSolution {
-    /// Its public number (ADR 0018).
-    pub number: i64,
+    /// Its number and name.
+    pub solution: NamedSolution,
     /// Whether a maintainer hid it.
     pub hidden: bool,
-    /// The statement that it addresses the **Problem**, if somebody made it.
+    /// The statement that it addresses the **Problem**, if there is one and somebody made it.
     pub statement: Option<AddressStatement>,
 }
 
@@ -241,8 +265,38 @@ pub enum SolutionPosting {
     AlreadyASolution(ExistingSolution),
     /// A cap in force refused it. Nothing is stored.
     CapReached(CapReached),
+    /// The **Tags** it would create pass the **Member's** cap on new Tags. Nothing is stored.
+    TagCapReached(TagCapReached),
     /// No **Problem** anyone can see has the number any more. Nothing is stored.
     NoProblem,
+    /// The **Member** left the site. Nothing is stored.
+    NoMember,
+}
+
+/// What became of posting a **Solution** with a new **Problem**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PostingWithNewProblem {
+    /// Both are stored, with the statement that the one addresses the other.
+    Posted {
+        /// The public number the **Solution** took.
+        solution: i64,
+        /// The site-wide cap on **Solutions** it filled, if it filled one.
+        fills_solution_cap: Option<PostingCap>,
+        /// The public number the **Problem** took.
+        problem: i64,
+        /// The site-wide cap on **Problems** it filled, if it filled one.
+        fills_problem_cap: Option<PostingCap>,
+    },
+    /// The **Repository** is a **Solution** already. Nothing is stored.
+    AlreadyASolution(ExistingSolution),
+    /// A cap on **Solutions** refused both. Nothing is stored.
+    SolutionCapReached(CapReached),
+    /// The **Member** already posted the **Problem**, which has this number. Nothing is stored.
+    ProblemAlreadyPosted(i64),
+    /// A cap on **Problems** refused both. Nothing is stored.
+    ProblemCapReached(CapReached),
+    /// The **Tags** they would create pass the **Member's** cap on new Tags. Nothing is stored.
+    TagCapReached(TagCapReached),
     /// The **Member** left the site. Nothing is stored.
     NoMember,
 }
@@ -250,12 +304,15 @@ pub enum SolutionPosting {
 /// What became of an edit handed to [`SolutionRepository::edit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SolutionEditing {
-    /// The text was written over what was stored, and the **Solution** marked edited.
+    /// The content was written over what was stored, and the **Solution** marked edited.
     Edited,
-    /// Nothing was written: the text is exactly what is stored.
+    /// Nothing was written: the text, the **Categories** and the **Tags** are exactly what is
+    /// stored.
     Unchanged,
     /// Nothing was written: what was typed breaks a rule, which the caller knows.
     Refused,
+    /// Nothing was written: the **Tags** it would create pass the **Member's** cap on new Tags.
+    TagCapReached(TagCapReached),
     /// Nothing was written: the **Solution** is **Hidden**.
     Hidden,
     /// Nothing was written: no **Solution** the **Member** posted has the number.
@@ -276,6 +333,8 @@ pub enum SolutionState {
 /// What went with a **Solution** that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedSolution {
+    /// How many **Votes** it held, deleted with it.
+    pub votes: u64,
     /// How many statements said that it addresses a **Problem**, a **Hidden** one included,
     /// deleted with it whoever made them.
     pub statements: u64,
@@ -289,8 +348,8 @@ pub struct RemovedSolution {
 /// What became of a removal handed to [`SolutionRepository::remove`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionRemoving {
-    /// The **Solution** was deleted with its statements, **Reports** and **Images**, and its record
-    /// stored.
+    /// The **Solution** was deleted with its **Votes**, statements, **Reports** and **Images**,
+    /// and its record stored.
     Removed(RemovedSolution),
     /// Nothing changed: the **Member** removing already removed it, and its record still names
     /// them, as when "Sí, eliminar" is pressed twice.
@@ -307,12 +366,17 @@ pub enum SolutionRemoving {
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
 )]
 pub trait SolutionRepository {
+    /// The slugs of every **Category** maintainers defined, in the list's order: the one list a
+    /// **Problem** and a **Solution** choose from.
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError>;
+
     /// The **Solution** whose **Repository** is `repository`, by its host and the host's numeric
-    /// id alone, a **Hidden** one included, beside the **Problem** numbered `problem`.
+    /// id alone, a **Hidden** one included, beside the **Problem** numbered `problem`, or beside
+    /// none.
     async fn with_repository(
         &self,
         repository: &PublicRepository,
-        problem: i64,
+        problem: Option<i64>,
     ) -> Result<Option<ExistingSolution>, RepositoryError>;
 
     /// Stores `solution` and the statement that it addresses the **Problem** numbered `problem`,
@@ -326,26 +390,67 @@ pub trait SolutionRepository {
     /// and the insert are one step, serialised per **Member**, so a Member never exceeds their
     /// own caps; the site-wide caps may overshoot by the few Solutions different Members land
     /// in the same instant.
+    ///
+    /// Last, `new_tags` judges the **Tags** it carries that do not exist against every Tag the
+    /// **Member** created after [`NewTagCap::counted_after`], on a **Problem** or a **Solution**:
+    /// there is one pool of Tags and one log of those created, and both are written as
+    /// [`ProblemRepository::post`](crate::problems::application::ProblemRepository::post) writes
+    /// them. A refused post creates no Tag and logs none.
     async fn post(
         &self,
         solution: &NewSolution,
         problem: i64,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError>;
 
-    /// Writes `text` over the name, the description and **Where to use it** of the **Solution**
-    /// numbered `number`, and marks it edited at `edited_at`, moving its last change too (ADR
+    /// The number of the latest **Problem** `posted_by` posted with the title and the description
+    /// of `problem` that is still on the site, a **Hidden** one included: the one
+    /// [`ProblemRepository::post`](crate::problems::application::ProblemRepository::post) would
+    /// answer as already posted.
+    async fn problem_already_posted(
+        &self,
+        posted_by: MemberId,
+        problem: &Problem,
+    ) -> Result<Option<i64>, RepositoryError>;
+
+    /// Stores `solution`, `problem` as posted by the same **Member**, and the statement that the
+    /// one addresses the other: all or nothing, Tags and their log included. The **Problem** is
+    /// filed under the **Categories** of `solution` and carries its **Tags**.
+    ///
+    /// The checks run in this order, in one step serialised per **Member**, and the first that
+    /// fails answers: the **Repository** is no **Solution** already, looked for as
+    /// [`SolutionRepository::post`] does, beside the **Problem** the Member already posted with
+    /// the same title and description, if there is one; `caps` let one more **Solution** in; the
+    /// Member posted no such **Problem**; `caps` let one more **Problem** in, each kind counted
+    /// apart; and the Tags that do not exist, created once for both posts, fit `new_tags`.
+    async fn post_with_new_problem(
+        &self,
+        solution: &NewSolution,
+        problem: &Problem,
+        caps: &CapsInForce,
+        new_tags: &NewTagCap,
+    ) -> Result<PostingWithNewProblem, RepositoryError>;
+
+    /// Writes `content` over the name, the description, **Where to use it**, the **Categories** and
+    /// the **Tags** of the **Solution** numbered `number`, and marks it edited at `edited_at`, moving its last change too (ADR
     /// 0022). Its **Repository** stays as the host described it, and no earlier version is kept.
     ///
-    /// `text` is `None` when what was typed breaks a rule. The checks run in this order, in one
+    /// `content` is `None` when what was typed breaks a rule. The checks run in this order, in one
     /// step that locks the **Solution**, and the first that fails answers: the **Member**
-    /// `edited_by` posted it; it is not **Hidden**; there is a `text`; and it changes something.
+    /// `edited_by` posted it; it is not **Hidden**; there is a `content`; it changes something, the
+    /// Categories and the Tags compared as sets, a Tag by its folded form; and the Tags it would
+    /// create fit `new_tags`, as for a post.
+    ///
+    /// A **Tag** the edit takes off the last post that carried it, of either kind and a **Hidden**
+    /// one counted, is deleted in the same step, as for a **Problem**.
     async fn edit(
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Option<&SolutionText>,
+        content: Option<&SolutionContent>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError>;
 
     /// The state of the **Solution** numbered `number`, or `None` when no **Solution** has it.
@@ -361,9 +466,9 @@ pub trait SolutionRepository {
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
     /// Erases the **Solution** numbered `number`, if `remover` may remove it, at `removed_at` (ADR
-    /// 0022): its row, every statement that it addresses a **Problem**, whoever made it, its
-    /// **Reports** and the rows of its **Images**, whose keys it answers, are deleted and its
-    /// record, as
+    /// 0022): its row, its **Votes**, every statement that it addresses a **Problem**, whoever made
+    /// it, its **Reports**, its links to its **Categories** and **Tags**, every Tag no other post carries,
+    /// and the rows of its **Images**, whose keys it answers, are deleted and its record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one step,
     /// so the number is never reused and nothing of its content is left. The record does not hold
     /// its **Repository**, which may be posted again at once.
@@ -450,4 +555,32 @@ pub trait SolutionRepository {
         &self,
         said_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+}
+
+/// Where the **Votes** on **Solutions** are kept, apart from those on **Problems**. A
+/// **Solution** is named by its public number (ADR 0018).
+///
+/// Each method is one step that acts only on a **Solution** anyone can see, so a **Hidden** one
+/// answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait SolutionVoteRepository {
+    /// Stores a **Vote** by the **Member** `member_id` on the **Solution** numbered `number`,
+    /// cast at `cast_at`, unless they already hold one, which is left as it was.
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        cast_at: OffsetDateTime,
+    ) -> Result<Voting<NamedSolution>, RepositoryError>;
+
+    /// Deletes the **Vote** of the **Member** `member_id` on the **Solution** numbered
+    /// `number`, if they hold one.
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<NamedSolution>, RepositoryError>;
 }

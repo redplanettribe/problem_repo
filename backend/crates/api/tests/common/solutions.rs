@@ -8,9 +8,10 @@
 
 use api::{PgRepositoryCheckRepository, PgSolutionRepository};
 use axum::http::StatusCode;
+use domain::problems::{CategoryChoice, NewTagCap, OTHER_CATEGORY, Tag, Tags};
 use domain::solutions::application::{
     self, Addressing, CheckBeginning, NewAddressStatement, NewRepositoryCheck, PublicRepository,
-    RepositoryCheckRepository, SolutionPosting, SolutionRepository, Withdrawal,
+    RepositoryCheckRepository, SolutionContent, SolutionPosting, SolutionRepository, Withdrawal,
 };
 use domain::solutions::{RepositoryAddress, RepositoryHost, SolutionText, WhereToUse};
 use serde_json::Value;
@@ -18,7 +19,7 @@ use sqlx::{PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::problems::caps_refusing_nothing;
+use super::problems::{NO_TAG_CREATION_COUNTS, caps_refusing_nothing};
 use super::{LoggedIn, OnTheSite, TestResponse, percent_encoded, press, read};
 
 /// `member` gives a **Repository** on the page of the **Problem** numbered `problem`, the first
@@ -73,6 +74,39 @@ pub async fn post_solution_as(
     press(on, &uri, body, Some(&member.cookie)).await
 }
 
+/// `member` gives a **Repository** on the page that starts from it, on no **Problem's** page, with
+/// `body` as the form writes it.
+pub async fn check_standalone_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    body: &str,
+) -> TestResponse {
+    press(on, "/api/v1/solutions/check", body, Some(&member.cookie)).await
+}
+
+/// `member` reads what the form that starts from `repository` shows, whatever the read answers.
+pub async fn standalone_proposal_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    repository: &str,
+) -> TestResponse {
+    let uri = format!(
+        "/api/v1/solutions/proposal?repository={}",
+        percent_encoded(repository)
+    );
+    read(on, &uri, Some(&member.cookie)).await
+}
+
+/// `member` posts the **Solution** in `body`, the form that starts from the **Repository** as the
+/// browser writes it, which names the **Problem** itself.
+pub async fn post_standalone_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    body: &str,
+) -> TestResponse {
+    press(on, "/api/v1/solutions", body, Some(&member.cookie)).await
+}
+
 /// `member` saves the edit form of the **Solution** numbered `number` with `body`, as the
 /// browser writes it.
 pub async fn edit_solution_as(
@@ -95,6 +129,30 @@ pub async fn remove_solution_as(
     press(on, &uri, "", Some(&member.cookie)).await
 }
 
+/// `member` presses the **Vote** pill of the **Solution** numbered `number`, with `body` as the
+/// form writes it, such as `desde=lista` from the list or nothing from its page.
+pub async fn vote_on_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{number}/vote");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// `member` presses the pill again to withdraw their **Vote** on the **Solution** numbered
+/// `number`, with `body` as [`vote_on_solution_as`] takes it.
+pub async fn withdraw_vote_on_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{number}/vote/withdraw");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
 /// `member` says through the site that the **Solution** numbered `solution` addresses the
 /// **Problem** numbered `problem`.
 pub async fn say_addresses_as(
@@ -105,6 +163,18 @@ pub async fn say_addresses_as(
 ) -> TestResponse {
     let uri = format!("/api/v1/problems/{problem}/solutions/{solution}/address");
     press(on, &uri, "", Some(&member.cookie)).await
+}
+
+/// `member` says on the page of the **Solution** numbered `solution` that it addresses the
+/// **Problem** `body` names, as the browser writes its block's form.
+pub async fn say_addresses_another_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    solution: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{solution}/address");
+    press(on, &uri, body, Some(&member.cookie)).await
 }
 
 /// `member` undoes through the site that the **Solution** numbered `solution` addresses the
@@ -121,10 +191,11 @@ pub async fn withdraw_addresses_as(
 
 // Arranging Solutions.
 
-/// A **Solution** a test arranges: its **Repository**, what its **Member** typed and when it was
-/// posted. In a Repository of its own on GitHub with no licence, with a description of its own,
-/// nowhere to use it and posted just now unless the test says otherwise, so a test states only
-/// what differs.
+/// A **Solution** a test arranges: its **Repository**, what its **Member** typed, the
+/// **Categories** it is filed under, its **Tags** and when it was posted. In a Repository of its
+/// own on GitHub with no licence, with a description of its own, nowhere to use it, filed under the
+/// catch-all **Category**, with no Tag and posted just now unless the test says otherwise, so a
+/// test states only what differs.
 #[derive(Debug, Clone)]
 pub struct NewSolution {
     id: Uuid,
@@ -135,6 +206,8 @@ pub struct NewSolution {
     name: String,
     description: String,
     where_to_use: Option<String>,
+    categories: Vec<String>,
+    tags: Vec<String>,
     posted_at: OffsetDateTime,
 }
 
@@ -150,6 +223,8 @@ impl NewSolution {
             name: name.to_owned(),
             description: "Sirve a los vecinos.".to_owned(),
             where_to_use: None,
+            categories: vec![OTHER_CATEGORY.to_owned()],
+            tags: Vec::new(),
             posted_at: OffsetDateTime::now_utc(),
         }
     }
@@ -169,6 +244,19 @@ impl NewSolution {
     /// Used at the address `where_to_use`.
     pub fn used_at(mut self, where_to_use: &str) -> Self {
         self.where_to_use = Some(where_to_use.to_owned());
+        self
+    }
+
+    /// Filed under the **Categories** of `slugs` in place of the catch-all one. Under none, as the
+    /// release before Categories posted one, only its row can be stored.
+    pub fn under(mut self, slugs: &[&str]) -> Self {
+        self.categories = slugs.iter().map(|&slug| slug.to_owned()).collect();
+        self
+    }
+
+    /// Carrying `tags`, each as a **Member** types it.
+    pub fn tagged(mut self, tags: &[&str]) -> Self {
+        self.tags = tags.iter().map(|&tag| tag.to_owned()).collect();
         self
     }
 
@@ -244,15 +332,29 @@ pub async fn with_solution(
     solution: NewSolution,
     problem: i64,
 ) -> i64 {
+    let solutions = PgSolutionRepository::new(pool);
+    let known = solutions.category_slugs().await.unwrap();
+    let categories = CategoryChoice::new(&solution.categories, &known)
+        .unwrap_or_else(|error| panic!("{:?} is no choice: {error}", solution.categories));
+    let tags = Tags::new(solution.tags.iter().map(|typed| Tag::new(typed).unwrap())).unwrap();
     let new = application::NewSolution {
         id: solution.id,
         repository: solution.repository(),
-        text: solution.text(),
+        content: SolutionContent {
+            text: solution.text(),
+            categories,
+            tags,
+        },
         posted_by: poster.member.id(),
         posted_at: solution.posted_at,
     };
-    let posting = PgSolutionRepository::new(pool)
-        .post(&new, problem, &caps_refusing_nothing(solution.posted_at))
+    let posting = solutions
+        .post(
+            &new,
+            problem,
+            &caps_refusing_nothing(solution.posted_at),
+            &NewTagCap::at(NO_TAG_CREATION_COUNTS),
+        )
         .await
         .unwrap();
     match posting {
@@ -311,9 +413,10 @@ pub async fn with_solutions_by_nobody(pool: &PgPool, count: usize, solution: &Ne
 }
 
 /// A **Solution's** row as a test writes it, its text held to the rules posting holds it to,
-/// addressing no **Problem**: for a test whose
-/// read shows one row posting would not store, such as a chosen number or a last change apart
-/// from the posting, or that holds a post under way in a transaction of its own.
+/// filed under its **Categories** with their names in its searched words, carrying no **Tag**
+/// and addressing no **Problem**: for a test whose read shows one row posting would not store, such
+/// as a chosen number or a last change apart from the posting, or that holds a post under way in a
+/// transaction of its own.
 pub struct SolutionRow<'a> {
     pub solution: NewSolution,
     /// The next one when `None`.
@@ -339,14 +442,27 @@ impl SolutionRow<'_> {
 /// Inserts `row` on `executor`, a pool or a transaction, and answers its number.
 pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRow<'_>) -> i64 {
     let solution = &row.solution;
+    assert!(
+        solution.tags.is_empty(),
+        "only posting puts Tags on a Solution"
+    );
     let repository = solution.repository();
     let text = solution.text();
     sqlx::query_scalar(
-        "INSERT INTO solutions (id, number, host, host_repository_id, path, licence, name,
-                                description, where_to_use, posted_by, created_at, updated_at)
-         VALUES ($1, coalesce($2, nextval('solutions_number_seq')), $3, $4, $5, $6, $7, $8, $9,
-                 $10, $11, $12)
-         RETURNING number",
+        "WITH stored AS (
+             INSERT INTO solutions (id, number, host, host_repository_id, path, licence, name,
+                                    description, where_to_use, posted_by, created_at, updated_at,
+                                    classification)
+             VALUES ($1, coalesce($2, nextval('solutions_number_seq')), $3, $4, $5, $6, $7, $8,
+                     $9, $10, $11, $12,
+                     (SELECT coalesce(string_agg(categories.name, ' ' ORDER BY position), '')
+                      FROM categories WHERE slug = ANY($13)))
+             RETURNING number
+         ), filed AS (
+             INSERT INTO solution_categories (solution_id, category_slug)
+             SELECT $1, unnest($13::text[])
+         )
+         SELECT number FROM stored",
     )
     .bind(solution.id)
     .bind(row.number)
@@ -360,6 +476,7 @@ pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRo
     .bind(row.posted_by.map(|poster| poster.member.id().as_uuid()))
     .bind(solution.posted_at)
     .bind(row.updated_at.unwrap_or(solution.posted_at))
+    .bind(&solution.categories)
     .fetch_one(executor)
     .await
     .unwrap()

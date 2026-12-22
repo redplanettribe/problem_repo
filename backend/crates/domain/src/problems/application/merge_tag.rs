@@ -1,11 +1,11 @@
-use super::ports::ProblemRepository;
+use super::ports::{TagRepository, TaggedPosts};
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
 /// Why a **Tag** was not merged. Nothing changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MergeTagError {
-    /// The **Tag** to merge into is refused: a merge would put it back on **Problems**.
+    /// The **Tag** to merge into is refused: a merge would put it back on posts.
     #[error("the Tag to merge into is refused")]
     TargetRefused,
     /// Storage failed.
@@ -14,9 +14,9 @@ pub enum MergeTagError {
 }
 
 /// A maintainer merges `from` into `into` (spec #311, "Refusing, allowing and merging"; ADR
-/// 0026), so "basuras" and "basura" become one: every **Problem** that carries `from`, a
+/// 0026), so "basuras" and "basura" become one: every post that carries `from`, a
 /// **Hidden** one included, carries `into` in its place, once, and `from's` row is deleted.
-/// Answers how many Problems carried `from`.
+/// Answers how many posts of each kind carried `from`.
 ///
 /// The merge is remembered, so the next poster does not undo it: a **Member** who types `from`
 /// later gets `into`, silently and free of the cap on new Tags, and so does one who types a
@@ -27,23 +27,23 @@ pub enum MergeTagError {
 /// maintainer fixes the spelling a **Tag** displays with, `from` and `into` folding alike. It
 /// must have a **Tag's** shape, which [`Tag`] holds, and may not be refused.
 ///
-/// No Problem's edit mark moves, since its poster did not edit; the searched words of each
-/// Problem touched are rewritten in the same step.
+/// No post's edit mark moves, since its poster did not edit; the searched words of each
+/// post touched are rewritten in the same step.
 ///
 /// # Errors
 ///
 /// [`MergeTagError::TargetRefused`] when `into` is refused, or [`RepositoryError`] when storage
 /// failed; nothing changed.
-pub async fn merge_tag<P: ProblemRepository>(
-    problems: &P,
+pub async fn merge_tag<T: TagRepository>(
+    tag_pool: &T,
     from: &Tag,
     into: &Tag,
-) -> Result<u64, MergeTagError> {
-    let rulings = problems.tag_rulings(std::slice::from_ref(into)).await?;
+) -> Result<TaggedPosts, MergeTagError> {
+    let rulings = tag_pool.rulings(std::slice::from_ref(into)).await?;
     if rulings.refuses(into) {
         return Err(MergeTagError::TargetRefused);
     }
-    Ok(problems.merge_tag(from, into).await?)
+    Ok(tag_pool.merge(from, into).await?)
 }
 
 #[cfg(test)]
@@ -52,7 +52,9 @@ mod tests {
 
     use pollster::block_on;
 
-    use super::super::fakes::{InMemoryProblems, ana_posts_tagged, hide_the_first, tags_by_number};
+    use super::super::fakes::{
+        InMemoryProblems, ana_posts_tagged, hide_the_first, problems_alone, tags_by_number,
+    };
     use super::super::refuse_tag::refuse_tag;
     use super::*;
 
@@ -60,7 +62,11 @@ mod tests {
         Tag::new(typed).unwrap()
     }
 
-    fn merge(problems: &InMemoryProblems, from: &str, into: &str) -> Result<u64, MergeTagError> {
+    fn merge(
+        problems: &InMemoryProblems,
+        from: &str,
+        into: &str,
+    ) -> Result<TaggedPosts, MergeTagError> {
         block_on(merge_tag(problems, &tag(from), &tag(into)))
     }
 
@@ -78,7 +84,7 @@ mod tests {
 
         let touched = merge(&problems, "BASURAS", "basura");
 
-        assert_eq!(touched, Ok(2));
+        assert_eq!(touched, Ok(problems_alone(2)));
         assert_eq!(
             tags_by_number(&problems),
             [
@@ -167,7 +173,7 @@ mod tests {
 
         let touched = merge(&problems, "ciclovia", "ciclovía");
 
-        assert_eq!(touched, Ok(1));
+        assert_eq!(touched, Ok(problems_alone(1)));
         assert_eq!(tags_by_number(&problems), [(1, displays(&["ciclovía"]))]);
         assert_eq!(problems.tags(), ["ciclovia"]);
         assert_eq!(problems.merged_tags(), []);

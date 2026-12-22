@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems**, **Solutions**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems** and **Solutions**, filed under **Categories** and carrying **Tags**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -134,7 +134,7 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 ### Logging in locally
 
-The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
+The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each, on **Problems** and on **Solutions**.
 Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el", and three **Solutions**, one of them **Hidden** too; `tendera` posted 18 **Solutions** and the rest of the **Problems**, more than a page of them; `ciclista` posted nothing.
 `vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
@@ -142,10 +142,13 @@ They are cleaned from the files in `backend/seeds/pictures/` as an upload is, an
 Her **Solution** 2 has two **Images**, the second with a description, and takes one more; no other **Solution** has any.
 The sample **Problems** are filed under **Categories** and carry **Tags**: 4 is under three **Categories** and carries six **Tags**, 12 is under "Otro", 16 under none, as a **Problem** from before **Categories** is; "sin respuesta" and "niñez" are carried by several, the **Hidden** 3 carries one of its own, `groseria` is a refused **Tag** and `huecos` is merged into `baches`.
 The sample **Solutions** are in every state too: 1 addresses only the **Hidden** **Problem** 3; 2 addresses two **Problems**, with a licence and **Where to use it**; 3 was edited; 4 was posted by nobody; 5 has neither a licence nor **Where to use it**; and 6 is **Hidden**, so only `vecina`, who posted it, sees it.
-7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, "Movilidad y transporte" holds several **Solutions**, "Otro" and "Economía y empleo" hold none, and 7 addresses two **Problems** in two **Categories**.
+Each is filed under one to three **Categories** of its own but 12, which has none, as one posted by the release before them; 2 carries six **Tags** and many carry none, "mapas", "sin conexión" and "datos abiertos" are carried by **Solutions** alone and "buses" by both kinds, and only the **Hidden** 6 carries "fotos".
+15 and **Problem** 26 were posted together: the same poster, moment, **Categories** and **Tags**.
+Seven **Solutions** have **Votes**, 4 the most, so ordered by **Votes** they come in another order than by newest; `vecina` voted for 4, 12 and 20.
+7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, and, by their own **Categories**, "Movilidad y transporte" holds several, "Economía y empleo" only 1, whose one **Problem** is **Hidden**, "Otro" none, and 7 is in two.
 The comments of `backend/seeds/dev.sql` name the words to search for and what each finds.
 **Problem** 1 has three **Solutions**, and 4, 5, 6 and 12 show none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
-A database seeded before these states were added keeps its old rows, since the seed updates none but the sample **Problems'** searched words, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
+A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
@@ -175,7 +178,7 @@ In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` a
 | `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
 
 The public ones above are no **Solution** of the seed, so each can be posted.
-These are the sample **Solutions**' own, so giving one on a **Problem** it does not address leads to the confirmation that it does too:
+These are the sample **Solutions**' own, so giving one on a **Problem** it does not address leads to the confirmation that it does too, and giving one at `/publicar/solucion` leads to that **Solution's** page:
 
 | Address | The sample **Solution** |
 |---|---|

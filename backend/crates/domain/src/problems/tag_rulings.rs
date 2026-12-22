@@ -41,7 +41,7 @@ impl TagRulings {
         self.refused.contains(tag.folded())
     }
 
-    /// The **Tags** a **Problem** carries when `typed` is what was typed, as
+    /// The **Tags** a post carries when `typed` is what was typed, as
     /// [`Tags::typed`] reads it: each merged Tag followed to its target, silently, then repeats
     /// merged and the six counted, so a merged Tag may make a repeat. Each Tag reached by
     /// following a merge is marked so, and [`Tags::countable`] leaves it out.

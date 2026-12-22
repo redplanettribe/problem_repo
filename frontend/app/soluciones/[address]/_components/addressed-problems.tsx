@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { VoteCount } from "@/components/vote-count";
 import { problemPath } from "@/lib/api/problems";
 import type { AddressedProblem } from "@/lib/api/solutions";
 
@@ -18,12 +19,7 @@ export async function AddressedProblems({
       {problems.map((problem) => (
         <li key={problem.number}>
           <Link href={problemPath(problem)}>{problem.title}</Link>{" "}
-          <span className="addressed-votes">
-            <span aria-hidden="true">{`▲ ${problem.votes}`}</span>
-            <span className="visually-hidden">
-              {t("votes", { count: problem.votes })}
-            </span>
-          </span>
+          <VoteCount votes={problem.votes} />
         </li>
       ))}
     </ul>

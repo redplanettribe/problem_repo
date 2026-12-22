@@ -53,7 +53,7 @@ pub fn refused(error: ProblemError) -> Response {
 }
 
 /// The code that names the rule of the entity what was typed breaks, which the edit form
-/// shares with the posting form.
+/// and the form of a **Solution** with a new **Problem** share with the posting form.
 pub const fn refusal_code(error: ProblemError) -> &'static str {
     match error {
         ProblemError::BlankTitle => "titulo",

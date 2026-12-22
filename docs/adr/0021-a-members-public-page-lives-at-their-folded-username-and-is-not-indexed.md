@@ -17,7 +17,7 @@ The design is resolved in [issue #163](https://github.com/redplanettribe/problem
 
 - The address folds ñ to n, the cost ADR 0013 describes: `Peña` lives at `/miembros/pena`, and only the page itself spells the name properly.
 - Changing the address form later breaks every shared link or needs a redirect for each Member, so it is hard to reverse.
-- `/miembros/<folded Username>` lists the Member's Problems and `/miembros/<folded Username>/soluciones` their Solutions, each newest first with the home list's paging, and each links to the other with its count.
+- `/miembros/<folded Username>` lists the Member's Problems and `/miembros/<folded Username>/soluciones` their Solutions, each newest first with the paging of the list of **Problems**, and each links to the other with its count.
 - `/miembros` on its own answers `404`: there is no directory of Members, and `miembros` joins the reserved Usernames.
 - A Member with nothing visible still has a page, with an empty state; it reveals only that the Username is taken, which picking a Username already reveals.
 - The page shows nothing about the Member beyond the Username and their **Avatar**: no join date, no **Votes**, no mark that a **Login** is **Blocked**.

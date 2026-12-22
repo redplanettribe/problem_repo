@@ -1,14 +1,22 @@
 import type { components, paths } from "../api-types";
 import { api } from "./client";
-import { problemPath, publicPagePath } from "./problems";
+import {
+  type Category,
+  type ListNarrowing,
+  type ListOrder,
+  problemPath,
+  publicPagePath,
+} from "./problems";
 
 /** A Solution as every list shows it: its excerpt, not its whole description. */
 export type SolutionSummary = components["schemas"]["SolutionSummary"];
+/** The Problem a Solution's card names, the first it was said to address. */
+export type FirstProblem = components["schemas"]["FirstProblem"];
 /** What a search found: one page of Solutions, the words as the API cleaned them, and whether
  * they are similar ones rather than matches. */
 export type SolutionSearchResults =
   components["schemas"]["SolutionSearchResults"];
-/** One page of the list of every Solution, and the Category that narrowed it, if any. */
+/** One page of the list of every Solution, and the Category and the Tag that narrowed it, if any. */
 export type SolutionListPage = components["schemas"]["SolutionList"];
 /** The second list of a Member's Public page: their Username, their Avatar, one page of the
  * Solutions they posted and how many Problems they did. */
@@ -30,6 +38,10 @@ export type ProposingState = components["schemas"]["ProposingState"];
 export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
 /** What the second step of proposing a Solution shows, or why it cannot go on. */
 export type Proposal = components["schemas"]["Proposal"];
+/** Whether the Member asking may post a Solution that starts from its Repository, the wait until
+ * they may check one more, and the Categories. */
+export type SolutionPostingState =
+  components["schemas"]["SolutionPostingState"];
 /** The Solution a Repository already is, as the second step shows it. */
 export type ProposedSolution = components["schemas"]["ProposedSolution"];
 /** A public Repository, as its host described it when a Member checked it. */
@@ -46,6 +58,34 @@ const CHECK_REPOSITORY_PATH =
 export function checkRepositoryPath(number: number): string {
   return CHECK_REPOSITORY_PATH.replace("{number}", String(number));
 }
+
+/**
+ * Where the page that starts a Solution from its Repository posts the address, which the browser
+ * itself requests as it does the block's form.
+ */
+export const CHECK_STANDALONE_REPOSITORY_PATH =
+  "/api/v1/solutions/check" satisfies keyof paths;
+
+/** Where the form of that way in posts the Solution, which the browser itself requests too. */
+export const POST_STANDALONE_SOLUTION_PATH =
+  "/api/v1/solutions" satisfies keyof paths;
+
+/** The page of that form, which its search of the Problem comes back to, and the API's refusals. */
+export const SOLUTION_POSTING_FORM_PATH = "/publicar/solucion/formulario";
+
+/** The page where posting a Solution starts, from its Repository and no Problem's page. */
+export const SOLUTION_POSTING_PATH = "/publicar/solucion";
+
+/** That page with the outcome code it is to tell of, as the API's own 303 writes it. */
+export function solutionPostingErrorPath(error: string): string {
+  return `${SOLUTION_POSTING_PATH}?${new URLSearchParams({ error }).toString()}`;
+}
+
+/**
+ * The login page, told to come back to where posting a Solution starts: a destination the API
+ * keeps, and the one it sends a logged-out address to.
+ */
+export const LOG_IN_TO_POST_SOLUTION = "/entrar?destino=publicar-solucion";
 
 // Where the second step's form posts a Solution, and where its confirmation and the button that
 // undoes it post, which the browser itself requests as it does the block's form.
@@ -100,7 +140,18 @@ export function proposalPath(
   problem: { number: number; slug: string },
   repository: string,
 ): string {
-  return `${problemPath(problem)}/proponer?repositorio=${encodeURIComponent(repository)}`;
+  return `${problemPath(problem)}/proponer?${REPOSITORY_PARAMETER}=${encodeURIComponent(repository)}`;
+}
+
+/** The parameter of a second step's address that names its Repository. */
+export const REPOSITORY_PARAMETER = "repositorio";
+
+/** The address the second step reads in `repositorio`; one missing or repeated is no address, so
+ * no check is found by it. */
+export function repositoryIn({
+  [REPOSITORY_PARAMETER]: repository,
+}: Record<string, string | string[] | undefined>): string {
+  return typeof repository === "string" ? repository : "";
 }
 
 /** A Repository's address without its scheme, as the site shows it: "github.com/owner/name". */
@@ -145,6 +196,27 @@ export function confirmSolutionRemovalPath(number: number): string {
   return REMOVE_SOLUTION_PATH.replace("{number}", String(number));
 }
 
+// Where the block on a Solution's page posts the Problem picked, which the browser itself requests
+// as it does the forms above.
+const SAY_IT_ADDRESSES_ANOTHER_PATH =
+  "/api/v1/solutions/{number}/address" satisfies keyof paths;
+
+/** Where the block on the page of the Solution with the public `number` posts the Problem picked. */
+export function sayItAddressesAnotherPath(number: number): string {
+  return SAY_IT_ADDRESSES_ANOTHER_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The block on a Solution's page that says it addresses another Problem. Its search sends its
+ * words here, a browser keeping the fragment when it writes a form's query.
+ */
+export function addressingBlockPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}#otro-problema`;
+}
+
 /** The address of a Solution's edit page, which hangs from the address of its page. */
 export function solutionEditFormPath(solution: {
   number: number;
@@ -163,7 +235,7 @@ export function solutionRemovalFormPath(solution: {
 
 /**
  * The login page, told to come back to the Solution with the public `number` once logged in: the
- * destination the API sends a logged-out edit or removal to.
+ * destination the API sends a logged-out Vote, edit or removal to.
  */
 export function logInToSolutionPath(number: number): string {
   return `/entrar?destino=solucion-${number}`;
@@ -178,10 +250,19 @@ export function logInToProposePath(number: number): string {
 }
 
 /**
- * The Solutions anyone can see that address the Problem with the public `number`, the one it was
- * said of first leading, and whether the Member whose request is being rendered may propose
- * another, the API knowing who asks from the cookies the client forwards. Null when that person
- * may see no Problem with the number, as `readProblem` answers it.
+ * The login page, told to come back to the block on the page of the Solution with the public
+ * `number` that says it addresses another Problem: a destination the API keeps, and the one it
+ * sends a logged-out statement to.
+ */
+export function logInToAddressPath(number: number): string {
+  return `/entrar?destino=otro-problema-${number}`;
+}
+
+/**
+ * The Solutions anyone can see that address the Problem with the public `number`, most voted first
+ * and, among equals, the one it was said of first leading, and whether the Member whose request
+ * is being rendered may propose another, the API knowing who asks from the cookies the client
+ * forwards. Null when that person may see no Problem with the number, as `readProblem` answers it.
  *
  * Any other failure throws, so the error page renders rather than a page that would claim nobody
  * proposed a Solution.
@@ -223,6 +304,44 @@ export async function readProposal(
   throw new Error(
     `Reading a proposal for Problem ${number} answered ${response.status}`,
   );
+}
+
+/**
+ * Whether the Member whose request is being rendered may post a Solution now, from the same checks
+ * a post runs, so the pages that start from its Repository say so before they write.
+ *
+ * Any failure throws, so the error page renders rather than a field the check would refuse.
+ */
+export async function readSolutionPostingState(): Promise<SolutionPostingState> {
+  const { data, response } = await api.GET("/api/v1/solutions/posting", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Reading the posting state of Solutions answered ${response.status}`,
+    );
+  }
+  return data;
+}
+
+/**
+ * What the form of a Solution that starts from the Repository at the address `repository` shows
+ * the Member whose request is being rendered, as `readProposal` does for a Problem. Any failure
+ * throws, so the error page renders.
+ */
+export async function readStandaloneProposal(
+  repository: string,
+): Promise<Proposal> {
+  const { data, response } = await api.GET("/api/v1/solutions/proposal", {
+    params: { query: { repository } },
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Reading a proposal with no Problem answered ${response.status}`,
+    );
+  }
+  return data;
 }
 
 /**
@@ -300,20 +419,40 @@ export async function readSolutionSitemap(): Promise<SolutionSitemap> {
 }
 
 /**
- * Page `page` of the list of every Solution anyone can see, newest first, 20 to a page, narrowed
- * to those that address a visible Problem filed under the Category whose slug is `category`, if
- * one is given. The answer is the same for everyone, so no session is read. Null when the API
- * answers 404, for a Category it does not hold.
+ * The Categories that hold a Solution anyone can see, in the list's order, which the row above
+ * the list of Solutions links to.
+ *
+ * Any failure throws, so the error page renders rather than a row that would claim no Category
+ * holds one.
+ */
+export async function listSolutionCategories(): Promise<Category[]> {
+  const { data, response } = await api.GET("/api/v1/solutions/categories", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Listing the Categories of Solutions answered ${response.status}`,
+    );
+  }
+  return data;
+}
+
+/**
+ * Page `page` of the list of every Solution anyone can see, in `order`, 20 to a page, narrowed
+ * to those filed under the Category and carrying the Tag `narrowing` names; the answer names both
+ * as the API reads them. The session, in the cookies the client forwards, fills `votedByMe` alone.
+ * Null when the API answers 404: a Category it does not hold, or a Tag no visible Solution carries.
  *
  * Any other failure throws, so the error page renders rather than a page claiming there is no
  * Solution.
  */
 export async function listSolutions(
+  order: ListOrder,
   page: number,
-  category?: string,
+  narrowing: ListNarrowing = {},
 ): Promise<SolutionListPage | null> {
   const { data, response } = await api.GET("/api/v1/solutions", {
-    params: { query: { page, category } },
+    params: { query: { order, page, ...narrowing } },
     cache: "no-store",
   });
   if (response.status === 404) return null;
@@ -325,8 +464,8 @@ export async function listSolutions(
 
 /**
  * Page `page` of the Solutions that hold every word of `words`, best match first, 20 to a page,
- * or the similar Solutions when none matches exactly. The answer is the same for everyone, so no
- * session is read. The words travel in the query string, which neither the site's log nor the
+ * or the similar Solutions when none matches exactly. The session, in the cookies the
+ * client forwards, fills `votedByMe` alone. The words travel in the query string, which neither the site's log nor the
  * API's records.
  *
  * Any failure throws, a search that ran out of time included, so the error page renders rather

@@ -1,24 +1,24 @@
-use super::ports::ProblemRepository;
+use super::ports::{TagRepository, TaggedPosts};
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
 /// A maintainer refuses `tag` (spec #311, "Refusing, allowing and merging"; ADR 0026), so a
 /// slur or a person's name comes down everywhere at once and stays down: it is taken off every
-/// **Problem**, **Hidden** ones included, its row is deleted, and from then on a post or an
-/// edit that holds it, in any spelling, is refused. It works on a word no Problem carries yet.
-/// Answers how many Problems carried it.
+/// post, **Hidden** ones included, its row is deleted, and from then on a post or an
+/// edit that holds it, in any spelling, is refused. It works on a word no post carries yet.
+/// Answers how many posts of each kind carried it.
 ///
-/// No Problem's edit mark moves, since its poster did not edit; the searched words of each
-/// Problem it was on are rewritten in the same step, so search no longer finds it by the Tag.
+/// No post's edit mark moves, since its poster did not edit; the searched words of each
+/// post it was on are rewritten in the same step, so search no longer finds it by the Tag.
 ///
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed; nothing changed.
-pub async fn refuse_tag<P: ProblemRepository>(
-    problems: &P,
+pub async fn refuse_tag<T: TagRepository>(
+    tag_pool: &T,
     tag: &Tag,
-) -> Result<u64, RepositoryError> {
-    problems.refuse_tag(tag).await
+) -> Result<TaggedPosts, RepositoryError> {
+    tag_pool.refuse(tag).await
 }
 
 #[cfg(test)]
@@ -27,7 +27,9 @@ mod tests {
 
     use pollster::block_on;
 
-    use super::super::fakes::{InMemoryProblems, ana_posts_tagged, hide_the_first, tags_by_number};
+    use super::super::fakes::{
+        InMemoryProblems, ana_posts_tagged, hide_the_first, problems_alone, tags_by_number,
+    };
     use super::*;
 
     fn tag(typed: &str) -> Tag {
@@ -44,7 +46,7 @@ mod tests {
 
         let touched = block_on(refuse_tag(&problems, &tag("GROSERIA")));
 
-        assert_eq!(touched, Ok(2));
+        assert_eq!(touched, Ok(problems_alone(2)));
         assert_eq!(
             tags_by_number(&problems),
             [
@@ -63,7 +65,7 @@ mod tests {
 
         let touched = block_on(refuse_tag(&problems, &tag("Grosería")));
 
-        assert_eq!(touched, Ok(0));
+        assert_eq!(touched, Ok(problems_alone(0)));
         assert_eq!(problems.refused_tags(), ["groseria"]);
     }
 

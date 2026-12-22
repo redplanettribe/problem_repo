@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -5,9 +7,9 @@ use axum::{Form, Json};
 use domain::members::{Member, MemberId};
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
-    ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
+    ProblemPosted, ProblemRemoved, RemoveProblemError,
 };
-use domain::problems::{PostId, Remover, Tag};
+use domain::problems::{CapReached, PostId, PostKind, PostNumber, PostingCap, Remover};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -18,6 +20,7 @@ use uuid::Uuid;
 
 use super::address::post_number;
 use super::edit_outcome;
+use super::narrowed::Narrowed;
 use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
@@ -26,14 +29,15 @@ use super::responses::{
     ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
     ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
-use super::vote_outcome::{self, VotedFrom, VotedOn};
+use super::vote_outcome;
+use super::voting::{PillPressed, VoteAction};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
-    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
+    self, ListOrder, PgProblemRepository, PgTagRepository, PgVoteRepository, ProblemReadModel,
     ProblemSearchReadModel,
 };
 use crate::solutions;
@@ -135,10 +139,8 @@ async fn public_page(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let solutions = solutions::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let items = problems
-        .into_iter()
-        .map(PublicPageProblemResponse::from)
-        .collect();
+    let solution_counts = solution_counts(&state.pool, &problems).await?;
+    let items = PublicPageProblemResponse::each(problems, &solution_counts);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageResponse::new(
         &owner.username,
@@ -153,8 +155,9 @@ async fn public_page(
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
-/// the **Categories** it is filed under, but not its **Tags**.
+/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, how
+/// many **Solutions** anyone can see address it, and the **Categories** it is filed under, but not
+/// its **Tags**.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -206,7 +209,13 @@ async fn list(
     let Query(order) = order?;
     let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
-    let narrowed = Narrowed::look_up(&state.pool, narrowing).await?;
+    let narrowed = Narrowed::look_up(
+        &state.pool,
+        PostKind::Problem,
+        narrowing.category,
+        narrowing.tag,
+    )
+    .await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::list(
         &state.pool,
@@ -219,57 +228,23 @@ async fn list(
     .await?;
     let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
     let categories = infrastructure::categories_of(&state.pool, &problems).await?;
-    let items = ProblemListItemResponse::each(problems, categories);
+    let solution_counts = solution_counts(&state.pool, &problems).await?;
+    let items = ProblemListItemResponse::each(problems, categories, &solution_counts);
     Ok(Json(ProblemListResponse {
         page: Page::new(page, items, total),
+        tag: narrowed.tag_display(),
         category: narrowed.category.map(CategoryResponse::from),
-        tag: narrowed.tag.map(|(_, display)| display),
     }))
 }
 
-/// What a list was asked to be narrowed by, found: the **Category** as stored, and the **Tag**
-/// with the display form a visible Problem carries it under.
-struct Narrowed {
-    category: Option<CategoryReadModel>,
-    tag: Option<(Tag, String)>,
-}
-
-impl Narrowed {
-    /// Looks up the Category and the Tag `params` name, answering `404` for one a person cannot
-    /// see.
-    async fn look_up(pool: &PgPool, params: ListNarrowingParams) -> Result<Self, AppError> {
-        let category = match params.category {
-            Some(slug) => Some(
-                infrastructure::category_by_slug(pool, &slug)
-                    .await?
-                    .ok_or(AppError::NoCategory)?,
-            ),
-            None => None,
-        };
-        let tag = match params.tag {
-            Some(typed) => {
-                // Folded by the `domain` crate, through a Tag's own cleaning: a text that could
-                // not be a Tag is carried by no Problem.
-                let tag = Tag::new(&typed).map_err(|_| AppError::NoTag)?;
-                let display = infrastructure::visible_tag(pool, &tag)
-                    .await?
-                    .ok_or(AppError::NoTag)?;
-                Some((tag, display))
-            }
-            None => None,
-        };
-        Ok(Self { category, tag })
-    }
-
-    fn narrowing(&self) -> ListNarrowing<'_> {
-        ListNarrowing {
-            category: self
-                .category
-                .as_ref()
-                .map(|category| category.slug.as_str()),
-            tag: self.tag.as_ref().map(|(tag, _)| tag),
-        }
-    }
+/// How many **Solutions** anyone can see address each of `problems`, by the Problem's id; one with
+/// none is not a key.
+async fn solution_counts(
+    pool: &PgPool,
+    problems: &[ProblemReadModel],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
+    solutions::count_of_each_problem(pool, &ids).await
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or
@@ -340,8 +315,13 @@ async fn search(
         "a search ran"
     );
     let categories = infrastructure::categories_of(&state.pool, found.problems()).await?;
+    let solution_counts = solution_counts(&state.pool, found.problems()).await?;
     Ok(Json(ProblemSearchResultsResponse::new(
-        found, page, query, categories,
+        found,
+        page,
+        query,
+        categories,
+        &solution_counts,
     )))
 }
 
@@ -407,7 +387,10 @@ async fn read(
         }
         None => None,
     };
-    let solution_count = solutions::count_of_problem(&state.pool, problem.id).await?;
+    let solution_count = solution_counts(&state.pool, std::slice::from_ref(&problem))
+        .await?
+        .remove(&problem.id)
+        .unwrap_or(0);
     Ok(Json(ProblemResponse::new(
         problem,
         solution_count,
@@ -478,9 +461,10 @@ async fn categories(
 }
 
 /// The **Tags** the forms hint under their field, so a Member reuses a word others chose: the
-/// display forms of the 20 carried by the most visible Problems, most used first, equal counts
-/// alphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only
-/// Hidden Problems carry is not among them. Empty when no visible Problem carries a Tag.
+/// display forms of the 20 carried by the most visible posts, Problems and Solutions alike, most
+/// used first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its
+/// Tags, so one only Hidden posts carry is not among them. Empty when no visible post carries a
+/// Tag.
 // The router matches this static path before `/{number}`, as it does `/sitemap`.
 #[utoipa::path(
     get,
@@ -647,9 +631,17 @@ async fn post_problem(
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let posted =
-        application::post_problem(&members, &problems, &state.email_sender, request, now).await;
+    let posted = application::post_problem(
+        &members,
+        &problems,
+        &tag_pool,
+        &state.email_sender,
+        request,
+        now,
+    )
+    .await;
     answer(posted, member.id())
 }
 
@@ -668,21 +660,36 @@ fn answer(
 fn answer_posted(posted: ProblemPosted, member_id: MemberId) -> Response {
     match posted {
         ProblemPosted::Stored(problem) => {
-            tracing::info!(%member_id, number = problem.number, "a Member posted a Problem");
+            log_problem_posted(member_id, problem.number, None);
             posting_outcome::posted(&problem)
         }
         ProblemPosted::StoredFillingSiteCap(problem, cap) => {
-            tracing::warn!(
-                %member_id,
-                number = problem.number,
-                limit = cap.limit(),
-                window_hours = cap.window().whole_hours(),
-                "a Problem filled the site-wide posting cap; posting is closed until the window rolls over"
-            );
+            log_problem_posted(member_id, problem.number, Some(cap));
             posting_outcome::posted(&problem)
         }
         ProblemPosted::Repeat(problem) => posting_outcome::posted(&problem),
     }
+}
+
+/// Logs that a **Member** posted the **Problem** numbered `number`, alone or with a **Solution**,
+/// warning when it filled `cap` of the whole site.
+pub fn log_problem_posted(member_id: MemberId, number: i64, cap: Option<PostingCap>) {
+    if let Some(cap) = cap {
+        tracing::warn!(
+            %member_id,
+            number,
+            limit = cap.limit(),
+            window_hours = cap.window().whole_hours(),
+            "a Problem filled the site-wide posting cap; posting is closed until the window rolls over"
+        );
+    } else {
+        tracing::info!(%member_id, number, "a Member posted a Problem");
+    }
+}
+
+/// Logs that a posting cap refused a **Problem**, alone or with a **Solution**.
+pub fn log_posting_cap(member_id: MemberId, reached: CapReached) {
+    tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
 }
 
 /// Logs why a post was refused, where it helps, and sends the browser back.
@@ -699,7 +706,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         PostProblemError::Tags(error) => Ok(posting_outcome::tags_refused(&error)),
         PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),
         PostProblemError::CapReached(reached) => {
-            tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
+            log_posting_cap(member_id, reached);
             Ok(posting_outcome::cap_reached(reached))
         }
         PostProblemError::TagCapReached(reached) => {
@@ -815,8 +822,9 @@ async fn edit_problem(
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let edited = application::edit_problem(&members, &problems, request, now).await;
+    let edited = application::edit_problem(&members, &problems, &tag_pool, request, now).await;
     let member_id = member.id();
     match edited {
         Ok(ProblemEdited::Saved(problem)) => {
@@ -909,11 +917,13 @@ async fn at_stored_title(
 ///
 /// The pill is a plain HTML form that posts here, so every answer but a malformed or
 /// cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
-/// it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
-/// the list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the
-/// Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
-/// Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
-/// vote for a Problem they posted, and the Problem's last change does not move. The checks run
+/// it was: `lista`, the list newest first, is answered `/problemas#problema-<number>`;
+/// `mas-votados`, the list by Votes, `/problemas?orden=votos#problema-<number>`, each with the
+/// `categoria`, the `etiqueta` and the `pagina` the form sends beside it; `inicio`, the home page,
+/// `/#problema-<number>`; anything else, or nothing, the Problem's page,
+/// `/problemas/<number>-<slug>`. A Member who already holds a Vote on the Problem is answered the
+/// same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Problem they
+/// posted, and the Problem's last change does not move. The checks run
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
 /// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
 /// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
@@ -1031,20 +1041,7 @@ async fn withdraw_vote(
     vote(&state, VoteAction::Withdraw, member, number, form).await
 }
 
-/// Which of the pill's two forms was posted. Two actions, not a toggle, so a request sent
-/// twice never flips a **Vote** the **Member** did not mean to flip.
-#[derive(Debug, Clone, Copy)]
-enum VoteAction {
-    Cast,
-    Withdraw,
-}
-
 /// Hands a **Vote** to its use case and answers where the browser goes next.
-///
-/// Neither the **Vote** nor its withdrawal is logged with the **Member's** id: only the count
-/// is public, and a log line naming who voted for which **Problem** would be a list of voters
-/// kept where leaving the site cannot erase it (spec #237). A **Blocked** Member's refusal is
-/// logged with their id, as for posting.
 async fn vote(
     state: &AppState,
     action: VoteAction,
@@ -1056,17 +1053,14 @@ async fn vote(
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
+    let post = PostNumber::problem(number);
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
-        return Ok(vote_outcome::log_in_first(number));
+        return Ok(vote_outcome::log_in_first(post));
     };
     let Form(form) = form?;
-    let from = VotedFrom::from_code(&form.from);
-    let request = VoteRequest {
-        member: &member,
-        consent_version: CONSENT_VERSION,
-        number,
-    };
+    let pressed = PillPressed::new(member, post, &form);
+    let request = pressed.request();
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let votes = PgVoteRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
@@ -1074,50 +1068,17 @@ async fn vote(
         VoteAction::Cast => application::cast_vote(&members, &votes, request, now).await,
         VoteAction::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
     };
-    match voted {
-        Ok(VotedProblem { number, title }) => {
-            let problem = VotedOn {
-                number,
-                title: Some(&title),
-            };
-            Ok(vote_outcome::voted(from, &problem))
-        }
-        Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
-        Err(VoteError::Blocked) => {
-            // Their id alone, as for posting: with the number it would say which Problem they
-            // tried to vote for.
-            tracing::info!(member_id = %member.id(), "a Blocked Member's Vote was refused");
-            blocked(state, from, number).await
-        }
-        Err(VoteError::NoProblem) => Ok(vote_outcome::no_problem(number)),
-        Err(VoteError::NoMember) => Ok(vote_outcome::log_in_first(number)),
-        Err(VoteError::Repository(error)) => Err(error.into()),
-    }
-}
-
-/// Back where a **Blocked** **Member** pressed the pill. The refusal came before the
-/// **Problem** was looked for, so its page's address is read here, as anyone sees it; with no
-/// such **Problem**, it is the bare number, which renders the `404` page.
-async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Response, AppError> {
-    if from != VotedFrom::ProblemPage {
-        let problem = VotedOn {
-            number,
-            title: None,
-        };
-        return Ok(vote_outcome::blocked(from, &problem));
-    }
-    let Some(problem) = infrastructure::by_number(&state.pool, number, None).await? else {
-        return Ok(vote_outcome::no_problem(number));
+    let visible_title = async {
+        let problem = infrastructure::by_number(&state.pool, number, None).await?;
+        Ok(problem.map(|problem| problem.title))
     };
-    let problem = VotedOn {
-        number,
-        title: Some(&problem.title),
-    };
-    Ok(vote_outcome::blocked(from, &problem))
+    pressed
+        .answer(voted.map(|problem| problem.title), visible_title)
+        .await
 }
 
 /// The logged-in Member removes a Problem they posted, which is erased at once, then the
-/// browser is sent to the list.
+/// browser is sent to the home page.
 ///
 /// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
 /// so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's

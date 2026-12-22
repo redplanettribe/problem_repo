@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT solutions.number, name, solutions.hidden_at IS NOT NULL AS \"hidden!\",\n               said_by AS \"said_by?\", said_at AS \"said_at?\"\n           FROM solutions\n           LEFT JOIN solution_addresses_problem\n               ON solution_id = solutions.id\n               AND problem_id = (SELECT id FROM problems WHERE problems.number = $3)\n           WHERE host = $1 AND host_repository_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "said_by?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solution_addresses_problem",
+            "name": "said_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "said_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solution_addresses_problem",
+            "name": "said_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "bce5bff17d42c1405ef0bd2b9f0138a9e8d97248010f05ad234c9d42c71f4b87"
+}

@@ -26,6 +26,7 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
   "Otro" is a Category chosen alone, and it shows maintainers which Categories are missing.
 - Lists filtered by a Category are indexed and in the sitemap; lists filtered by a Tag are `noindex` and out of it, so a refused word does not linger in a search engine.
 - **Solutions** carry neither: the list of every Solution narrows by the Categories of the Problems a Solution addresses.
+  No longer so since 2026-12-21: a **Solution** carries both, and its list narrows by its own ([ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md)).
 - Hard to reverse once Members have tagged: dropping Tags would erase their work, and turning them into a curated list means judging every Tag in use.
 - Amended 2026-12-14, by [spec #311](https://github.com/redplanettribe/problem_repo/issues/311), which built this record and settled what it left open:
   - **A merge is remembered.** `backend tag merge --from <tag> --into <tag>` records the first Tag's folded form as standing for the second, so a Member who types it later gets the second, silently and free of the cap on new Tags; otherwise the next poster would undo the merge.
@@ -37,10 +38,10 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
     So a Tag's own row cannot be counted for the cap of 20 new Tags a day, which counts a log instead ([ADR 0019](0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
   - **The letters a Tag may hold** are `a` to `z`, `á é í ó ú ü ñ` and their capitals, exactly the letters the fold knows, so two Tags never differ by a letter it does not reach; with digits, single spaces and single hyphens, 2 to 30 characters, beginning and ending with a letter or a digit, and never a hyphen beside a space.
     Anything else, `#` included, is refused; "la floresta" and "la-floresta" are two Tags, and merging is the tool.
-  - **`/problemas` is the address of a narrowed list**: `/problemas?categoria=<slug>` and `/problemas?etiqueta=<tag>`, one of each at most, combined with each other and with the order by **Votes**; the API's list takes `category` and `tag` alike.
-    The list of every Problem stays at `/`.
+  - **`/problemas` is the address of the list of Problems, narrowed or not**: `/problemas?categoria=<slug>` and `/problemas?etiqueta=<tag>`, one of each at most, combined with each other and with the order by **Votes**; the API's list takes `category` and `tag` alike.
+    With neither, `/problemas` is the list of every Problem, which was at `/` until 2026-12-21; `/` is the home page, which shows the six most voted **Problems** and the six most voted **Solutions**, and sends an old address of the list, with its order or its page, on to `/problemas` ([spec #402](https://github.com/redplanettribe/problem_repo/issues/402)).
     A Tag in the address matches in any spelling, and one no Problem that can be seen carries answers `404`, as an unknown Category does.
-- Amended 2026-12-17, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), which built the list of every **Solution** this record names:
+- Amended 2026-12-17, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), which built the list of every **Solution** this record names, as it was until 2026-12-21; the amendment of that day below says what it is now:
   - `GET /api/v1/solutions` lists every **Solution** anyone sees, newest first, paged as the list of **Problems** is; with `category=<slug>` it holds those that **address** at least one **Problem** anyone sees filed under that **Category**, each once however many of its **Problems** are.
     The narrowing reads the **Problems'** **Categories** at the time of the request, so a **Solution** stores no **Category** of its own, and its poster has nothing to choose and nothing to keep up to date when a **Problem's** poster edits its **Categories**.
   - A **Solution** whose only **Problem** under that **Category** is **Hidden** or **Removed** leaves its list, as do one whose **Problems** are filed under no **Category** and one that addresses no **Problem** anyone sees; each is still in the full list.
@@ -49,4 +50,10 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
     An unknown slug answers `404`, as it does for **Problems**.
   - `GET /api/v1/solutions/sitemap` answers which **Categories** hold at least one **Solution**, in the list's order, for the site's sitemap to list a **Category's** list of **Solutions** only while it is not empty, as it does a **Category's** list of **Problems**.
   - Renaming a **Category** rewrites nothing of a **Solution**: its searched words hold no **Category**, and the list narrows by the slug, which never changes.
-- Superseded in part 2026-12-20 by [ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md): a **Solution** is to carry **Categories** and **Tags** of its own, so "Solutions carry neither" above and the amendment of 2026-12-17 describe the site only until that record is built.
+    No longer so since 2026-12-21: the words hold its own **Categories'** names, and a rename rewrites them ([ADR 0023](0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+- Superseded in part 2026-12-20 by [ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md), and built 2026-12-21 by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a **Solution** carries **Categories** and **Tags** of its own, so "Solutions carry neither" above and the amendment of 2026-12-17 no longer describe the site, and what the rest of this record says of a **Problem's** **Categories** and **Tags** holds for a **Solution's**:
+  - The **Tags** are one pool: the row of one goes with the last post of either kind that carries it, **Hidden** ones counted, and refusing or merging it acts on both kinds.
+    A **Category** is not deleted while a post of either kind is filed under it.
+  - **`/soluciones` is the address of the list of Solutions, narrowed or not**, with the parameters of `/problemas`: it narrows by the **Solution's** own **Category**, **Tag** or both, and is ordered by newest or by **Votes**.
+    One whose **Problems** are all **Hidden** or **Removed** keeps its place in it, and a **Tag** no **Solution** anyone sees carries answers `404`.
+    The API's list takes `category`, `tag` and `order`, and reads the session only to say whether the **Member** asking holds a **Vote** on each.

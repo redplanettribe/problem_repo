@@ -4,26 +4,19 @@
     "previewAlt": "El ícono de Problem Repository, una hoja de papel en un cuadrado rojo, sobre el nombre del sitio."
   },
   "HomePage": {
-    "title": "Problemas de la comunidad",
+    "title": "Problemas y Soluciones de la comunidad",
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
-    "heading": "Problemas de la comunidad",
-    "intro": "Lo que necesitan las personas de Quito.",
-    "post": "Publicar un Problema",
-    "orders": {
-      "label": "Orden de la lista",
-      "newest": "Más recientes",
-      "mostVoted": "Más votados"
+    "heading": "Problemas y Soluciones de la comunidad",
+    "intro": "Lo que necesitan las personas de Quito y el código abierto que lo resuelve.",
+    "problems": {
+      "heading": "Problemas",
+      "all": "Los más votados. <list>Ver todos los Problemas</list>",
+      "empty": "Todavía no hay Problemas en el sitio."
     },
-    "empty": {
-      "title": "Aún no hay Problemas",
-      "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
-    },
-    "narrowed": {
-      "categoryTitle": "{name} · Problemas",
-      "categoryDescription": "Los Problemas de la comunidad de Quito en la categoría «{name}».",
-      "tagTitle": "Etiqueta «{tag}» · Problemas",
-      "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>",
-      "empty": "Todavía no hay Problemas en esta categoría."
+    "solutions": {
+      "heading": "Soluciones",
+      "all": "Las más votadas. <list>Ver todas las Soluciones</list>",
+      "empty": "Todavía no hay Soluciones en el sitio."
     },
     "notices": {
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
@@ -33,38 +26,69 @@
       "solutionRemoved": "Tu Solución fue eliminada."
     }
   },
+  "ProblemList": {
+    "title": "Problemas de la comunidad",
+    "description": "Los Problemas que publican las personas de Quito, para que alguien proponga proyectos de código abierto que los resuelvan.",
+    "heading": "Problemas de la comunidad",
+    "intro": "Lo que necesitan las personas de Quito.",
+    "empty": {
+      "title": "Aún no hay Problemas",
+      "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
+    },
+    "narrowed": {
+      "categoryTitle": "{name} · Problemas",
+      "categoryDescription": "Los Problemas de la comunidad de Quito en la categoría «{name}».",
+      "tagTitle": "Etiqueta «{tag}» · Problemas",
+      "empty": "Todavía no hay Problemas en esta categoría."
+    }
+  },
   "SolutionList": {
     "title": "Soluciones",
     "description": "Las Soluciones de código abierto que la comunidad de Quito propone para sus Problemas.",
     "heading": "Soluciones",
     "intro": "Lo que la comunidad propone para sus Problemas.",
-    "categoryTitle": "{name} · Soluciones",
-    "categoryDescription": "Las Soluciones de código abierto para los Problemas de la comunidad de Quito en la categoría «{name}».",
     "empty": {
-      "site": "Todavía no hay Soluciones en el sitio.",
-      "category": "Todavía no hay Soluciones en esta categoría.",
-      "body": "Se proponen desde la página de un Problema.",
+      "title": "Todavía no hay Soluciones en el sitio.",
+      "body": "Publica una, o proponla desde la página de un Problema.",
       "toProblems": "Ver los Problemas"
+    },
+    "narrowed": {
+      "categoryTitle": "{name} · Soluciones",
+      "categoryDescription": "Las Soluciones de código abierto para los Problemas de la comunidad de Quito en la categoría «{name}».",
+      "tagTitle": "Etiqueta «{tag}» · Soluciones",
+      "empty": "Todavía no hay Soluciones en esta categoría."
     }
+  },
+  "ListFrame": {
+    "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>"
+  },
+  "OrderLinks": {
+    "label": "Orden de la lista",
+    "newest": "Más recientes",
+    "mostVoted": "{post, select, Solution {Más votadas} other {Más votados}}"
   },
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
     "hidden": "Oculto",
-    "categories": "Categorías:",
-    "tags": "Etiquetas:"
+    "solutions": "{count, plural, one {# Solución} other {# Soluciones}}"
   },
   "Solution": {
     "postedBy": "Publicada por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>",
     "hidden": "Oculto",
+    "addresses": "Atiende <problem>{title}</problem>{more, plural, =0 {} other { y # más}}",
     "whereToUse": "Úsala en {host}"
   },
+  "FiledUnder": {
+    "categories": "Categorías:",
+    "tags": "Etiquetas:"
+  },
   "Vote": {
-    "cast": "Votar",
+    "cast": "{post, select, Solution {Votar: merece usarse} other {Votar}}",
     "withdraw": "Quitar mi voto",
-    "castLabel": "Votar ({count, plural, one {# voto} other {# votos}})",
-    "withdrawLabel": "Quitar mi voto ({count, plural, one {# voto} other {# votos}})",
+    "label": "{action} ({count, plural, one {# voto} other {# votos}})",
+    "count": "{count, plural, one {# voto} other {# votos}}",
     "blocked": "No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "invite": "¿También te pasa? Vota para que se note.",
     "inviteFirst": "¿También te pasa? Sé la primera persona en votar.",
@@ -103,44 +127,55 @@
   },
   "ProposingBlock": {
     "title": "Proponer una Solución",
+    "logIn": "Entra para proponer una Solución",
+    "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>."
+  },
+  "SolutionPostingPage": {
+    "title": "Publicar una Solución",
+    "lead": "Empieza por su repositorio. Así sabrás enseguida si ya está en el sitio.",
+    "repository": "El repositorio de la Solución",
+    "toList": "Volver a las Soluciones"
+  },
+  "SolutionPostingFormPage": {
+    "title": "Publicar una Solución"
+  },
+  "RepositoryForm": {
     "hint": "Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.",
     "placeholder": "github.com/quito-recicla/puntos-de-acopio",
     "submit": "Continuar",
-    "logIn": "Entra para proponer una Solución",
     "errors": {
       "otherHost": "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg.",
       "notFound": "No encontramos un repositorio público en esa dirección.",
       "noAnswer": "No pudimos comprobar el repositorio. Inténtalo en unos minutos.",
       "lapsed": "Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.",
-      "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>.",
       "unavailable": "Esa Solución no está disponible en el sitio."
-    },
-    "limits": {
-      "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
-      "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
-      "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
-      "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
-      "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
-      "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
-      "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
-      "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
     }
+  },
+  "SolutionLimits": {
+    "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
+    "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
+    "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
+    "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
+    "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
+    "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
+    "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
+    "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
   },
   "ProposalPage": {
     "title": "Proponer una Solución",
     "back": "← Volver al Problema",
-    "facts": {
-      "problem": "Problema",
-      "repository": "Repositorio",
-      "change": "Cambiar",
-      "licence": "Licencia",
-      "noLicence": "No detectada"
-    },
+    "problem": "Problema",
     "cancel": "Cancelar",
     "existing": {
       "heading": "Ya es una Solución del sitio",
       "submit": "Enlazar con este Problema"
     }
+  },
+  "CheckedRepository": {
+    "repository": "Repositorio",
+    "change": "Cambiar",
+    "licence": "Licencia",
+    "noLicence": "No detectada"
   },
   "SolutionForm": {
     "fields": {
@@ -150,17 +185,19 @@
       },
       "description": {
         "label": "Descripción",
-        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende este Problema.}} Máximo 5000 caracteres."
+        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende el Problema.}} Máximo 5000 caracteres."
       },
       "whereToUse": {
         "label": "Dónde usarla <optional>(opcional)</optional>"
       }
     },
+    "filledIn": "Completamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.",
+    "filedOnBoth": "Las categorías y las etiquetas que elijas aquí serán las mismas para la Solución y para el Problema nuevo.",
     "submit": "Publicar la Solución",
     "errors": {
       "blankName": "Escribe el nombre de la Solución.",
       "nameTooLong": "El nombre tiene más de 120 caracteres.",
-      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende este Problema.}}",
+      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende el Problema.}}",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "whereToUse": {
         "spaces": "La dirección no puede tener espacios.",
@@ -172,12 +209,43 @@
       }
     }
   },
+  "ProblemSearch": {
+    "label": "Buscar un Problema",
+    "placeholder": "Un tema, un barrio…",
+    "search": "Buscar",
+    "found": "Problemas con «{query}»",
+    "similar": "No encontramos «{query}». Problemas parecidos:",
+    "already": "Ya lo atiende",
+    "more": "Estos son los primeros {shown} de {count}. Si no está el que buscas, escribe más palabras."
+  },
+  "ProblemPicker": {
+    "label": "Problema",
+    "hint": "Busca el Problema que atiende y elige uno: completaremos las categorías y las etiquetas con las suyas. Cuando la publiques podrás enlazarla con otros.",
+    "picked": "El Problema que elegiste",
+    "choose": "Elegir este Problema",
+    "notFound": "No encuentro el Problema",
+    "limited": "{limit} Mientras tanto, puedes elegir uno que ya esté en el sitio.",
+    "errors": {
+      "noneChosen": "Elige un Problema: una Solución siempre atiende un Problema.",
+      "unavailable": "Ese Problema no está disponible en el sitio. Elige otro."
+    }
+  },
+  "NewProblem": {
+    "label": "Problema nuevo",
+    "hint": "Cuenta lo que alguien necesita, sin nombrar el software: así otras Soluciones también podrán atenderlo. Lo publicaremos junto con tu Solución.",
+    "duplicate": "Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.",
+    "duplicateUnavailable": "Ya publicaste este Problema, pero no está disponible en el sitio. Cambia lo que escribiste.",
+    "backToSearch": "Volver a buscar un Problema"
+  },
   "SolutionPage": {
     "back": "← Soluciones",
+    "posted": "Tu Solución fue publicada.",
+    "postedWithProblem": "Tu Solución y tu Problema fueron publicados.",
     "reported": "Gracias. Recibimos tu reporte.",
     "edited": "Tus cambios fueron guardados.",
     "imageAdded": "La imagen fue agregada.",
     "imageDeleted": "La imagen fue eliminada.",
+    "addressesAnother": "La Solución fue enlazada.",
     "editHidden": "Una Solución oculta no se puede editar.",
     "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "facts": {
@@ -189,9 +257,7 @@
       "addresses": "Atiende"
     },
     "editedOn": "Editado el <time>{date}</time>",
-    "votes": "{count, plural, one {# voto} other {# votos}}",
     "noProblems": "Los Problemas que atendía ya no están en el sitio.",
-    "anotherProblem": "¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.",
     "imageAlt": "Imagen de la Solución: {name}",
     "imagePosition": "Imagen {position} de {count}",
     "deleteImage": "Eliminar esta imagen",
@@ -199,6 +265,18 @@
     "edit": "Editar",
     "addImage": "{count, plural, =0 {Agregar una imagen} other {Agregar una imagen (# de {max})}}",
     "remove": "Eliminar"
+  },
+  "AddressingBlock": {
+    "title": "¿Atiende otro Problema?",
+    "loggedOutHint": "Si esta Solución sirve para otro Problema del sitio, puedes enlazarla con él.",
+    "logIn": "Entra para enlazarla con otro Problema",
+    "hint": "Busca el Problema, elígelo y enlázalo con esta Solución.",
+    "submit": "Enlazar con este Problema",
+    "errors": {
+      "noneChosen": "Elige un Problema para enlazarlo con esta Solución.",
+      "unavailable": "Ese Problema no está disponible en el sitio.",
+      "alreadyAddresses": "Esta Solución ya atiende ese Problema: <problem>{title}</problem>."
+    }
   },
   "ReportPage": {
     "title": "Reportar «{title}»",
@@ -243,15 +321,6 @@
       "place": {
         "label": "¿Dónde ocurre? <optional>(opcional)</optional>",
         "hint": "Un barrio, una parroquia o un lugar, con tus palabras."
-      },
-      "categories": {
-        "label": "¿De qué trata?",
-        "hint": "Elige de una a tres categorías. Si ninguna sirve, elige «Otro»."
-      },
-      "tags": {
-        "label": "Etiquetas <optional>(opcional)</optional>",
-        "hint": "Palabras que ayuden a encontrarlo, como un barrio o un tema. Hasta seis, separadas por comas.",
-        "popular": "Las más usadas: {tags}"
       }
     },
     "guidance": {
@@ -281,13 +350,6 @@
       "blankDescription": "Cuenta el Problema con detalle.",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "placeTooLong": "El lugar tiene más de 80 caracteres.",
-      "noCategory": "Elige al menos una categoría.",
-      "tooManyCategories": "Elige como máximo tres categorías.",
-      "otherAlone": "«Otro» va sola: quita las demás categorías o quita «Otro».",
-      "tooManyTags": "Puedes poner hasta seis etiquetas.",
-      "tagShape": "La etiqueta «{tag}» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #.",
-      "tagUnavailable": "La etiqueta «{tag}» no está disponible. Elige otra.",
-      "tagCap": "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana.",
       "duplicate": "Ya publicaste este problema.",
       "seeDuplicate": "Ver el Problema que ya publicaste",
       "siteWidePassed": "Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.",
@@ -305,6 +367,26 @@
       "minutes": "{count, plural, one {# minuto} other {# minutos}}",
       "hours": "{count, plural, one {# hora} other {# horas}}",
       "toList": "Volver a los Problemas"
+    }
+  },
+  "FilingFields": {
+    "categories": {
+      "label": "¿De qué trata?",
+      "hint": "Elige de una a tres categorías. Si ninguna sirve, elige «Otro»."
+    },
+    "tags": {
+      "label": "Etiquetas <optional>(opcional)</optional>",
+      "hint": "Palabras que ayuden a {post, select, Solution {encontrarla} other {encontrarlo}}, como un barrio o un tema. Hasta seis, separadas por comas.",
+      "popular": "Las más usadas: {tags}"
+    },
+    "refused": {
+      "noCategory": "Elige al menos una categoría.",
+      "tooManyCategories": "Elige como máximo tres categorías.",
+      "otherAlone": "«Otro» va sola: quita las demás categorías o quita «Otro».",
+      "tooManyTags": "Puedes poner hasta seis etiquetas.",
+      "tagShape": "La etiqueta «{tag}» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #.",
+      "tagUnavailable": "La etiqueta «{tag}» no está disponible. Elige otra.",
+      "tagCap": "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana."
     }
   },
   "EditPage": {
@@ -329,7 +411,7 @@
   "RemovalPage": {
     "title": "Eliminar «{title}»",
     "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}No se puede deshacer.",
-    "solutionQuestion": "¿Eliminar esta Solución? {problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
+    "solutionQuestion": "¿Eliminar esta Solución? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}{problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },
@@ -460,11 +542,14 @@
     "search": "Buscar",
     "problems": "Problemas",
     "solutions": "Soluciones",
-    "post": "Publicar un Problema",
     "logIn": "Entrar",
     "logOut": "Salir",
     "profile": "Mi perfil",
     "publicPage": "Mi página pública"
+  },
+  "PostingLinks": {
+    "problem": "Publicar un Problema",
+    "solution": "Publicar una Solución"
   },
   "Footer": {
     "privacy": "Privacidad",

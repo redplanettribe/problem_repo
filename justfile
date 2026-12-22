@@ -72,6 +72,7 @@ dev: _env _mountpoints
     @echo "She has an Avatar; her Problem 1 has three Images, 4 has one with a description, and her Hidden 3 has one."
     @echo "Problem 4 is under three Categories and carries six Tags, 12 is under Otro, 16 under none; 'groseria' is a refused Tag."
     @echo "Problem 1 has three Solutions and 5 none; she may undo a statement on 20, and tendera one on 18; Solution 6 is Hidden, hers, 4 is posted by nobody, and her 2 has two Images."
+    @echo "Solutions have Categories, Tags and Votes of their own; 12 is under no Category, and 15 was posted together with Problem 26; she voted for 4, 12 and 20."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":
@@ -181,10 +182,10 @@ smoke $url $version=`git rev-parse HEAD`:
         grep -qE -- "$1" <<<"${html}" || fail "/ has no $2"
     }
     expect '<html lang="es"' 'lang="es"'
-    expect '<title>Problemas de la comunidad \| Problem Repository</title>' 'expected <title>'
+    expect '<title>Problemas y Soluciones de la comunidad \| Problem Repository</title>' 'expected <title>'
     expect '<meta name="description" content="[^"]+"' 'meta description'
     expect '<link rel="canonical" href="https?://[^"]+"' 'canonical link'
-    expect '<meta property="og:title" content="Problemas de la comunidad"' 'og:title'
+    expect '<meta property="og:title" content="Problemas y Soluciones de la comunidad"' 'og:title'
     expect '<meta property="og:description" content="[^"]+"' 'og:description'
     expect '<meta property="og:url" content="https?://[^"]+"' 'og:url'
     expect '<meta property="og:type" content="website"' 'og:type'

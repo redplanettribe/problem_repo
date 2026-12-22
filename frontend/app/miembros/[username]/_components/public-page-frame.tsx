@@ -69,7 +69,7 @@ export async function PublicPageFrame({
       {isEmpty ? (
         <div className="public-page-empty">
           <p>{t(`${isMe ? "emptyOwn" : "empty"}.${emptySentence}`)}</p>
-          {/* Only under the Problems: a Solution is proposed from a Problem's page. */}
+          {/* Only under the Problems, the list a Public page opens on. */}
           {isMe && shown === "problems" && (
             <p>
               <Link href="/publicar">{t("post")}</Link>

@@ -11,9 +11,10 @@
 //! writing, hiding what they posted when asked, and let them write again, and
 //! `backend login unblock` lifts the block of someone who left the site while **Blocked**
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
-//! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249), and
-//! `backend problem removals` and `backend problem reapply-removals` are the two the Operator
-//! runs around the restore of a database backup so that it brings no erased Problem back, and
+//! **Member**, on **Problems** and on **Solutions** (specs #237 and #402), and
+//! `backend problem remove` erases any **Problem** (spec #249), and `backend problem removals`
+//! and `backend problem reapply-removals` are the two the Operator runs around the restore of a
+//! database backup so that it brings no erased Problem back, and
 //! `backend image remove` and `backend member remove-avatar` erase one **Image** or one
 //! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
 //! is the last the Operator runs after the restore, so that no row points at a picture the
@@ -281,8 +282,8 @@ async fn member_unblock(username: &str) -> anyhow::Result<()> {
 
 /// Removes every **Vote** of the **Blocked** **Member** known by `username`, then exits: what
 /// a maintainer runs when the Votes themselves were the abuse, after blocking them. The log
-/// line, written by `api::remove_votes_by_username`, carries the id and how many Votes were
-/// removed, never the name.
+/// line, written by `api::remove_votes_by_username`, carries the id and how many Votes on
+/// Problems and how many on Solutions were removed, never the name.
 async fn member_remove_votes(username: &str) -> anyhow::Result<()> {
     let (pool, block_list_key) = operator_pool().await?;
     let removed = remove_votes_by_username(&pool, &block_list_key, username).await;
@@ -427,8 +428,8 @@ async fn solution_unhide(number: &str) -> anyhow::Result<()> {
 /// Its **Images** go with it, their objects deleted from the store `IMAGE_STORE` names.
 ///
 /// The log line, written by `api::remove_solution_by_number`, is its output: the number, the
-/// reason and how many statements, **Reports** and **Images** went, never what the **Solution**
-/// was.
+/// reason and how many **Votes**, statements, **Reports** and **Images** went, never what the
+/// **Solution** was.
 async fn solution_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let solution = SolutionToRemove::read(number, reason)?;
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
@@ -558,12 +559,12 @@ async fn problem_reapply_removals() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Refuses a **Tag**, then exits: it comes off every **Problem**, **Hidden** ones included,
-/// and from then on a form that holds it is refused. What it was given is read before it
-/// connects, so a word that cannot be a Tag changes nothing.
+/// Refuses a **Tag**, then exits: it comes off every **Problem** and every **Solution**,
+/// **Hidden** ones included, and from then on a form that holds it is refused. What it was given
+/// is read before it connects, so a word that cannot be a Tag changes nothing.
 ///
 /// The log line, written by `api::refuse_tag_by_name`, is its output: the Tag, which a
-/// maintainer typed, and how many Problems carried it.
+/// maintainer typed, and how many Problems and how many Solutions carried it.
 async fn tag_refuse(tag: &str) -> anyhow::Result<()> {
     let tag = tag_given(tag)?;
     let (pool, _) = operator_pool().await?;
@@ -574,7 +575,7 @@ async fn tag_refuse(tag: &str) -> anyhow::Result<()> {
 }
 
 /// Forgets the refusal of a **Tag**, then exits: it may be typed again, and is put back on no
-/// **Problem**. The log line, written by `api::allow_tag_by_name`, names the Tag.
+/// post. The log line, written by `api::allow_tag_by_name`, names the Tag.
 async fn tag_allow(tag: &str) -> anyhow::Result<()> {
     let tag = tag_given(tag)?;
     let (pool, _) = operator_pool().await?;
@@ -584,12 +585,13 @@ async fn tag_allow(tag: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Merges one **Tag** into another, then exits: every **Problem** that carries the first
-/// carries the second in its place, and a **Member** who types the first later gets the second.
-/// What it was given is read before it connects, so a word that cannot be a Tag changes nothing.
+/// Merges one **Tag** into another, then exits: every **Problem** and every **Solution** that
+/// carries the first carries the second in its place, and a **Member** who types the first later
+/// gets the second. What it was given is read before it connects, so a word that cannot be a Tag
+/// changes nothing.
 ///
 /// The log line, written by `api::merge_tag_by_name`, is its output: both Tags and how many
-/// Problems carried the first.
+/// Problems and how many Solutions carried the first.
 async fn tag_merge(from: &str, into: &str) -> anyhow::Result<()> {
     let merge = TagToMerge::read(from, into)?;
     let (pool, _) = operator_pool().await?;

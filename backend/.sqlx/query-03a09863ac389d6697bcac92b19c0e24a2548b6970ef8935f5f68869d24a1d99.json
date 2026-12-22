@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tags.display AS \"display!\"\n           FROM tags\n           JOIN (SELECT tag_id FROM problem_tags\n                 WHERE problem_id IN (SELECT id FROM problems WHERE hidden_at IS NULL)\n                 UNION ALL\n                 SELECT tag_id FROM solution_tags\n                 WHERE solution_id IN (SELECT id FROM solutions WHERE hidden_at IS NULL))\n                AS carried ON tags.id = carried.tag_id\n           GROUP BY tags.id\n           ORDER BY count(*) DESC, tags.folded\n           LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "display!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "display"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "03a09863ac389d6697bcac92b19c0e24a2548b6970ef8935f5f68869d24a1d99"
+}

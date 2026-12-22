@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { listPath } from "@/lib/list-address";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("NotFound");
@@ -17,7 +18,7 @@ export default async function NotFoundPage() {
     <main className="page">
       <h1>{t("title")}</h1>
       <p>{t("body")}</p>
-      <Link href="/">{t("home")}</Link>
+      <Link href={listPath()}>{t("home")}</Link>
     </main>
   );
 }

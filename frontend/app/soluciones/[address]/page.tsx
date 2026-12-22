@@ -7,6 +7,9 @@ import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
 import { RepositoryLink } from "@/components/repository-link";
+import { SolutionFiling } from "@/components/solution-filing";
+import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
+import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_POST_MAX,
   largeImagePath,
@@ -17,6 +20,7 @@ import {
 import { currentMember } from "@/lib/api/members";
 import { solutionReportFormPath } from "@/lib/api/reports";
 import {
+  logInToSolutionPath,
   solutionEditFormPath,
   solutionPath,
   solutionRemovalFormPath,
@@ -28,16 +32,23 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 import { solutionAt } from "@/lib/solution-address";
 import { solutionListPath } from "@/lib/solution-list-address";
 import { AddressedProblems } from "./_components/addressed-problems";
+import { AddressingBlock } from "./_components/addressing-block";
 
 // What the API's 303 says in `aviso` once something was done, and the line the page says it with,
 // as a Problem's page does: `reporte` once it received a Report, stored or not, `editado` once
-// its poster saved the edit form, changed or not, and `imagen-agregada` and `imagen-eliminada` once
-// an Image was added or deleted.
+// its poster saved the edit form, changed or not, `solucion-publicada` once it was posted from its
+// Repository and not from a Problem's page, which says so itself,
+// `solucion-y-problema-publicados` once a new Problem was posted with it, `imagen-agregada` and `imagen-eliminada` once
+// an Image was added or deleted, and `solucion-enlazada` once a Member said in the block here that
+// it addresses another Problem.
 const NOTICES = {
   reporte: "reported",
   editado: "edited",
+  "solucion-publicada": "posted",
+  "solucion-y-problema-publicados": "postedWithProblem",
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
+  "solucion-enlazada": "addressesAnother",
 } as const;
 
 export async function generateMetadata({
@@ -80,19 +91,19 @@ export async function generateMetadata({
   };
 }
 
-// One Solution's page: its name, a sheet of its facts with the Problems it addresses, its Images
-// if it has any, with "Eliminar esta imagen" under each for its poster, its description, how to
-// say that it addresses another, and the way to report it, with "Editar", "Agregar una imagen" and
-// "Eliminar" beside it for its poster, and above them the notice that a Report was received, the
-// changes saved, or an Image added or deleted. A Hidden one, which only its poster reads, says so
-// instead of offering the Report, an edit, an Image or another Problem, none of which the API
-// would take; its poster may still remove it and delete its Images.
+// One Solution's page: its name with its count of Votes, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
+// if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
+// that says it addresses another, and the way to report it, with "Editar", "Agregar una imagen" and
+// "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
+// received, the changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
+// poster reads, says so instead of offering a Vote, the Report, an edit, an Image or another Problem, none
+// of which the API would take; its poster may still remove it and delete its Images.
 export default async function SolutionPage({
   params,
   searchParams,
 }: PageProps<"/soluciones/[address]">) {
   const { address } = await params;
-  const [solution, { aviso, error }, member, t, format] = await Promise.all([
+  const [solution, query, member, t, format] = await Promise.all([
     solutionAt(address),
     searchParams,
     currentMember(),
@@ -102,6 +113,7 @@ export default async function SolutionPage({
   // A Member who declines a new Privacy notice still reads a Solution they posted, to reach its
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, solution.postedByMe);
+  const { aviso, error } = query;
   const { repository, whereToUse, editedAt } = solution;
   const notice = isKeyOf(NOTICES, aviso) ? t(NOTICES[aviso]) : null;
   // The API sends the browser here with `error=edicion-oculto` when the edit was refused because
@@ -109,6 +121,8 @@ export default async function SolutionPage({
   const editHidden = solution.hidden && error === "edicion-oculto";
   const editable = solution.postedByMe && !solution.hidden;
   const imageAddable = offersImageAdding(solution);
+  // As on a Problem's page: a Blocked Member's refused press of the pill comes back here.
+  const voteBlocked = member !== null && error === "voto-bloqueado";
   return (
     <main className="page">
       {notice !== null && (
@@ -131,11 +145,25 @@ export default async function SolutionPage({
           })}
         </p>
       )}
+      {voteBlocked && <VoteBlockedNotice />}
       <p className="back-link">
         <Link href={solutionListPath()}>{t("back")}</Link>
       </p>
       <header className="page-header">
-        <h1>{solution.name}</h1>
+        <div className="solution-title">
+          <h1>{solution.name}</h1>
+          {/* Pressed here, the pill sends no `desde`, so the API answers back on this page. */}
+          {!solution.hidden && (
+            <VotePill
+              post="Solution"
+              on={solution}
+              loggedIn={member !== null}
+              loginPath={logInToSolutionPath(solution.number)}
+              spelled
+            />
+          )}
+        </div>
+        <SolutionFiling solution={solution} />
       </header>
       <dl className="fact-sheet">
         <dt>{t("facts.repository")}</dt>
@@ -202,7 +230,9 @@ export default async function SolutionPage({
         }
       />
       <PostDescription text={solution.description} />
-      {!solution.hidden && <p className="form-hint">{t("anotherProblem")}</p>}
+      {!solution.hidden && (
+        <AddressingBlock solution={solution} query={query} />
+      )}
       <p className="post-actions">
         {!solution.hidden && (
           <Link href={solutionReportFormPath(solution)}>{t("report")}</Link>

@@ -196,7 +196,7 @@ pub trait ProblemRepository {
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
     /// (ADR 0022): its row, its **Votes**, its **Reports**, every statement that a **Solution**
     /// addresses it, the rows of its **Images**, its links to its **Categories** and **Tags**, and
-    /// every Tag no other **Problem** carries, a **Hidden** one counted, are deleted and its
+    /// every Tag no other post, of either kind, carries, a **Hidden** one counted, are deleted and its
     /// record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
     /// step, so the number is never reused and nothing of its text is left. The objects of its
@@ -226,7 +226,7 @@ pub trait ProblemRepository {
     /// the Problem edited is not its own.
     ///
     /// A **Tag** nobody has used comes into being with the edit, and is logged, as with a post.
-    /// A Tag the edit takes off the last **Problem** that carried it, a **Hidden** one counted,
+    /// A Tag the edit takes off the last post, of either kind, that carried it, a **Hidden** one counted,
     /// is deleted in the same step, since a Tag can hold a name; its creation stays logged.
     async fn edit(
         &self,
@@ -236,48 +236,6 @@ pub trait ProblemRepository {
         edited_at: OffsetDateTime,
         new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
-
-    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
-    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
-    /// edit, as the list of **Categories** is.
-    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
-
-    /// Takes `tag` off every **Problem** that carries it, a **Hidden** one included, deletes
-    /// its row, records its folded form as refused and rewrites the searched words of each
-    /// Problem it was on, in one step, and answers how many Problems it was on. A word no
-    /// Problem carries is refused all the same. No Problem's edit mark moves: its poster did not
-    /// edit.
-    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError>;
-
-    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
-    /// the **Tag** back on no **Problem**.
-    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError>;
-
-    /// Puts `into` in the place of `from` on every **Problem** that carries `from`, a **Hidden**
-    /// one included, once on one that carried both, and answers how many Problems carried
-    /// `from`, in one step that also rewrites the searched words of every Problem that carries
-    /// `into` after it. No Problem's edit mark moves.
-    ///
-    /// `into` is created with the display form given when a Problem carries `from` and it has no
-    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which
-    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
-    /// `from's` row, when they do not, is deleted.
-    ///
-    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
-    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
-    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
-
-    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
-    /// which no cap counts any more.
-    async fn forget_tag_creations_before(
-        &self,
-        before: OffsetDateTime,
-    ) -> Result<(), RepositoryError>;
-
-    /// Deletes every **Tag** no **Problem** carries, a **Hidden** one counted, and answers how
-    /// many: what a post's, an edit's or a removal's own step did not delete, as after a
-    /// release rolled back to, or removals reapplied after a restore.
-    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError>;
 
     /// Clears the poster on the record of every **Removed** **Problem** posted before
     /// `posted_before`. The records themselves stay: each
@@ -301,6 +259,63 @@ pub trait ProblemRepository {
     async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
 }
 
+/// How many posts of each kind a maintainer's command on a **Tag** acted on, **Hidden** ones
+/// counted: the Tags are one pool for both kinds (ADR 0027), and the maintainer reads both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaggedPosts {
+    /// How many **Problems**.
+    pub problems: u64,
+    /// How many **Solutions**.
+    pub solutions: u64,
+}
+
+/// Where the **Tags** themselves are kept: one pool for every kind of post (ADR 0027), with what
+/// maintainers decided about them and the log of those created. Putting Tags on a post, and
+/// taking them off, belongs to the repository of that kind of post.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait TagRepository {
+    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
+    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
+    /// edit, as the list of **Categories** is.
+    async fn rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
+
+    /// Takes `tag` off every post that carries it, a **Hidden** one included, deletes its row,
+    /// records its folded form as refused and rewrites the searched words of each post it was
+    /// on, in one step, and answers how many posts of each kind it was on. A word no post
+    /// carries is refused all the same. No post's edit mark moves: its poster did not edit.
+    async fn refuse(&self, tag: &Tag) -> Result<TaggedPosts, RepositoryError>;
+
+    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
+    /// the **Tag** back on no post.
+    async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError>;
+
+    /// Puts `into` in the place of `from` on every post that carries `from`, a **Hidden** one
+    /// included, once on one that carried both, and answers how many posts of each kind carried
+    /// `from`, in one step that also rewrites the searched words of every post that carries
+    /// `into` after it. No post's edit mark moves.
+    ///
+    /// `into` is created with the display form given when a post carries `from` and it has no
+    /// row, since a Tag no post carries has none; an existing one takes that display form, which
+    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
+    /// `from's` row, when they do not, is deleted.
+    ///
+    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
+    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<TaggedPosts, RepositoryError>;
+
+    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
+    /// which no cap counts any more.
+    async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError>;
+
+    /// Deletes every **Tag** no post carries, a **Hidden** one counted, and answers how many:
+    /// what a post's, an edit's or a removal's own step did not delete, as after a release
+    /// rolled back to, or removals reapplied after a restore.
+    async fn delete_unused(&self) -> Result<u64, RepositoryError>;
+}
+
 /// The **Problem** a **Vote** was cast on or withdrawn from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VotedProblem {
@@ -310,22 +325,37 @@ pub struct VotedProblem {
     pub title: String,
 }
 
-/// What became of a **Vote** handed to [`VoteRepository`].
+/// What became of a **Vote** handed to the port that keeps those of a kind of post, whose
+/// answer names the post as `P`: [`VoteRepository`] for a **Problem's**.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Voting {
-    /// The **Member** now holds a **Vote** on the **Problem**, or now holds none, whether or
-    /// not they already did.
-    Done(VotedProblem),
-    /// Nothing changed: no **Problem** anyone can see has the number, as when it is **Hidden**.
-    NoProblem,
+pub enum Voting<P> {
+    /// The **Member** now holds a **Vote** on the post, or now holds none, whether or not they
+    /// already did.
+    Done(P),
+    /// Nothing changed: no post of the kind anyone can see has the number, as when it is
+    /// **Hidden**.
+    NoPost,
     /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
 
-/// Where **Votes** are kept. A **Problem** is named by its public number (ADR 0018).
+/// How many **Votes** of a **Member** a maintainer's command removed, on posts of each kind,
+/// **Hidden** ones counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedVotes {
+    /// How many on **Problems**.
+    pub on_problems: u64,
+    /// How many on **Solutions**.
+    pub on_solutions: u64,
+}
+
+/// Where the **Votes** on **Problems** are kept, and where all of a **Member's**, on either kind,
+/// are removed. A **Problem** is named by its public number (ADR 0018).
 ///
-/// Each method is one step that acts only on a **Problem** anyone can see, so a **Hidden** one
-/// answers [`Voting::NoProblem`], even to the **Member** it is **posted by**.
+/// Casting and withdrawing are one step each, which acts only on a **Problem** anyone can see, so
+/// a **Hidden** one answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+/// Removing every **Vote** of a **Member** reaches those on **Solutions** too, since the
+/// maintainer's command takes both kinds or none (spec #402).
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -338,13 +368,21 @@ pub trait VoteRepository {
         number: i64,
         member_id: MemberId,
         cast_at: OffsetDateTime,
-    ) -> Result<Voting, RepositoryError>;
+    ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
     /// Deletes the **Vote** of the **Member** `member_id` on the **Problem** numbered
     /// `number`, if they hold one.
-    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError>;
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
-    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**,
-    /// **Hidden** ones included, in one step, and answers how many it deleted.
-    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError>;
+    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem** and every
+    /// **Solution**, **Hidden** ones included, in one step, and answers how many it deleted on
+    /// each kind.
+    async fn remove_every_vote_of(
+        &self,
+        member_id: MemberId,
+    ) -> Result<RemovedVotes, RepositoryError>;
 }

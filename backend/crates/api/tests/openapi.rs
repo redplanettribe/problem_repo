@@ -89,14 +89,21 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
             "/api/v1/solutions",
+            "/api/v1/solutions/categories",
+            "/api/v1/solutions/check",
+            "/api/v1/solutions/posting",
+            "/api/v1/solutions/proposal",
             "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
+            "/api/v1/solutions/{number}/address",
             "/api/v1/solutions/{number}/edit",
             "/api/v1/solutions/{number}/images",
             "/api/v1/solutions/{number}/images/{key}/delete",
             "/api/v1/solutions/{number}/remove",
             "/api/v1/solutions/{number}/reports",
+            "/api/v1/solutions/{number}/vote",
+            "/api/v1/solutions/{number}/vote/withdraw",
         ]
     );
 }
@@ -228,6 +235,8 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
     for path in [
         "/api/v1/problems/{number}/vote",
         "/api/v1/problems/{number}/vote/withdraw",
+        "/api/v1/solutions/{number}/vote",
+        "/api/v1/solutions/{number}/vote/withdraw",
     ] {
         let vote = &document["paths"][path]["post"];
 
@@ -330,13 +339,97 @@ fn posting_a_solution_takes_its_form_and_the_session_cookie_and_answers_with_a_r
     fields.sort_unstable();
     assert_eq!(
         fields,
-        ["description", "name", "repository", "where_to_use"]
+        [
+            "category",
+            "description",
+            "name",
+            "repository",
+            "tags",
+            "where_to_use"
+        ]
     );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(post["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
         assert!(post["responses"][status].is_object(), "{status}");
     }
+}
+
+#[test]
+fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_redirect() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, form) in [
+        ("/api/v1/solutions/check", "RepositoryCheckForm"),
+        ("/api/v1/solutions", "StandaloneSolutionForm"),
+    ] {
+        let post = &document["paths"][path]["post"];
+
+        assert_eq!(
+            post["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+            format!("#/components/schemas/{form}")
+        );
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(post["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "400", "403"] {
+            assert!(post["responses"][status].is_object(), "{path}: {status}");
+        }
+    }
+    // Either a number or a new Problem's fields, so the contract requires none of them.
+    assert_eq!(schemas["StandaloneSolutionForm"]["required"], Value::Null);
+    let fields = schemas["StandaloneSolutionForm"]["properties"]
+        .as_object()
+        .unwrap();
+    let mut fields: Vec<&str> = fields.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "category",
+            "description",
+            "filled_from",
+            "name",
+            "problem",
+            "problem_description",
+            "problem_place",
+            "problem_section",
+            "problem_title",
+            "q",
+            "repository",
+            "tags",
+            "where_to_use"
+        ]
+    );
+}
+
+#[test]
+fn the_reads_of_posting_a_solution_from_its_repository_need_a_member() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, schema) in [
+        ("/api/v1/solutions/proposal", "Proposal"),
+        ("/api/v1/solutions/posting", "SolutionPostingState"),
+    ] {
+        let read = &document["paths"][path]["get"];
+
+        assert_eq!(read["security"], json!([{ "sessionCookie": [] }]), "{path}");
+        assert!(read["responses"]["401"].is_object(), "{path}");
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+    }
+    let parameters = &document["paths"]["/api/v1/solutions/proposal"]["get"]["parameters"];
+    assert_eq!(parameters.as_array().unwrap().len(), 1);
+    assert_eq!(parameters[0]["name"], "repository");
+    assert_eq!(
+        schemas["SolutionPostingState"]["required"],
+        json!(["posting", "checksWait", "categories"])
+    );
+    assert_eq!(
+        schemas["SolutionPostingState"]["properties"]["posting"]["$ref"],
+        "#/components/schemas/PostingState"
+    );
 }
 
 #[test]
@@ -429,6 +522,38 @@ fn saying_it_addresses_a_problem_and_undoing_it_take_two_numbers_and_answer_with
 }
 
 #[test]
+fn saying_a_solution_addresses_another_takes_the_problem_in_a_form_and_answers_with_a_redirect() {
+    let document = document();
+    let say = &document["paths"]["/api/v1/solutions/{number}/address"]["post"];
+
+    assert_eq!(
+        say["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/AddressForm" })
+    );
+    let form = &document["components"]["schemas"]["AddressForm"]["properties"];
+    assert_eq!(form.as_object().unwrap().len(), 1);
+    assert_eq!(form["problem"]["type"], "string");
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(say["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(say["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn the_read_of_a_solution_says_whether_the_member_may_say_it_addresses_another_problem() {
+    let document = document();
+    let solution = &document["components"]["schemas"]["Solution"]["allOf"][1];
+
+    assert_eq!(
+        solution["properties"]["addressing"]["oneOf"][0]["$ref"],
+        "#/components/schemas/PostingState"
+    );
+    let required = solution["required"].as_array().unwrap();
+    assert!(required.contains(&json!("addressing")));
+}
+
+#[test]
 fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let edit = &document["paths"]["/api/v1/problems/{number}/edit"]["post"];
@@ -460,7 +585,10 @@ fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_r
             .keys()
             .collect();
     fields.sort_unstable();
-    assert_eq!(fields, ["description", "name", "where_to_use"]);
+    assert_eq!(
+        fields,
+        ["category", "description", "name", "tags", "where_to_use"]
+    );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
@@ -644,16 +772,42 @@ fn removing_a_post_reads_no_body_takes_the_session_cookie_and_answers_with_a_red
 }
 
 #[test]
-fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
+fn every_read_of_a_post_counts_those_of_the_other_kind() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for (schema, count) in [("Problem", "solutionCount"), ("Solution", "problemCount")] {
-        // The Solution's is an `allOf` of its summary and what its own page adds.
-        let one = schemas[schema].to_string();
-        assert!(one.contains(&format!("\"{count}\":{{")), "{schema}: {one}");
-        let summary = schemas[format!("{schema}Summary")].to_string();
-        assert!(!summary.contains(count), "{schema}: {summary}");
+    // The read of one Solution, as every list of them, takes the count from the summary.
+    assert_eq!(
+        schemas["Solution"]["allOf"][0]["$ref"],
+        "#/components/schemas/SolutionSummary"
+    );
+    for (schema, count) in [
+        ("Problem", "solutionCount"),
+        ("ProblemSummary", "solutionCount"),
+        ("SolutionSummary", "problemCount"),
+    ] {
+        let schema = &schemas[schema];
+        assert_eq!(schema["properties"][count]["type"], "integer", "{schema}");
+        assert_eq!(schema["properties"][count]["minimum"], 0, "{schema}");
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!(count)), "{schema}");
     }
+}
+
+#[test]
+fn every_read_of_a_solution_names_the_first_problem_it_addresses_or_null() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let summary = &schemas["SolutionSummary"];
+    let first = &summary["properties"]["firstProblem"]["oneOf"];
+
+    assert_eq!(first[0]["$ref"], "#/components/schemas/FirstProblem");
+    assert_eq!(first[1]["type"], "null");
+    let required = summary["required"].as_array().unwrap();
+    assert!(required.contains(&json!("firstProblem")));
+    assert_eq!(
+        schemas["FirstProblem"]["required"],
+        json!(["number", "title", "slug"])
+    );
 }
 
 #[test]
@@ -757,10 +911,10 @@ fn the_search_answers_the_lists_page_with_the_words_searched_and_whether_they_ar
 }
 
 #[test]
-fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() {
+fn every_read_of_a_post_carries_its_votes_and_whether_the_reader_holds_one() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for schema in ["Problem", "ProblemSummary"] {
+    for schema in ["Problem", "ProblemSummary", "SolutionSummary"] {
         let required = schemas[schema]["required"].as_array().unwrap();
 
         assert_eq!(
@@ -1273,7 +1427,7 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
-fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_everyone() {
+fn the_list_of_solutions_takes_a_page_an_order_a_category_and_a_tag_and_reads_who_asks() {
     let document = document();
     let list = &document["paths"]["/api/v1/solutions"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
@@ -1290,18 +1444,28 @@ fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_eve
         })
         .collect();
 
-    // No `tag` and no `order`: the list narrows by a Category alone, newest first.
     assert_eq!(
         parameters,
         [
             ("page", "query", false, "integer"),
             ("perPage", "query", false, "integer"),
+            ("order", "query", false, "string"),
             ("category", "query", false, "string"),
+            ("tag", "query", false, "string"),
         ]
     );
+    // The same two as the list of Problems takes, by the same names.
+    assert_eq!(
+        list["parameters"][2],
+        document["paths"]["/api/v1/problems"]["get"]["parameters"][2]
+    );
+    assert_eq!(
+        list["parameters"][2]["schema"]["enum"],
+        json!(["newest", "votes"])
+    );
     assert_eq!(list["operationId"], "listSolutions");
-    // No Hidden Solution is listed for its poster, so the session changes nothing.
-    assert!(list["security"].is_null());
+    // The session changes `votedByMe` alone: no Hidden Solution is listed for its poster.
+    assert_eq!(list["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(list["responses"]["400"].is_object());
     assert!(list["responses"]["404"].is_object());
     assert_eq!(
@@ -1311,7 +1475,7 @@ fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_eve
 }
 
 #[test]
-fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_it() {
+fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_and_the_tag_that_narrowed_it() {
     let document = document();
     let answer = &document["components"]["schemas"]["SolutionList"]["allOf"];
 
@@ -1323,11 +1487,15 @@ fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_
         answer[1]["properties"]["category"]["oneOf"][0]["$ref"],
         "#/components/schemas/Category"
     );
-    assert_eq!(answer[1]["required"], json!(["category"]));
+    assert_eq!(
+        answer[1]["properties"]["tag"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(answer[1]["required"], json!(["category", "tag"]));
 }
 
 #[test]
-fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_everyone() {
+fn the_search_for_solutions_takes_its_words_and_a_page_and_reads_who_asks() {
     let document = document();
     let search = &document["paths"]["/api/v1/solutions/search"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = search["parameters"]
@@ -1353,8 +1521,8 @@ fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_e
         ]
     );
     assert_eq!(search["operationId"], "searchSolutions");
-    // No Hidden Solution is found by its poster, so the session changes nothing.
-    assert!(search["security"].is_null());
+    // The session changes `votedByMe` alone: no Hidden Solution is found by its poster.
+    assert_eq!(search["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(search["responses"]["400"].is_object());
     assert_eq!(
         search["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
@@ -1392,9 +1560,34 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "repository",
             "whereToUse",
             "postedBy",
+            "votes",
+            "votedByMe",
+            "problemCount",
+            "firstProblem",
+            "categories",
+            "tags",
             "createdAt",
             "updatedAt"
         ])
+    );
+    let filing = &schemas["SolutionSummary"]["properties"];
+    assert_eq!(
+        filing["categories"]["items"]["$ref"],
+        "#/components/schemas/Category"
+    );
+    assert_eq!(filing["tags"]["items"]["type"], "string");
+}
+
+#[test]
+fn the_categories_holding_a_solution_are_read_by_anyone_as_every_category_is() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/solutions/categories"]["get"];
+
+    assert_eq!(read["operationId"], "listSolutionCategories");
+    assert!(read["security"].is_null(), "{read}");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"],
+        json!({ "type": "array", "items": { "$ref": "#/components/schemas/Category" } })
     );
 }
 
