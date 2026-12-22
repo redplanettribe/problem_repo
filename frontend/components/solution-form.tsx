@@ -2,10 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { isKeyOf } from "@/lib/is-key-of";
-import {
-  isBlankProblem,
-  type SolutionFormValues,
-} from "@/lib/solution-form-values";
+import type { SolutionFormValues } from "@/lib/solution-form-values";
 import {
   CategoriesField,
   filingRefusal,
@@ -58,8 +55,8 @@ const TAGS_ID = "solution-tags";
 // changes.
 //
 // `values` are what the fields open with, or what was typed when a search or a refusal brought it
-// back (solution-form-values.ts). When the text was too long to travel, a line here says how to
-// recover it, but on the edit page, which says so itself, above the form.
+// back (solution-form-values.ts). `textMissing` says that a refusal left out one too long to travel, and
+// a line here says how to recover it; the edit page says so itself, above the form.
 //
 // `problem` is given when no Problem's page was the start, and adds the part that asks for the
 // Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
@@ -72,6 +69,7 @@ export async function SolutionForm({
   repositoryUrl,
   values,
   justFilledIn = false,
+  textMissing = false,
   problem,
   error: code,
   tag,
@@ -82,6 +80,7 @@ export async function SolutionForm({
   repositoryUrl?: string;
   values: SolutionFormValues;
   justFilledIn?: boolean;
+  textMissing?: boolean;
   problem?: ProblemAsked;
   error: string | string[] | undefined;
   tag: string | string[] | undefined;
@@ -101,21 +100,13 @@ export async function SolutionForm({
     invalid: filingRefused?.field === field,
     error: filingRefused?.field === field ? filingRefused.sentence : undefined,
   });
-  // Not the Tags, which a Problem may have filled in.
-  const nothingCameBack =
-    [values.name, values.description, values.whereToUse].every(
-      (text) => text === "",
-    ) &&
-    (problem === undefined || isBlankProblem(problem.typed));
 
   return (
     <form className="proposal-form" method="post" action={action}>
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
-      {purpose === "post" &&
-        (refused || filingRefused || (problem && code !== undefined)) &&
-        nothingCameBack && <p className="proposal-recover">{copy.recover}</p>}
+      {textMissing && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
         <input

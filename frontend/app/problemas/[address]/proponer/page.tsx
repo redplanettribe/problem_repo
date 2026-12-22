@@ -23,6 +23,7 @@ import { problemAt } from "@/lib/problem-address";
 import {
   backInTheForm,
   filingValues,
+  isTextMissing,
   textCameBack,
   typedSolutionIn,
 } from "@/lib/solution-form-values";
@@ -141,6 +142,7 @@ export default async function ProposalPage({
             typed.categories.length === 0 &&
             problem.categories.length > 0
           }
+          textMissing={isTextMissing(query)}
           error={query.error}
           tag={query.etiqueta}
         />

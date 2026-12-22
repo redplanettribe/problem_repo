@@ -366,7 +366,8 @@ pub(super) async fn proposal_of(
 ///
 /// What was typed breaks a rule: `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
-/// their names here, but the text of one too long for an address, over 10 KiB in all. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+/// their names here; when the address would pass 28 KiB, the longest texts are left out, no more of
+/// them than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
 /// and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
 /// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
 /// `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the

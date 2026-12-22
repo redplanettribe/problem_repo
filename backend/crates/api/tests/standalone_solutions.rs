@@ -377,7 +377,7 @@ async fn a_refusal_carries_the_longest_description_back_and_no_text_that_an_addr
     );
     assert_sent_to(
         &too_long,
-        &format!("{FORM}&error=nombre&category=otro&problem=2"),
+        &format!("{FORM}&error=nombre&category=otro&problem=2&incompleto=1"),
     );
 }
 

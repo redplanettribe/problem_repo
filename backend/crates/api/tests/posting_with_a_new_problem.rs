@@ -265,15 +265,9 @@ async fn a_rule_either_breaks_leaves_nothing_and_spends_no_cap(pool: PgPool) {
         let form = format!("{FORM}&error=problema-{error}&{typed}#problema");
         assert_sent_to(&refused, &form);
     }
-    // A text no address can hold is not carried back.
+    // A description over its limit, the Problem's, comes back too.
     let description = "a".repeat(5_001);
     let longer = format!("problem_title=A&problem_description={description}");
-    let both_long = format!("{SOLUTION}&description={description}");
-    let refused = post_with(&pool, &jose, &both_long, &longer).await;
-    assert_sent_to(
-        &refused,
-        &format!("{FORM}&error=descripcion-larga&{FILED_BACK}"),
-    );
     let refused = post_with(&pool, &jose, SOLUTION, &longer).await;
     let typed = format!("{SOLUTION_BACK}&{longer}&{FILED_BACK}");
     assert_sent_to(
@@ -487,6 +481,94 @@ async fn a_problem_the_member_already_posted_is_named_and_may_be_addressed_in_it
         "/soluciones/1-mapa-de-la-basura?aviso=solucion-publicada",
     );
     assert_eq!(count(&pool, "problems").await, 2);
+}
+
+/// A text of `characters` as people write one here: short lines, with accents, which take the most
+/// room in an address. The browser sends each line break as two bytes.
+fn long_text(line: &str, characters: usize) -> String {
+    let text: String = format!("{line}\n")
+        .chars()
+        .cycle()
+        .take(characters - 1)
+        .collect();
+    format!("{text}.").replace('\n', "\r\n")
+}
+
+/// The whole form of [`MAP`] with those two descriptions, as the browser writes it and as a refusal
+/// carries it back, without the fields `left_out`.
+fn long_form(solution: &str, problem: &str, left_out: &[&str]) -> (String, String) {
+    let fields = [
+        ("name", "Mapa de la basura"),
+        ("description", solution),
+        ("where_to_use", "https://mapa.example.org/quito"),
+        ("tags", "Reciclaje, rutas, niñez"),
+        ("problem_title", "No pasa el camión"),
+        ("problem_description", problem),
+        ("problem_place", "Guamaní"),
+        ("q", "camión de la basura"),
+        ("category", "basura"),
+        ("category", "movilidad"),
+        ("problem_section", "new"),
+    ]
+    .map(|(name, value)| (name, format!("{name}={}", percent_encoded(value))));
+    let sent = fields.clone().map(|(_, field)| field).join("&");
+    let back: Vec<String> = fields
+        .into_iter()
+        .filter(|(name, _)| !left_out.contains(name))
+        // The API leaves a full stop as it is, which the tests' encoder does not.
+        .map(|(_, field)| field.replace("%2E", "."))
+        .collect();
+    let sent = format!("repository={}&{sent}", percent_encoded(MAP));
+    (sent, back.join("&"))
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_duplicate_with_two_descriptions_of_full_length_comes_back_with_every_field(
+    pool: PgPool,
+) {
+    let jose = jose_who_checked(&pool).await;
+    let solution = long_text("Muestra a qué hora pasará el camión.", 5_000);
+    let problem = long_text("La basura se quedó aquí: ¿quién avisó?", 5_000);
+    let same = NewProblem::titled("No pasa el camión")
+        .described(&problem.replace("\r\n", "\n"))
+        .posted_ago(Duration::minutes(2));
+    let his = with_problem(&pool, &jose, same).await;
+
+    let (sent, back) = long_form(&solution, &problem, &[]);
+    let refused = post_standalone_solution_as(&pool, &jose, &sent).await;
+
+    assert_sent_to(
+        &refused,
+        &format!("{FORM}&error=problema-duplicado&numero={his}&{back}#problema"),
+    );
+}
+
+/// The longest go first, and no more of them than needed; `incompleto` tells the page.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refusal_leaves_out_only_the_text_an_address_cannot_hold(pool: PgPool) {
+    let jose = jose_who_checked(&pool).await;
+    let ordinary = long_text("Muestra a qué hora pasará el camión.", 5_000);
+    // Each letter takes twelve bytes of an address.
+    let endless = "🚌".repeat(5_000);
+
+    for (solution, problem, left_out) in [
+        (&ordinary, &endless, &["problem_description"][..]),
+        (&endless, &ordinary, &["description"]),
+        (&endless, &endless, &["description", "problem_description"]),
+    ] {
+        let (sent, back) = long_form(solution, problem, left_out);
+        // Refused for its Tags, whatever the texts.
+        let (sent, back) = (
+            sent.replace("tags=", "tags=%23mal%2C"),
+            back.replace("tags=", "tags=%23mal%2C"),
+        );
+        let refused = post_standalone_solution_as(&pool, &jose, &sent).await;
+        let error = "etiqueta-forma&etiqueta=%23mal";
+        assert_sent_to(
+            &refused,
+            &format!("{FORM}&error={error}&{back}&incompleto=1"),
+        );
+    }
 }
 
 /// As at `/publicar`, a **Hidden** one is a duplicate too, though no **Solution** may address it.

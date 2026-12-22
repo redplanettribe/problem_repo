@@ -100,7 +100,7 @@ export async function formCopy(purpose: FormPurpose) {
 // Problem's form travels in the URL and no draft is kept. A refused edit's form shows the text as
 // stored, not the one refused, so Back is the only way to what was typed there too. `formBelow` says that
 // the form is under the summary, rather than a block in its place, and what it holds: `typed`, as a
-// Solution's does, leaves nothing to recover.
+// Solution's does, leaves nothing to recover, and `typed-in-part` lacks a text too long to travel.
 export async function FormRefused({
   purpose,
   reason,
@@ -108,7 +108,7 @@ export async function FormRefused({
 }: {
   purpose: FormPurpose;
   reason?: ReactNode;
-  formBelow?: "stored" | "typed";
+  formBelow?: "stored" | "typed" | "typed-in-part";
 }) {
   const copy = await formCopy(purpose);
   return (

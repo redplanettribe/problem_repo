@@ -27,6 +27,7 @@ import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
   fieldIn,
   isBlankProblem,
+  isTextMissing,
   problemAskedIn,
   typedProblemIn,
   typedSolutionIn,
@@ -107,6 +108,7 @@ export default async function SolutionPostingFormPage({
         repositoryUrl={repositoryUrl(repository)}
         values={values}
         justFilledIn={justFilledIn}
+        textMissing={isTextMissing(query)}
         problem={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
           picked,

@@ -21,6 +21,7 @@ import { solutionAt } from "@/lib/solution-address";
 import {
   backInTheForm,
   filingValues,
+  isTextMissing,
   textCameBack,
   typedSolutionIn,
 } from "@/lib/solution-form-values";
@@ -58,7 +59,7 @@ export async function generateMetadata({
 // the same rules as the Solution's page: the Repository as text, since it never changes, and the
 // form of the second step of proposing filled with the Solution as stored. A block replaces the
 // form with why, and a refusal comes back here as an outcome code in the query string with what
-// was typed, or over the text as stored when that was too long to travel.
+// was typed, but a text too long to travel, or over the text as stored when none came back.
 export default async function SolutionEditPage({
   params,
   searchParams,
@@ -79,6 +80,7 @@ export default async function SolutionEditPage({
   const blockLifted = error === BLOCKED;
   const refused = blockLifted || isSolutionFieldError(error);
   const page = solutionPath(solution);
+  const typedBelow = isTextMissing(query) ? "typed-in-part" : "typed";
 
   return (
     <main className="page">
@@ -97,7 +99,7 @@ export default async function SolutionEditPage({
             <FormRefused
               purpose="edit"
               reason={blockLifted ? copy.blockLifted : undefined}
-              formBelow={textCameBack(typed) ? "typed" : "stored"}
+              formBelow={textCameBack(typed) ? typedBelow : "stored"}
             />
           )}
           <dl className="fact-sheet">

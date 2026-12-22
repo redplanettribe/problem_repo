@@ -1080,7 +1080,8 @@ crates/api/src/
                            new one's codes being those of posting_outcome.rs after `problema-`
       typed_in_query.rs    what was typed in any form of a Solution, carried back to it by a
                            refusal in the query string, by the names of its fields, but for the
-                           text of one that would pass 10 KiB
+                           longest texts of one that would pass 28 KiB, which it marks with
+                           `incompleto=1`; the limit goes with the Dockerfile's NODE_OPTIONS
       address.rs           solution_path() and solution_number_path(), a Solution's address on
                            the site; and its unit tests
       edit_outcome.rs      where the browser is sent after saving a Solution's edit form, as a

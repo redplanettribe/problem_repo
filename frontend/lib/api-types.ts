@@ -889,7 +889,8 @@ export interface paths {
          *
          *     What was typed breaks a rule: `Location` is the second step,
          *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
-         *     their names here, but the text of one too long for an address, over 10 KiB in all. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+         *     their names here; when the address would pass 28 KiB, the longest texts are left out, no more of
+         *     them than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
          *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
          *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
          *     `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
@@ -1202,8 +1203,8 @@ export interface paths {
          *     `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
          *     posting cap is reached: the first step with its code and wait. The Tags it would create pass the
          *     cap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form
-         *     carries the fields sent, by their names here, after its code, but the text of one too long for an
-         *     address, over 10 KiB in all.
+         *     carries the fields sent, by their names here, after its code. When the address would pass 28 KiB, the
+         *     longest texts are left out, no more of them than needed, and it ends with `incompleto=1`.
          *
          *     In place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new
          *     Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like

@@ -97,7 +97,12 @@ export function problemAskedIn(query: Query): {
   };
 }
 
-/** Whether a text came back; one too long for an address does not, though the boxes ticked do. */
+/** Whether a refusal left out of the address a text too long for it (`typed_in_query.rs`). */
+export function isTextMissing(query: Query): boolean {
+  return query.incompleto !== undefined;
+}
+
+/** Whether any text came back. */
 export function textCameBack(typed: SolutionFormValues): boolean {
   return [typed.name, typed.description, typed.whereToUse, typed.tags].some(
     (text) => text !== "",
@@ -106,7 +111,7 @@ export function textCameBack(typed: SolutionFormValues): boolean {
 
 /**
  * What a form that opens with `stored` shows once a refusal brought `typed` back: what was typed, a
- * field left empty included, or, when the text did not travel, `stored` with the boxes ticked.
+ * field left empty included, or, when no text came back, `stored` with the boxes ticked.
  */
 export function backInTheForm(
   typed: SolutionFormValues,

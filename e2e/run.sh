@@ -2775,6 +2775,64 @@ expect_field q turnos
 expect_filing "salud comunidad" "turnos, Filas"
 pass
 
+# 5,000 characters of short lines of $1, as a browser counts them, which writes a line break as two
+# bytes when it sends the form.
+long_text() {
+    local text=""
+    while ((${#text} < 5000)); do text+="$1"$'\n'; done
+    printf '%s.' "${text:0:4999}"
+}
+
+# A line break as the browser sends it, though the page gives it back as it writes it.
+with_browser_line_breaks() {
+    printf '%s' "${1//$'\n'/$'\r\n'}"
+}
+
+# The form read last holds the two long descriptions, however its line breaks are written.
+expect_long_descriptions() {
+    local field
+    for field in description problem_description; do
+        form_has "${field}" || fail "${E2E_PAGE%%\?*} has no field named ${field}"
+        E2E_FORM_VALUES[E2E_FIELD]="${E2E_FORM_VALUES[${E2E_FIELD}]//$'\r'/}"
+    done
+    expect_field description "${long_solution}"
+    expect_field problem_description "${long_problem}"
+    # As the browser sends them next.
+    fill description "$(with_browser_line_breaks "${long_solution}")"
+    form_has problem_description
+    E2E_FORM_VALUES[E2E_FIELD]="$(with_browser_line_breaks "${long_problem}")"
+}
+
+check "two descriptions of 5,000 characters, with accents and line breaks, survive every button of the form and a refusal"
+long_solution="$(long_text "Muestra a qué hora pasará el camión.")"
+long_problem="$(long_text "La basura se quedó aquí: ¿quién avisó?")"
+fill description "$(with_browser_line_breaks "${long_solution}")"
+fill problem_description "$(with_browser_line_breaks "${long_problem}")"
+switch_problem_section "Volver a buscar un Problema"
+expect_long_descriptions
+search_in_the_form turnos
+expect_long_descriptions
+choose_problem 5
+expect_long_descriptions
+switch_problem_section "No encuentro el Problema"
+expect_long_descriptions
+file_under "" "turnos, Filas"
+press
+expect_location '&error=categoria&'
+follow
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "the form says how to recover a text it holds"
+read_form where_to_use
+expect_long_descriptions
+expect_field name "${typed_name}"
+expect_new_problem_fields
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "Volver a buscar un Problema"
+choose_problem 2
+switch_problem_section "No encuentro el Problema"
+fill description "${typed_description}"
+fill problem_description "${new_description}"
+pass
+
 check "a new Problem with a blank title, or no description, comes back with the sentence of the posting form at its field, and nothing is posted"
 fill problem_title " "
 press
@@ -3030,11 +3088,13 @@ expect_field name "${solution_name}"
 expect_filing "" "turnos"
 pass
 
-check "a refusal whose text was too long to travel comes back with the Categories ticked and the line on recovering it"
-open_page "${second_step}&error=descripcion-larga&category=salud"
+check "a refusal with a text too long to travel comes back with the rest, the Categories ticked and the line on recovering it"
+open_page "${second_step}&error=descripcion-larga&name=Turnos&category=salud&incompleto=1"
 expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
 read_form name
-expect_filing "salud" "niñez"
+expect_field name "Turnos"
+expect_field description ""
+expect_filing "salud" ""
 pass
 
 check "an address of Where to use it that is not https comes back with its error under that field"
@@ -3375,6 +3435,10 @@ expect_filing_error categories "Elige al menos una categoría."
 read_form name
 expect_field name "${solution_name}"
 expect_filing "" "niñez"
+open_page "${solution_page}/editar?error=descripcion-larga&name=Turnos&incompleto=1"
+expect_page '<p>Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
 open_page "${solution_page}/editar?error=descripcion-larga"
 expect_page "<p>El formulario muestra el texto guardado. " "line that the form holds the text as stored"
 read_form name

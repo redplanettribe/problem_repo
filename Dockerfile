@@ -6,6 +6,10 @@
 FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-base
 
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-slim
+# Every Node of the site, dev and production, takes requests and answers whose headers are up to
+# 64 KiB, not 16: the form of a Solution carries two long descriptions in its address. The longest
+# address the API writes goes with it (LONGEST_ADDRESS in typed_in_query.rs, ADR 0019).
+ENV NODE_OPTIONS=--max-http-header-size=65536
 
 FROM node-slim AS node-base
 # Corepack is gone from Node 25+, so pnpm comes from pnpm's official image.
