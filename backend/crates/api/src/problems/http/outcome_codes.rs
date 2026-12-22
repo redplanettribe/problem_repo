@@ -18,7 +18,7 @@ pub enum PostingPageError {
     Categories(CategoriesCode),
     /// The **Tags** break a rule, or too many are new.
     Tags(TagsCode),
-    /// The form breaks no rule, and may not be stored all the same.
+    /// The **Member** is **Blocked**, or posted the same **Problem** before.
     Form(ProblemFormCode),
     /// A posting cap is reached.
     Cap(PostingCapCode),
@@ -39,7 +39,7 @@ pub enum ProblemEditPageError {
     Categories(CategoriesCode),
     /// The **Tags** break a rule, or too many are new.
     Tags(TagsCode),
-    /// The form breaks no rule, and may not be stored all the same.
+    /// The **Member** is **Blocked**, or posted the same **Problem** before.
     Form(ProblemFormCode),
 }
 
@@ -121,7 +121,7 @@ pub enum TagsCode {
     TooMany,
     /// Those nobody has used would take the **Member** past 20 new **Tags** in the last 24 hours,
     /// on **Problems** and **Solutions** together, counting those since taken off or whose post
-    /// was **Removed**. The hours until they all fit travel with the code. Here and not among the
+    /// was **Removed**. The hours until they all fit travel with the code. Reusing a **Tag** is free. Here and not among the
     /// posting caps, since it refuses an edit too.
     #[serde(rename = "limite-etiquetas")]
     NewTagCap,
@@ -137,10 +137,12 @@ impl From<&TagError> for TagsCode {
     }
 }
 
-/// Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.
+/// Why the form of a **Problem**, posted or edited, was refused for who sent it or for what they
+/// posted before, and not for a rule of its fields.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum ProblemFormCode {
-    /// The **Member** is **Blocked**.
+    /// The **Member** is **Blocked**, judged before any rule. An **Image** they send for a
+    /// **Problem** of theirs is refused with it too, on the edit page.
     #[serde(rename = "bloqueado")]
     Blocked,
     /// The **Member** posted another **Problem** with the same title and description, as stored,
@@ -152,7 +154,7 @@ pub enum ProblemFormCode {
 }
 
 /// The posting cap that refused a post of either kind, counted from every post of the kind stored
-/// in a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits
+/// in a rolling window, a **Hidden** or a **Removed** one included (ADR 0019). The wait until one more fits
 /// travels with each.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum PostingCapCode {

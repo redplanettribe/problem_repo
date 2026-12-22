@@ -2103,7 +2103,7 @@ export interface components {
         };
         /**
          * @description The posting cap that refused a post of either kind, counted from every post of the kind stored
-         *     in a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits
+         *     in a rolling window, a **Hidden** or a **Removed** one included (ADR 0019). The wait until one more fits
          *     travels with each.
          * @enum {string}
          */
@@ -2253,7 +2253,8 @@ export interface components {
             title?: string;
         };
         /**
-         * @description Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.
+         * @description Why the form of a **Problem**, posted or edited, was refused for who sent it or for what they
+         *     posted before, and not for a rule of its fields.
          * @enum {string}
          */
         ProblemFormCode: "bloqueado" | "duplicado";

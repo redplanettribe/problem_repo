@@ -4,8 +4,7 @@ import { postNumberIn } from "./post-number";
 type Query = Record<string, string | string[] | undefined>;
 
 // What travels beside an outcome code, by the names the API writes. None is in the contract (ADR
-// 0028), and anyone can edit an address, so each reader takes only a value the API could have
-// sent.
+// 0028), and anyone can edit an address, so each reader checks or bounds what it takes.
 const MINUTES = "minutos";
 const HOURS = "horas";
 const POSTED_BEFORE = "numero";
@@ -29,7 +28,10 @@ export function waitIn(query: Query): Wait | null {
 /** The number of the Problem the Member had posted already, which a duplicate names. */
 export function postedBeforeIn(query: Query): number | null {
   const number = query[POSTED_BEFORE];
-  return typeof number === "string" ? postNumberIn(number) : null;
+  // A number alone, not the segment of an address, which may go on after a hyphen.
+  return typeof number === "string" && !number.includes("-")
+    ? postNumberIn(number)
+    : null;
 }
 
 // How much of the Tag a refusal names a page shows: the API cuts it to 40 characters already, and

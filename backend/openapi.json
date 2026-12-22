@@ -4874,7 +4874,7 @@
       },
       "PostingCapCode": {
         "type": "string",
-        "description": "The posting cap that refused a post of either kind, counted from every post of the kind stored\nin a rolling window, a **Hidden** one included (ADR 0019). The wait until one more fits\ntravels with each.",
+        "description": "The posting cap that refused a post of either kind, counted from every post of the kind stored\nin a rolling window, a **Hidden** or a **Removed** one included (ADR 0019). The wait until one more fits\ntravels with each.",
         "enum": [
           "limite-sitio",
           "limite-minuto",
@@ -4898,7 +4898,7 @@
           },
           {
             "$ref": "#/components/schemas/ProblemFormCode",
-            "description": "The form breaks no rule, and may not be stored all the same."
+            "description": "The **Member** is **Blocked**, or posted the same **Problem** before."
           },
           {
             "$ref": "#/components/schemas/PostingCapCode",
@@ -5140,7 +5140,7 @@
           },
           {
             "$ref": "#/components/schemas/ProblemFormCode",
-            "description": "The form breaks no rule, and may not be stored all the same."
+            "description": "The **Member** is **Blocked**, or posted the same **Problem** before."
           }
         ],
         "description": "Why an edit sent from the edit page of a **Problem** was refused. It nests what posting does\nbut the posting caps, since an edit counts toward none."
@@ -5176,7 +5176,7 @@
       },
       "ProblemFormCode": {
         "type": "string",
-        "description": "Why the form of a **Problem**, posted or edited, was refused though it breaks no rule.",
+        "description": "Why the form of a **Problem**, posted or edited, was refused for who sent it or for what they\nposted before, and not for a rule of its fields.",
         "enum": [
           "bloqueado",
           "duplicado"

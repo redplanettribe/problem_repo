@@ -54,7 +54,7 @@ pub fn bare_code(code: impl Serialize) -> String {
     Bare(code).to_string()
 }
 
-/// `address`, which has a query string, with `parameter` after it when there is one.
+/// `address`, which ends in an outcome code, with `parameter` after it when there is one.
 pub fn with_parameter(address: String, parameter: Option<String>) -> String {
     match parameter {
         Some(parameter) => format!("{address}&{parameter}"),

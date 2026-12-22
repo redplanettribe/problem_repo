@@ -11,8 +11,8 @@ import type {
 import type { OutcomeCopy } from "@/lib/outcome-code";
 
 // What the form of a Problem is for: posting a new one at /publicar, or editing one its Member
-// posted at its address followed by /editar. The two share the questions, the codes and the
-// summary; only the words around them differ. A Solution's form has the same two purposes, with
+// posted at its address followed by /editar. The two share the questions, the summary and the codes
+// but those of the posting caps; only the words around them differ. A Solution's form has the same two purposes, with
 // codes of its own (solution-form.tsx), and its edit page shows the same summary.
 export type FormPurpose = "post" | "edit";
 
@@ -61,7 +61,9 @@ export const EDIT_ERRORS = {
 
 /** What /publicar shows for each code that refuses a post: an edit's, and the posting caps. */
 export const POSTING_ERRORS = {
-  ...EDIT_ERRORS,
+  ...PROBLEM_TEXT_ERRORS,
+  ...FILING_ERRORS,
+  ...PROBLEM_FORM_ERRORS,
   ...POSTING_CAP_ERRORS,
 } as const satisfies OutcomeCopy<PostingPageError, unknown>;
 

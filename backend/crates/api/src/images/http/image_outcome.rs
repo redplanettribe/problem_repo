@@ -16,9 +16,9 @@ use domain::images::ImageError;
 use domain::images::application::CleaningRefusal;
 use domain::problems::{CapReached, PostKind, PostNumber};
 
-use crate::http::redirect::see_other;
+use crate::http::redirect::{see_other, see_other_with_code};
 use crate::http::wait::wait_in_query;
-use crate::problems::{problem_number_path, problem_path};
+use crate::problems::{ProblemEditPageError, ProblemFormCode, problem_number_path, problem_path};
 use crate::solutions::{solution_number_path, solution_path};
 
 /// The page of the post an **Image** hangs from, at its address as stored.
@@ -74,7 +74,15 @@ pub fn deleted(page: &PostPage) -> Response {
 /// As the edit route answers a **Blocked** **Member**: the edit page, which says they are
 /// **Blocked** and whom to write to.
 pub fn blocked(page: &PostPage) -> Response {
-    see_other(format!("{}/editar?error=bloqueado", page.path))
+    let edit_page = format!("{}/editar", page.path);
+    match page.kind {
+        PostKind::Problem => see_other_with_code(
+            &edit_page,
+            ProblemEditPageError::Form(ProblemFormCode::Blocked),
+        ),
+        // The edit page of a Solution has no set of codes yet (spec #388).
+        PostKind::Solution => see_other(format!("{edit_page}?error=bloqueado")),
+    }
 }
 
 /// As the edit route answers a **Hidden** post: its page, which says a **Hidden** one cannot be
