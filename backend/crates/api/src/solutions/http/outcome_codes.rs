@@ -95,7 +95,8 @@ pub enum ProblemChoiceCode {
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum AddressedProblemCode {
     /// The **Solution** already addresses it, whoever said so, unless the same **Member** did within
-    /// the last 10 minutes, which is answered as a success. Its number travels with the code.
+    /// the last 10 minutes, which is answered as a success. The **Problem's** number travels
+    /// with the code.
     #[serde(rename = "ya-atiende")]
     AlreadyAddresses,
 }
@@ -121,7 +122,8 @@ pub enum ProposingCode {
 /// Why a form about a **Solution** was refused for who sent it, and not for what it holds.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum SolutionFormCode {
-    /// The **Member** is **Blocked**, judged before what they sent.
+    /// The **Member** is **Blocked**, judged before what they sent, but for a form of a
+    /// **Solution's** page that names no **Problem**, which is refused for that first.
     #[serde(rename = "bloqueado")]
     Blocked,
 }

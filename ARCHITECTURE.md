@@ -1123,9 +1123,10 @@ crates/api/src/
                            page with a HiddenPostCode, `/soluciones/<number>`, or the login or
                            re-consent page
       outcome_codes.rs     the sets of outcome codes a Solution's page can receive,
-                           SolutionPageError, which nests an enum per block of the page, and
-                           SolutionPageNotice, which the Images and the Reports features send
-                           too; and the groups that forms about a Solution are refused
+                           SolutionPageError, which nests an enum per block of the page and
+                           which the Images and the Problems features send too, and
+                           SolutionPageNotice, which the Images and the Reports features do;
+                           and the groups that forms about a Solution are refused
                            with: ProposingCode, all those of the block "Proponer una Solución",
                            which nests SolutionFormCode, a block, RepositoryCheckCode,
                            ProposalRefusal, which the second step's read answers too,
@@ -2112,7 +2113,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
 
 - **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
   A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
-  A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`, and `SolutionPageError` nests `AddressingCode` and the second and the last of those.
+  A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`, and `SolutionPageError` nests `AddressingCode`, `VoteCode` and `HiddenPostCode`.
   A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`), beside `SolutionPageError` and `SolutionPageNotice`, which the Images, the Reports and, for a refused **Vote**, the Problems features send.
   The two lists are one page over two kinds of post, so they share `PostListPageError`; so are the two forms that add an **Image**, with `ImagePageError`, and the two that send a **Report**, with `ReportPageError`.
 - **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.

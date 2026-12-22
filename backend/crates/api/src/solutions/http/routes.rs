@@ -733,7 +733,7 @@ async fn said_and_logged(
 /// `error` of `AddressingCode`, which `SolutionPageError` nests, before the fragment. `problem`
 /// names no Problem, which is answered before the rules are asked, the consent included. The
 /// Member is Blocked. No Problem anyone can see has the number, as when it is Hidden or Removed.
-/// The Solution already addresses it, whose number follows as `problema`. The Member's cap is
+/// The Solution already addresses it: the Problem's number follows, as `problema`. The Member's cap is
 /// reached, the one with the longest wait if more than one is: the wait until one more fits
 /// follows, as `minutos=<n>` or `horas=<n>`.
 ///
