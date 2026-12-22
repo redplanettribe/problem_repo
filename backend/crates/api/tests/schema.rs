@@ -2770,7 +2770,7 @@ async fn the_release_before_a_solutions_tags_deletes_a_tag_only_a_solution_carri
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(pool: PgPool) {
+async fn the_release_before_a_new_destination_reads_a_login_on_the_way_to_it(pool: PgPool) {
     // Its row must still be read: that release then takes a code it does not know for no
     // destination, and the login lands on the home page.
     for destination in ["publicar-solucion", "otro-problema-12"] {
