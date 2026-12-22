@@ -5703,7 +5703,7 @@
             "description": "What was typed or ticked was refused."
           }
         ],
-        "description": "Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.\nWhatever leaves nothing to fill in there leads to the **Problem's** page, with a\n[`ProposingCode`]."
+        "description": "Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.\nOne that no change to the form answers, such as a posting cap, leads to the **Problem's** page\ninstead, with a [`ProposingCode`]. A **Repository** that became a **Solution** since has no code:\nthe step then asks to confirm that one."
       },
       "ProposalRefusal": {
         "type": "string",

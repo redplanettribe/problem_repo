@@ -46,8 +46,6 @@ export type SolutionEditPageError =
   components["schemas"]["SolutionEditPageError"];
 /** Those of a rule a Solution's text breaks, a group of codes both nest. */
 export type SolutionTextCode = components["schemas"]["SolutionTextCode"];
-/** Those that refuse a form about a Solution for who sent it. */
-export type SolutionFormCode = components["schemas"]["SolutionFormCode"];
 /** Why the check of a Repository was refused, a group of codes it nests. */
 export type RepositoryCheckCode = components["schemas"]["RepositoryCheckCode"];
 /** Why the second step cannot go on, another, which the step's read answers too. */

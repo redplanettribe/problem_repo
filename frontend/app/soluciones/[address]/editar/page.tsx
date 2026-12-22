@@ -79,6 +79,9 @@ export default async function SolutionEditPage({
     SOLUTION_EDIT_ERRORS,
     query.error,
   );
+  // A block has a line of the summary alone; every other code is about a field.
+  const [summaryLine, fieldRefusal] =
+    typeof refusal === "string" ? [copy[refusal], null] : [undefined, refusal];
   const page = solutionPath(solution);
   const textMissing = isTextMissing(query);
   const typedBelow = textMissing ? "typed-in-part" : "typed";
@@ -100,7 +103,7 @@ export default async function SolutionEditPage({
           {refusal !== null && (
             <FormRefused
               purpose="edit"
-              reason={typeof refusal === "string" ? copy[refusal] : undefined}
+              reason={summaryLine}
               formBelow={textCameBack(typed) ? typedBelow : "stored"}
             />
           )}
@@ -126,7 +129,7 @@ export default async function SolutionEditPage({
             })}
             // The summary above says it for a refusal the page knows.
             textMissing={unknown && textMissing}
-            refusal={typeof refusal === "string" ? null : refusal}
+            refusal={fieldRefusal}
             tag={refusedTagIn(query)}
           />
         </>

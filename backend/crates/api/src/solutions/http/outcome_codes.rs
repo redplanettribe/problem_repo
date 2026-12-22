@@ -64,8 +64,9 @@ impl OutcomeCode for SolutionPageNotice {
 }
 
 /// Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.
-/// Whatever leaves nothing to fill in there leads to the **Problem's** page, with a
-/// [`ProposingCode`].
+/// One that no change to the form answers, such as a posting cap, leads to the **Problem's** page
+/// instead, with a [`ProposingCode`]. A **Repository** that became a **Solution** since has no code:
+/// the step then asks to confirm that one.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum ProposalPageError {
@@ -221,7 +222,7 @@ pub enum ProposingCode {
 pub enum SolutionFormCode {
     /// The **Member** is **Blocked**, judged before what they sent, but for a form of a
     /// **Solution's** page that names no **Problem**, which is refused for that first. An **Image**
-    /// they send for a **Solution** of theirs is refused with it too, on the edit page.
+    /// they send for a **Solution** is refused with it too, on the edit page.
     #[serde(rename = "bloqueado")]
     Blocked,
 }
