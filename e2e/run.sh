@@ -48,8 +48,9 @@
 #
 # The second Member also gives those addresses at /publicar/solucion, where posting a Solution starts
 # from its Repository. tendera, on whom no later check counts a limit, goes on from there and posts
-# another sample Repository for the seed's Problem 2, found by the search in the form, and that
-# Solution is removed at once, as at the start of a run. The poster reads the posting cap there, then the block, and the second Member
+# another sample Repository for the seed's Problem 2, found by the search in the form, then for 9, hers,
+# which the new Problem she writes in the form repeats, and then with a new one; each of those
+# Solutions is removed at once, as at the start of a run, and so is the new Problem. The poster reads the posting cap there, then the block, and the second Member
 # the limit of checks.
 #
 # The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
@@ -131,8 +132,25 @@ NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
 STANDALONE_REPOSITORY="gitlab.com/minka-ec/salud/turnos-medicos"
 remove_solution_of "${NEW_REPOSITORY}"
 remove_solution_of "${STANDALONE_REPOSITORY}"
-run_sql "DELETE FROM removed_posts USING members
-         WHERE posted_by = members.id AND username = 'tendera' AND kind = 'solution'" "forgetting what tendera posted"
+# Forgets the removed posts of the kind $1, `solution` or `problem`, that count toward tendera's limits.
+forget_what_tendera_posted() {
+    run_sql "DELETE FROM removed_posts USING members
+             WHERE posted_by = members.id AND username = 'tendera' AND kind = '$1'" "forgetting what tendera posted"
+}
+forget_what_tendera_posted solution
+
+# Removes the Problem that tendera's Solution was posted with, which an earlier run that failed on this
+# stack may have left: the only one of hers this titled.
+NEW_PROBLEM_TITLE="Nadie sabe a qué hora pasa la basura"
+remove_the_new_problem() {
+    local posted
+    posted="$(run_sql "SELECT number FROM problems WHERE title LIKE '${NEW_PROBLEM_TITLE}%'" "looking for tendera's Problem")"
+    [[ -z "${posted}" ]] ||
+        "${E2E_COMPOSE[@]}" exec -T prod backend problem remove --number "${posted}" --reason spam >/dev/null ||
+        fail "'backend problem remove' failed in the prod container"
+    forget_what_tendera_posted problem
+}
+remove_the_new_problem
 
 # Undoes what the check of the cards' counts stores and hides: at its end, and here in case an
 # earlier run on this stack failed within it, since the checks before it read those posts.
@@ -2588,7 +2606,7 @@ check "a Problem Hidden since it was picked comes back with its sentence and is 
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 2 --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
 press
-expect_location '&error=problema-no-disponible&.*&problem=2&filled_from=2#problema$'
+expect_location '&error=problema-no-disponible&.*&problem=2&problem_section=search&filled_from=2#problema$'
 follow
 expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem is not available'
 expect_typed ""
@@ -2624,6 +2642,201 @@ standalone_page="${E2E_PAGE%%\?*}"
 open_page /problemas/2
 expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" "row of the Solution"
 remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+new_title="${NEW_PROBLEM_TITLE} ${run}"
+new_description=$'El camión cambia de hora.\n\nLa basura se queda en la vereda & los perros la riegan.'
+
+# The form read last holds the text of the new Problem typed below, its fields open or not.
+expect_new_problem_typed() {
+    expect_field problem_title "${new_title}"
+    expect_field problem_description "${new_description}"
+    expect_field problem_place "Guamaní"
+}
+
+# Presses the button $1 of the form read last, which opens or closes the fields of a new Problem and
+# comes back at the part that asks for one, and reads the form again.
+switch_problem_section() {
+    press_button "$1"
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"#problema" ]] || fail "\"$1\" landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
+# The form fetched last shows the fields of a new Problem, or, given `closed`, the search.
+expect_new_problem_fields() {
+    if [[ "${1:-}" == closed ]]; then
+        [[ "${E2E_BODY}" != *'id="new-problem-title"'* ]] || fail "${E2E_PAGE} shows the fields of a new Problem"
+        expect_page 'id="solution-problem-search"' 'search of the Problems'
+    else
+        expect_page 'id="new-problem-title"' 'fields of a new Problem'
+        [[ "${E2E_BODY}" != *'id="solution-problem-search"'* ]] || fail "${E2E_PAGE} shows the search beside the fields of a new Problem"
+    fi
+}
+
+# How many posts of tendera's Repository or of the new Problem the site holds.
+count_new_posts() {
+    run_sql "SELECT (SELECT count(*) FROM solutions WHERE host || '/' || path = '${STANDALONE_REPOSITORY}')
+             + (SELECT count(*) FROM problems WHERE title LIKE '${NEW_PROBLEM_TITLE}%')" "counting tendera's new posts"
+}
+
+check "\"No encuentro el Problema\" opens the fields of a new Problem, and opening and closing them keeps everything typed, the Problem picked included"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+fill where_to_use "turnos.example.org/barrio?a=1&b=2"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+expect_page '<p class="form-hint">Cuenta lo que alguien necesita, sin nombrar el software' 'line that asks to state it without naming the software'
+expect_page 'class="proposal-filled-in">Las categorías y las etiquetas que elijas aquí serán las mismas para la Solución y para el Problema nuevo.</p>' 'line that both are filed alike'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens the fields with an error"
+expect_field problem_title ""
+expect_typed ""
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+switch_problem_section "Volver a buscar un Problema"
+expect_new_problem_fields closed
+expect_new_problem_typed
+expect_typed ""
+search_in_the_form turnos
+pick problem 2
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+expect_new_problem_typed
+expect_typed 2
+expect_field q turnos
+expect_filing "salud comunidad" "turnos, Filas"
+pass
+
+check "a new Problem with a blank title, or no description, comes back with the sentence of the posting form at its field, and nothing is posted"
+fill problem_title " "
+press
+expect_location '&error=problema-titulo&.*#problema$'
+follow
+expect_new_problem_fields
+expect_page '<p id="new-problem-title-error" class="form-error" role="alert">Escribe un título.</p>' 'sentence that the title is blank'
+expect_typed 2
+expect_field problem_description "${new_description}"
+fill problem_title "${new_title}"
+fill problem_description ""
+press
+expect_location '&error=problema-descripcion&.*#problema$'
+follow
+expect_page '<p id="new-problem-description-error" class="form-error" role="alert">Cuenta el Problema con detalle.</p>' 'sentence that the description is blank'
+read_form where_to_use
+expect_field problem_title "${new_title}"
+[[ "$(count_new_posts)" == 0 ]] || fail "a refused Problem or its Solution was posted"
+pass
+
+check "a rule the Solution breaks comes back with the fields of the new Problem open and as typed"
+fill problem_description "${new_description}"
+file_under "" "turnos, Filas"
+press
+expect_location '&error=categoria&'
+follow
+expect_filing_error categories "Elige al menos una categoría."
+expect_new_problem_fields
+expect_typed 2
+expect_new_problem_typed
+file_under "salud comunidad" "turnos, Filas"
+pass
+
+# The seed's Problem 9, which tendera posted.
+check "a new Problem that repeats one tendera posted comes back offering that one, posts nothing, and once taken the Solution is posted for it"
+fill problem_title "Parque sin bancas ni sombra"
+fill problem_description "El parque del barrio no tiene bancas ni techo, y las personas mayores no pueden quedarse ni un rato."
+press
+expect_location '&error=problema-duplicado&numero=9&.*#problema$'
+follow
+expect_page 'role="alert"><p>Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.</p>' 'sentence that it was posted before'
+expect_page 'href="/problemas/9-parque-sin-bancas-ni-sombra">Parque sin bancas ni sombra</a>' 'link to the Problem 9'
+expect_new_problem_fields
+expect_typed 2
+expect_field problem_title "Parque sin bancas ni sombra"
+expect_filing "salud comunidad" "turnos, Filas"
+[[ "$(count_new_posts)" == 0 ]] || fail "the Solution of a repeated Problem was posted"
+switch_problem_section "Elegir este Problema"
+expect_new_problem_fields closed
+expect_typed 9
+expect_field problem_title "Parque sin bancas ni sombra"
+expect_filing "salud comunidad" "turnos, Filas"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-publicada\$"
+follow
+expect_notice "Tu Solución fue publicada."
+expect_fact Atiende '>Parque sin bancas ni sombra</a>'
+remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+check "tendera posts the Solution with a new Problem and lands on its page, which says so, and the list of Problems shows the Problem, filed alike"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-y-problema-publicados\$"
+follow
+expect_notice "Tu Solución y tu Problema fueron publicados."
+expect_fact Atiende ">${new_title}</a>"
+expect_page '<a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a>' "Solution's Categories"
+standalone_page="${E2E_PAGE%%\?*}"
+[[ "${E2E_BODY}" =~ href=\"(/problemas/[0-9]+-[^\"]*)\"\>${new_title}\</a\> ]] || fail "${E2E_PAGE} does not link to the new Problem"
+new_problem="${BASH_REMATCH[1]}"
+open_page /
+expect_page "${new_title}</a>" 'title of the new Problem'
+open_page "${new_problem}"
+expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" 'row of the Solution'
+expect_page '<a href="/problemas?categoria=salud">Salud</a> · <a href="/problemas?categoria=comunidad">Comunidad y cultura</a>' "Problem's Categories"
+expect_page 'Guamaní' 'Place'
+remove_solution_of "${STANDALONE_REPOSITORY}"
+forget_what_tendera_posted solution
+pass
+
+# tendera posted the 5 Problems of a day three hours ago, as the records of removed ones say.
+use_up_the_problems_of_the_day() {
+    run_sql "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
+             SELECT 'problem', 900000 + n, now() - interval '3 hours', now(), members.id
+             FROM members, generate_series(1, 5) AS n WHERE username = 'tendera'" "filling tendera's Problems of the day"
+}
+
+check "a Member at a limit on Problems reads which and the wait on opening the fields, in place of them, or above them once something is typed"
+open_standalone_form
+fill name "${typed_name}"
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields closed
+expect_page 'role="alert">Acabas de publicar. Espera un minuto antes de publicar otro. Mientras tanto, puedes elegir uno que ya esté en el sitio.</p>' 'limit of one a minute'
+expect_field name "${typed_name}"
+remove_the_new_problem
+use_up_the_problems_of_the_day
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields closed
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas. Mientras tanto' 'limit of the day with its wait'
+forget_what_tendera_posted problem
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} still says a limit"
+fill description "${typed_description}"
+file_under "salud" ""
+fill problem_title "${new_title}"
+fill problem_description "${new_description}"
+fill problem_place "Guamaní"
+use_up_the_problems_of_the_day
+press
+expect_location '&error=problema-limite-diario&horas=21&.*#problema$'
+follow
+expect_new_problem_fields
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas.</p>' 'limit of the day with its wait'
+read_form where_to_use
+expect_new_problem_typed
+[[ "$(count_new_posts)" == 0 ]] || fail "a Problem past the limit or its Solution was posted"
+forget_what_tendera_posted problem
 browse_as other
 pass
 
@@ -2703,6 +2916,7 @@ expect_page '<dt>Problema</dt><dd>Cuidado de niños entre vecinos</dd>' 'Problem
 read_form name
 ! form_has q || fail "${E2E_PAGE} searches the Problems, with one chosen already"
 ! form_has problem || fail "${E2E_PAGE} offers another Problem"
+! form_has problem_section || fail "${E2E_PAGE} offers to write a new Problem"
 expect_field repository "https://${NEW_REPOSITORY}"
 expect_field name ""
 expect_field description ""

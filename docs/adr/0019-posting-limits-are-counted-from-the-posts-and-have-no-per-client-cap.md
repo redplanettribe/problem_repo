@@ -39,6 +39,7 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   A cap met on the post leads to the first step without the text, where the browser's Back recovers it as above.
   Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a **Solution** may be posted with the new **Problem** it addresses, both or neither, and each counts toward the caps of its own kind, so either cap reached refuses both and spends neither.
   A cap on **Problems** leads back to the form with what was typed, since the **Solution** may still be posted for a **Problem** on the site.
+  The form says that cap when the **Member** opens the fields of a new **Problem**, in place of them, or above them once something is typed there.
   A **Problem** the same **Member** already posted refuses both however recent it is, and is named as the one to address; the same form sent again within 10 minutes is a repeat, known by its **Repository** and its **Problem** together.
 - The site shows, in Spanish, with the wait rounded up, in minutes under an hour and in hours otherwise, and with "soluciones" in place of "problemas" for a Solution:
   - "Ya publicaste varios problemas hoy. Podrás publicar otro en N horas." for the daily cap;

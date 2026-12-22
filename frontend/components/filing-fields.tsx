@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { describedBy, FieldError } from "@/components/field-error";
 import { listCategories, listPopularTags } from "@/lib/api/problems";
 import { isKeyOf } from "@/lib/is-key-of";
 
@@ -155,17 +156,5 @@ export async function TagsField({
         </p>
       )}
     </>
-  );
-}
-
-function describedBy(...ids: (string | false | undefined)[]): string {
-  return ids.filter(Boolean).join(" ");
-}
-
-function FieldError({ id, error }: { id: string; error?: string }) {
-  return error === undefined ? null : (
-    <p id={id} className="form-error" role="alert">
-      {error}
-    </p>
   );
 }

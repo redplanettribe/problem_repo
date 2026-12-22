@@ -1207,7 +1207,9 @@ export interface paths {
          *     Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
          *     any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
          *     included. The rules of posting a Problem hold beside those above, and each of these leads to the
-         *     form at `#problema` with everything typed. `problem` names one too: `problema-doble`. Once the
+         *     form at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless
+         *     `problem_section` says which of the two the form shows, `new` or `search`: the other is then
+         *     ignored and only travels back, and a `new` one left blank has no title. Once the
          *     Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
          *     `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
          *     `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
@@ -2790,7 +2792,7 @@ export interface components {
         /**
          * @description What the second step of posting a Solution that starts from its Repository posts: the form of
          *     the second step on a Problem's page, and the Problem: the number of one on the site, or the
-         *     title, the description and the Place of a new one, and never both.
+         *     title, the description and the Place of a new one. `problem_section` says which when both are sent.
          */
         StandaloneSolutionForm: {
             /**
@@ -2820,6 +2822,13 @@ export interface components {
             problem_description?: string;
             /** @description The Place of the new Problem: at most 80 characters, once cleaned; blank or missing for none. */
             problem_place?: string;
+            /**
+             * @description Which of the two the form shows: `new`, the fields of a new Problem, and `problem` is
+             *     ignored; or `search`, the search of those on the site, and the fields of a new one are. What
+             *     is ignored travels back to the form with the rest. Missing or anything else, a new Problem is
+             *     told by its fields, and one beside `problem` is refused.
+             */
+            problem_section?: string;
             /**
              * @description The title of a new Problem, posted with the Solution and addressed by it, filed under the
              *     same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required

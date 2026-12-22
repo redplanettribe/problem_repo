@@ -6,11 +6,9 @@ import {
   searchedProblems,
 } from "@/components/problem-search";
 import type { Problem } from "@/lib/api/problems";
-import {
-  REPOSITORY_PARAMETER,
-  SOLUTION_POSTING_FORM_PATH,
-} from "@/lib/api/solutions";
+import { SOLUTION_POSTING_FORM_PATH } from "@/lib/api/solutions";
 import { isKeyOf } from "@/lib/is-key-of";
+import { PROBLEM_SECTION_FIELD } from "@/lib/solution-form-values";
 
 // The codes about the Problem that a refused post comes back with.
 const ERRORS = {
@@ -21,14 +19,24 @@ const ERRORS = {
 /** The id of the Categories' field of a Solution's form. */
 export const SOLUTION_CATEGORIES_ID = "solution-categories";
 
-const SECTION_ID = "problema";
+/** The id of the part that asks for the Problem, which the API's 303 names
+ * (`standalone_outcome.rs`). */
+export const PROBLEM_SECTION_ID = "problema";
+
 const SEARCH_ID = "solution-problem-search";
 const HINT_ID = "solution-problem-hint";
 const ERROR_ID = "solution-problem-error";
 
+/** What makes a button send the whole form back to its own page, at the part that asks for the
+ * Problem. */
+export const BACK_TO_THE_SECTION = {
+  formAction: `${SOLUTION_POSTING_FORM_PATH}#${PROBLEM_SECTION_ID}`,
+  formMethod: "get",
+  formNoValidate: true,
+} as const;
+
 /**
- * The part of a Solution's form that asks for the one Problem it addresses, when it starts from no
- * Problem's page: a search and what it found as radio buttons. "Buscar" sends the whole form around
+ * The search of the Problems and what it found as radio buttons. "Buscar" sends the whole form around
  * it as a GET back to its own page, at this part, so what was typed and picked comes back in the
  * query string, with no client JavaScript and nothing stored; `formNoValidate` lets it go with the
  * other fields still empty. The radio buttons are not `required`: the browser's own words would
@@ -37,19 +45,18 @@ const ERROR_ID = "solution-problem-error";
  * `picked` is the Problem picked before, which stays picked above the results of a search that does
  * not find it. "Elegir este Problema" is the same GET, landing at the Categories: a choice alone
  * sends nothing, and the page then fills the Categories and the Tags in from the one picked.
- * `filledFrom` is the number of the one they were last filled in from, which travels with the form.
+ * "No encuentro el Problema" is that GET too, and opens the fields of a new one, unless the Member is
+ * at the `limit` on Problems, which is said here before they write any.
  */
 export async function ProblemPicker({
-  repositoryUrl,
   words,
   picked,
-  filledFrom,
+  limit,
   error: code,
 }: {
-  repositoryUrl: string;
   words: string;
   picked: Problem | null;
-  filledFrom: number | null;
+  limit: string | null;
   error: string | string[] | undefined;
 }) {
   const [found, t] = await Promise.all([
@@ -61,17 +68,11 @@ export async function ProblemPicker({
   const error = isKeyOf(ERRORS, code) ? t(ERRORS[code]) : null;
   return (
     <>
-      {/* The id the API's 303 names (`standalone_outcome.rs`), here so the label shows too. */}
-      <label id={SECTION_ID} htmlFor={SEARCH_ID}>
+      {/* The id is here, not on the part below, so that the label shows too. */}
+      <label id={PROBLEM_SECTION_ID} htmlFor={SEARCH_ID}>
         {t("label")}
       </label>
       <div>
-        {/* The name the page reads the Repository by, where the post sends `repository`. */}
-        <input
-          type="hidden"
-          name={REPOSITORY_PARAMETER}
-          value={repositoryUrl}
-        />
         <p id={HINT_ID} className="form-hint">
           {t("hint")}
         </p>
@@ -84,11 +85,7 @@ export async function ProblemPicker({
           id={SEARCH_ID}
           words={words}
           describedBy={error !== null ? `${HINT_ID} ${ERROR_ID}` : HINT_ID}
-          button={{
-            formAction: `${SOLUTION_POSTING_FORM_PATH}#${SECTION_ID}`,
-            formMethod: "get",
-            formNoValidate: true,
-          }}
+          button={BACK_TO_THE_SECTION}
         />
         {picked !== null && !pickedIsFound && (
           <ProblemChoices
@@ -99,9 +96,6 @@ export async function ProblemPicker({
         )}
         {found !== null && (
           <FoundProblems found={found} picked={picked?.number} />
-        )}
-        {filledFrom !== null && (
-          <input type="hidden" name="filled_from" value={filledFrom} />
         )}
         {(picked !== null || (found !== null && found.items.length > 0)) && (
           <button
@@ -114,6 +108,22 @@ export async function ProblemPicker({
             {t("choose")}
           </button>
         )}
+        <div className="problem-not-found">
+          {limit !== null && (
+            <p className="form-error" role="alert">
+              {t("limited", { limit })}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="problem-choose"
+            {...BACK_TO_THE_SECTION}
+            name={PROBLEM_SECTION_FIELD}
+            value="new"
+          >
+            {t("notFound")}
+          </button>
+        </div>
       </div>
     </>
   );

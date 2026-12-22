@@ -1,4 +1,5 @@
 import { type Problem, readProblem } from "@/lib/api/problems";
+import { postNumberIn } from "@/lib/post-number";
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -43,6 +44,54 @@ export function typedSolutionIn(query: Query): SolutionFormValues {
     whereToUse: fieldIn(query, "where_to_use"),
     categories: [query.category ?? []].flat(),
     tags: fieldIn(query, "tags"),
+  };
+}
+
+/** The text of a new Problem written in a Solution's form. */
+export type ProblemText = { title: string; description: string; place: string };
+
+/** The names of its fields, which differ from those of the Solution's own. */
+export const NEW_PROBLEM_FIELDS = {
+  title: "problem_title",
+  description: "problem_description",
+  place: "problem_place",
+} as const satisfies Record<keyof ProblemText, string>;
+
+/** What was typed of a new Problem, which travels with the form while its fields are closed too. */
+export function typedProblemIn(query: Query): ProblemText {
+  return {
+    title: fieldIn(query, NEW_PROBLEM_FIELDS.title),
+    description: fieldIn(query, NEW_PROBLEM_FIELDS.description),
+    place: fieldIn(query, NEW_PROBLEM_FIELDS.place),
+  };
+}
+
+/** Whether nothing is typed of a new Problem. */
+export function isBlankProblem(typed: ProblemText): boolean {
+  return Object.values(typed).every((text) => text.trim() === "");
+}
+
+/** The field that says which part asks for the Problem: `new`, the fields of a new one, or
+ * `search`. The API posts what that part holds and carries the rest back. */
+export const PROBLEM_SECTION_FIELD = "problem_section";
+
+/** The field of the button that takes the Problem a new one repeats, by its number. */
+export const TAKEN_PROBLEM_FIELD = "problem_taken";
+
+/**
+ * Whether the form is to show the fields of a new Problem, and the number of the Problem picked. The
+ * button that opens or closes them sends the field after the form's own, so the last one counts; the
+ * Problem taken in place of a new one is picked, in the search.
+ */
+export function problemAskedIn(query: Query): {
+  writing: boolean;
+  picked: number | null;
+} {
+  const taken = postNumberIn(fieldIn(query, TAKEN_PROBLEM_FIELD));
+  if (taken !== null) return { writing: false, picked: taken };
+  return {
+    writing: [query[PROBLEM_SECTION_FIELD]].flat().at(-1) === "new",
+    picked: postNumberIn(fieldIn(query, "problem")),
   };
 }
 

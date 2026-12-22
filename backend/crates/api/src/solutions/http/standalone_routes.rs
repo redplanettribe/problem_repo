@@ -273,7 +273,9 @@ async fn posting_state(
 /// Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
 /// any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
 /// included. The rules of posting a Problem hold beside those above, and each of these leads to the
-/// form at `#problema` with everything typed. `problem` names one too: `problema-doble`. Once the
+/// form at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless
+/// `problem_section` says which of the two the form shows, `new` or `search`: the other is then
+/// ignored and only travels back, and a `new` one left blank has no title. Once the
 /// Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
 /// `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
 /// `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
@@ -345,7 +347,7 @@ async fn post_solution(
         member: &member,
         consent_version: CONSENT_VERSION,
         id: Uuid::now_v7(),
-        number: post_number(form.problem.trim()),
+        number: post_number(form.picked_problem()),
         repository: &form.repository,
         name: &form.name,
         description: &form.description,

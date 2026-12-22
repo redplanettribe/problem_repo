@@ -18,6 +18,7 @@ pub struct RepositoryCheckForm {
 #[derive(Debug, Default)]
 pub struct TypedSolution {
     pub problem: String,
+    pub problem_section: String,
     pub problem_title: String,
     pub problem_description: String,
     pub problem_place: String,
@@ -39,6 +40,7 @@ impl TypedSolution {
         for (name, value) in fields {
             match name.as_str() {
                 "problem" => typed.problem = value,
+                "problem_section" => typed.problem_section = value,
                 "problem_title" => typed.problem_title = value,
                 "problem_description" => typed.problem_description = value,
                 "problem_place" => typed.problem_place = value,
@@ -61,18 +63,39 @@ impl TypedSolution {
         self.categories.iter().map(String::as_str).collect()
     }
 
-    /// Whether anything of a new **Problem** was typed. Fields sent blank are as good as left out,
-    /// so a form may hold them beside the **Problem** chosen.
+    /// Whether the **Problem** is a new one: the part of the form that asks for it says so, since it
+    /// keeps the text of the fields closed. From a form that does not say, anything typed in them is
+    /// a new **Problem**, and fields sent blank are as good as left out.
     pub fn has_a_new_problem(&self) -> bool {
-        [
-            &self.problem_title,
-            &self.problem_description,
-            &self.problem_place,
-        ]
-        .iter()
-        .any(|typed| !typed.trim().is_empty())
+        match self.problem_section.as_str() {
+            NEW_PROBLEM => true,
+            PROBLEM_SEARCH => false,
+            _ => [
+                &self.problem_title,
+                &self.problem_description,
+                &self.problem_place,
+            ]
+            .iter()
+            .any(|typed| !typed.trim().is_empty()),
+        }
+    }
+
+    /// The **Problem** picked on the site, as typed; none when the form says that a new one is
+    /// written in its place, which keeps the one picked before.
+    pub fn picked_problem(&self) -> &str {
+        if self.problem_section == NEW_PROBLEM {
+            ""
+        } else {
+            self.problem.trim()
+        }
     }
 }
+
+/// `problem_section` when the form shows the fields of a new **Problem**.
+const NEW_PROBLEM: &str = "new";
+
+/// `problem_section` when it shows the search of those on the site.
+const PROBLEM_SEARCH: &str = "search";
 
 /// What the form "Proponer una Solución", the second step, posts.
 #[derive(ToSchema)]
@@ -109,7 +132,7 @@ pub struct SolutionForm {
 
 /// What the second step of posting a Solution that starts from its Repository posts: the form of
 /// the second step on a Problem's page, and the Problem: the number of one on the site, or the
-/// title, the description and the Place of a new one, and never both.
+/// title, the description and the Place of a new one. `problem_section` says which when both are sent.
 #[derive(ToSchema)]
 #[expect(
     dead_code,
@@ -120,6 +143,12 @@ pub struct StandaloneSolutionForm {
     /// site gives, it is no Problem chosen.
     #[schema(required = false)]
     pub problem: String,
+    /// Which of the two the form shows: `new`, the fields of a new Problem, and `problem` is
+    /// ignored; or `search`, the search of those on the site, and the fields of a new one are. What
+    /// is ignored travels back to the form with the rest. Missing or anything else, a new Problem is
+    /// told by its fields, and one beside `problem` is refused.
+    #[schema(required = false)]
+    pub problem_section: String,
     /// The title of a new Problem, posted with the Solution and addressed by it, filed under the
     /// same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required
     /// when any field of a new Problem is filled in; the three blank or missing are no new Problem.

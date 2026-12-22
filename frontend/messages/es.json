@@ -176,6 +176,7 @@
       }
     },
     "filledIn": "Completamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.",
+    "filedOnBoth": "Las categorías y las etiquetas que elijas aquí serán las mismas para la Solución y para el Problema nuevo.",
     "submit": "Publicar la Solución",
     "errors": {
       "blankName": "Escribe el nombre de la Solución.",
@@ -206,14 +207,24 @@
     "hint": "Busca el Problema que atiende y elige uno: completaremos las categorías y las etiquetas con las suyas. Cuando la publiques podrás enlazarla con otros.",
     "picked": "El Problema que elegiste",
     "choose": "Elegir este Problema",
+    "notFound": "No encuentro el Problema",
+    "limited": "{limit} Mientras tanto, puedes elegir uno que ya esté en el sitio.",
     "errors": {
       "noneChosen": "Elige un Problema: una Solución siempre atiende un Problema.",
       "unavailable": "Ese Problema no está disponible en el sitio. Elige otro."
     }
   },
+  "NewProblem": {
+    "label": "Problema nuevo",
+    "hint": "Cuenta lo que alguien necesita, sin nombrar el software: así otras Soluciones también podrán atenderlo. Lo publicaremos junto con tu Solución.",
+    "duplicate": "Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.",
+    "duplicateUnavailable": "Ya publicaste este Problema, pero no está disponible en el sitio. Cambia lo que escribiste.",
+    "backToSearch": "Volver a buscar un Problema"
+  },
   "SolutionPage": {
     "back": "← Soluciones",
     "posted": "Tu Solución fue publicada.",
+    "postedWithProblem": "Tu Solución y tu Problema fueron publicados.",
     "reported": "Gracias. Recibimos tu reporte.",
     "edited": "Tus cambios fueron guardados.",
     "imageAdded": "La imagen fue agregada.",

@@ -37,13 +37,15 @@ import { AddressingBlock } from "./_components/addressing-block";
 // What the API's 303 says in `aviso` once something was done, and the line the page says it with,
 // as a Problem's page does: `reporte` once it received a Report, stored or not, `editado` once
 // its poster saved the edit form, changed or not, `solucion-publicada` once it was posted from its
-// Repository and not from a Problem's page, which says so itself, `imagen-agregada` and `imagen-eliminada` once
+// Repository and not from a Problem's page, which says so itself,
+// `solucion-y-problema-publicados` once a new Problem was posted with it, `imagen-agregada` and `imagen-eliminada` once
 // an Image was added or deleted, and `solucion-enlazada` once a Member said in the block here that
 // it addresses another Problem.
 const NOTICES = {
   reporte: "reported",
   editado: "edited",
   "solucion-publicada": "posted",
+  "solucion-y-problema-publicados": "postedWithProblem",
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",

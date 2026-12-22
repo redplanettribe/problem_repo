@@ -342,6 +342,54 @@ async fn a_body_with_a_number_and_a_new_problem_or_with_neither_is_refused(pool:
     assert_eq!(count(&pool, "problems").await, 1);
 }
 
+/// `problem_section` says which the form asked for: the other is kept in it, comes back with what was
+/// typed, and is never posted.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_section_the_form_shows_decides_between_a_new_problem_and_one_on_the_site(
+    pool: PgPool,
+) {
+    let jose = jose_who_checked(&pool).await;
+    let ana = logged_in_member(&pool, "Ana").await;
+    with_problem(&pool, &ana, NewProblem::titled("No pasa el bus")).await;
+    let before = stored(&pool).await;
+    let typed = format!("{SOLUTION_BACK}&{PROBLEM_BACK}&{FILED_BACK}");
+
+    // The search is shown and none is picked: the text of the fields closed is no new Problem.
+    let search = format!("{PROBLEM}&problem_section=search");
+    let none_picked = post_with(&pool, &jose, SOLUTION, &search).await;
+    assert_sent_to(
+        &none_picked,
+        &format!("{FORM}&error=problema&{typed}&problem_section=search#problema"),
+    );
+    // The fields are shown blank: the Problem picked before is not posted for.
+    let blank = post_with(&pool, &jose, SOLUTION, "problem=1&problem_section=new").await;
+    assert_sent_to(
+        &blank,
+        &format!(
+            "{FORM}&error=problema-titulo&{SOLUTION_BACK}&{FILED_BACK}&problem=1\
+             &problem_section=new#problema"
+        ),
+    );
+    assert_eq!(stored(&pool).await, before);
+
+    let picked = post_with(&pool, &jose, SOLUTION, &format!("{search}&problem=1")).await;
+    assert_sent_to(
+        &picked,
+        "/soluciones/1-mapa-de-la-basura?aviso=solucion-publicada",
+    );
+    assert_eq!(count(&pool, "problems").await, 1);
+
+    check(&pool, &ana, CUTS).await;
+    let_problems_age(&pool, Duration::minutes(2)).await;
+    let written = format!("{PROBLEM}&problem=1&problem_section=new");
+    let written = post_standalone_solution_as(&pool, &ana, &form(CUTS, SOLUTION, &written)).await;
+    assert_sent_to(
+        &written,
+        "/soluciones/2-mapa-de-la-basura?aviso=solucion-y-problema-publicados",
+    );
+    assert_eq!(count(&pool, "problems").await, 2);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_cap_reached_on_either_kind_refuses_both_with_its_wait(pool: PgPool) {
     let jose = jose_who_checked(&pool).await;

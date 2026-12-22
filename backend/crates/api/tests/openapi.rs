@@ -392,6 +392,7 @@ fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_red
             "problem",
             "problem_description",
             "problem_place",
+            "problem_section",
             "problem_title",
             "q",
             "repository",

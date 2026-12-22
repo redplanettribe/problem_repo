@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import type { Problem } from "@/lib/api/problems";
 import { isKeyOf } from "@/lib/is-key-of";
-import type { SolutionFormValues } from "@/lib/solution-form-values";
+import {
+  isBlankProblem,
+  type SolutionFormValues,
+} from "@/lib/solution-form-values";
 import {
   CategoriesField,
   filingRefusal,
@@ -11,7 +13,8 @@ import {
   TagsField,
 } from "./filing-fields";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
-import { ProblemPicker, SOLUTION_CATEGORIES_ID } from "./problem-picker";
+import { SOLUTION_CATEGORIES_ID } from "./problem-picker";
+import { type ProblemAsked, ProblemSection } from "./problem-section";
 
 // The codes the API sends a refused post or edit back with, one for each rule a text breaks, and
 // the field it is about; those of the Categories and the Tags are with their fields
@@ -58,9 +61,10 @@ const TAGS_ID = "solution-tags";
 // back (solution-form-values.ts). When the text was too long to travel, a line here says how to
 // recover it, but on the edit page, which says so itself, above the form.
 //
-// `search` is given when no Problem's page was the start, and adds the part that asks for the
-// Problem: the words searched and the one picked. It goes before the Categories and the Tags, which
-// are filled in from that Problem; `justFilledIn` says so above them, and that they may be changed.
+// `problem` is given when no Problem's page was the start, and adds the part that asks for the
+// Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
+// are filled in from the one picked; `justFilledIn` says so above them, and that they may be
+// changed. While a new one is written, a line there says that they are filed on both.
 export async function SolutionForm({
   purpose,
   action,
@@ -68,7 +72,7 @@ export async function SolutionForm({
   repositoryUrl,
   values,
   justFilledIn = false,
-  search,
+  problem,
   error: code,
   tag,
 }: {
@@ -78,7 +82,7 @@ export async function SolutionForm({
   repositoryUrl?: string;
   values: SolutionFormValues;
   justFilledIn?: boolean;
-  search?: { words: string; picked: Problem | null; filledFrom: number | null };
+  problem?: ProblemAsked;
   error: string | string[] | undefined;
   tag: string | string[] | undefined;
 }) {
@@ -98,11 +102,11 @@ export async function SolutionForm({
     error: filingRefused?.field === field ? filingRefused.sentence : undefined,
   });
   // Not the Tags, which a Problem may have filled in.
-  const nothingCameBack = [
-    values.name,
-    values.description,
-    values.whereToUse,
-  ].every((text) => text === "");
+  const nothingCameBack =
+    [values.name, values.description, values.whereToUse].every(
+      (text) => text === "",
+    ) &&
+    (problem === undefined || isBlankProblem(problem.typed));
 
   return (
     <form className="proposal-form" method="post" action={action}>
@@ -110,7 +114,7 @@ export async function SolutionForm({
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
       {purpose === "post" &&
-        (refused || filingRefused || (search && code !== undefined)) &&
+        (refused || filingRefused || (problem && code !== undefined)) &&
         nothingCameBack && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
@@ -176,8 +180,15 @@ export async function SolutionForm({
         />
         <FieldNote id="solution-where-to-use-note" error={whereToUseError} />
       </div>
-      {search && repositoryUrl !== undefined && (
-        <ProblemPicker {...search} repositoryUrl={repositoryUrl} error={code} />
+      {problem && repositoryUrl !== undefined && (
+        <ProblemSection
+          repositoryUrl={repositoryUrl}
+          asked={problem}
+          error={code}
+        />
+      )}
+      {problem?.writing && (
+        <p className="proposal-filled-in">{t("filedOnBoth")}</p>
       )}
       {justFilledIn && (
         <p className="proposal-filled-in" role="status">

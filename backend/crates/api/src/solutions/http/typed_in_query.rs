@@ -22,6 +22,7 @@ pub fn with_what_was_typed(form: String, typed: &TypedSolution) -> String {
         .map(|category| ("category", category.as_str()))
         .chain([
             ("problem", typed.problem.trim()),
+            ("problem_section", typed.problem_section.trim()),
             ("filled_from", typed.filled_from.trim()),
         ]);
     let text = [

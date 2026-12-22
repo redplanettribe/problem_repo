@@ -18,6 +18,11 @@ import {
   isClosedError,
   isFieldError,
 } from "./form-refused";
+import {
+  DescriptionQuestion,
+  PlaceQuestion,
+  TitleQuestion,
+} from "./problem-questions";
 
 // The id of each question's field, keyed by the name of what it asks for; its hint and its
 // limit take the same id with `-hint` and `-limit`. The last two are fields a Solution's form
@@ -92,7 +97,12 @@ export async function ProblemForm({
   const fieldError = isFieldError(error) ? FIELD_ERRORS[error] : undefined;
   const invalidField: Field | undefined =
     filingRefused?.field ?? fieldError?.field;
-  const invalid = (field: Field) => (invalidField === field ? true : undefined);
+  const question = (field: "title" | "description" | "place") => ({
+    id: FIELD_IDS[field],
+    name: field,
+    value: values[field],
+    invalid: invalidField === field,
+  });
 
   let reason: ReactNode = null;
   if (fieldError) {
@@ -134,65 +144,13 @@ export async function ProblemForm({
       )}
       <ol className="posting-questions">
         <li>
-          <label htmlFor={FIELD_IDS.title}>{t("questions.title.label")}</label>
-          <p id={`${FIELD_IDS.title}-hint`} className="form-hint">
-            {t("questions.title.hint")}
-          </p>
-          <input
-            id={FIELD_IDS.title}
-            name="title"
-            required
-            maxLength={120}
-            defaultValue={values.title}
-            aria-invalid={invalid("title")}
-            aria-describedby={`${FIELD_IDS.title}-hint ${FIELD_IDS.title}-limit`}
-          />
-          <p id={`${FIELD_IDS.title}-limit`} className="posting-limit">
-            {t("questions.title.limit")}
-          </p>
+          <TitleQuestion {...question("title")} />
         </li>
         <li>
-          <label htmlFor={FIELD_IDS.description}>
-            {t("questions.description.label")}
-          </label>
-          <ul id={`${FIELD_IDS.description}-hint`} className="form-hint">
-            <li>{t("questions.description.hints.who")}</li>
-            <li>{t("questions.description.hints.today")}</li>
-            <li>{t("questions.description.hints.change")}</li>
-          </ul>
-          <textarea
-            id={FIELD_IDS.description}
-            name="description"
-            required
-            maxLength={5000}
-            rows={12}
-            defaultValue={values.description}
-            aria-invalid={invalid("description")}
-            aria-describedby={`${FIELD_IDS.description}-hint ${FIELD_IDS.description}-limit`}
-          />
-          <p id={`${FIELD_IDS.description}-limit`} className="posting-limit">
-            {t("questions.description.limit")}
-          </p>
+          <DescriptionQuestion {...question("description")} rows={12} />
         </li>
         <li>
-          <label htmlFor={FIELD_IDS.place}>
-            {t.rich("questions.place.label", {
-              optional: (chunks: ReactNode) => (
-                <span className="posting-optional">{chunks}</span>
-              ),
-            })}
-          </label>
-          <p id={`${FIELD_IDS.place}-hint`} className="form-hint">
-            {t("questions.place.hint")}
-          </p>
-          <input
-            id={FIELD_IDS.place}
-            name="place"
-            maxLength={80}
-            defaultValue={values.place}
-            aria-invalid={invalid("place")}
-            aria-describedby={`${FIELD_IDS.place}-hint`}
-          />
+          <PlaceQuestion {...question("place")} />
         </li>
         <li>
           <CategoriesField

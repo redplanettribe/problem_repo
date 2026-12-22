@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
-import { PostingBlocked, waitInWords } from "@/components/posting-limits";
+import {
+  PostingBlocked,
+  problemLimitInWords,
+} from "@/components/posting-limits";
 import type { PostingState, Wait } from "@/lib/api/problems";
 
 type Refusal = NonNullable<PostingState["refusal"]>;
@@ -17,22 +19,18 @@ export async function PostingClosed({
   wait: Wait | null;
 }) {
   const t = await getTranslations("PostingPage.closed");
-  const waitCopy = await waitInWords(wait);
-
-  const copy: Record<Refusal, { heading?: string; message: ReactNode }> = {
-    blocked: { message: <PostingBlocked /> },
-    siteWide: { heading: t("siteWideHeading"), message: t("siteWide") },
-    perMinute: { message: t("perMinute") },
-    firstDay: {
-      heading: t("dailyHeading"),
-      message: t("firstDay", { wait: waitCopy }),
-    },
-    perDay: {
-      heading: t("dailyHeading"),
-      message: t("perDay", { wait: waitCopy }),
-    },
+  const headings: Partial<Record<Refusal, string>> = {
+    siteWide: t("siteWideHeading"),
+    firstDay: t("dailyHeading"),
+    perDay: t("dailyHeading"),
   };
-  const { heading, message } = copy[refusal];
+  const heading = headings[refusal];
+  const message =
+    refusal === "blocked" ? (
+      <PostingBlocked />
+    ) : (
+      await problemLimitInWords(refusal, wait)
+    );
 
   return (
     <div className="posting-summary" role="status">

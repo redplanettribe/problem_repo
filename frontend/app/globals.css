@@ -1353,7 +1353,9 @@ a {
   align-items: start;
 }
 
-.proposal-form > label {
+.proposal-form > label,
+.proposal-form > .proposal-label {
+  margin: 0;
   padding-top: 0.5rem;
   font-weight: 600;
 }
@@ -1432,6 +1434,60 @@ a {
   border: 1px solid var(--accent);
   border-radius: 0.5rem;
   cursor: pointer;
+}
+
+/* "No encuentro el Problema", apart from the search it stands in for. */
+.problem-not-found {
+  margin-top: 0.9rem;
+}
+
+.problem-not-found .problem-choose {
+  margin-top: 0.5rem;
+}
+
+/* The fields of a new Problem in a Solution's form, set off from the Solution's own. */
+.new-problem {
+  display: grid;
+  gap: 1.1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-left: 0.3rem solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+.new-problem > * {
+  min-width: 0;
+  margin: 0;
+}
+
+.new-problem label {
+  font-weight: 600;
+}
+
+.new-problem > div > .form-hint,
+.new-problem > div > .form-error {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.new-problem ul.form-hint {
+  padding-left: 1.1rem;
+}
+
+.new-problem > .problem-choose {
+  justify-self: start;
+}
+
+/* The Problem a new one repeats, offered as the one to address. */
+.new-problem-duplicate {
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.new-problem-duplicate > p:first-child {
+  margin: 0 0 0.5rem;
+  color: var(--accent);
 }
 
 .proposal-actions {

@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import type { Wait } from "@/lib/api/problems";
+import type { PostingState, Wait } from "@/lib/api/problems";
 import type { ProposingRefusal } from "@/lib/api/solutions";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
@@ -25,6 +25,15 @@ export async function waitInWords(wait: Wait | null): Promise<string> {
   return "minutes" in wait
     ? t("minutes", { count: wait.minutes })
     : t("hours", { count: wait.hours });
+}
+
+/** The sentence of a cap on posting Problems, with its wait: the same wherever it is reached. */
+export async function problemLimitInWords(
+  limit: Exclude<NonNullable<PostingState["refusal"]>, "blocked">,
+  wait: Wait | null,
+): Promise<string> {
+  const t = await getTranslations("PostingPage.closed");
+  return t(limit, { wait: await waitInWords(wait) });
 }
 
 /**
