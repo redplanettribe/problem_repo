@@ -3030,6 +3030,61 @@ remove_solution_of "${STANDALONE_REPOSITORY}"
 forget_what_tendera_posted solution
 pass
 
+# Opens the form of tendera's Repository as a refusal with the code and parameters $1 leaves it, with a
+# description of a new Problem typed and, unless $2 names it, no part said to be shown.
+open_refused_form() {
+    open_page "/publicar/solucion/formulario?repositorio=$(url_encode "https://${STANDALONE_REPOSITORY}")&error=$1&problem_description=Descrito${2:-}"
+    read_form where_to_use
+    expect_field problem_description Descrito
+}
+
+# The form always says which part it shows, so only a request made by hand does not.
+check "a new Problem refused in a request that does not say which part it shows comes back with its fields open, what was typed and its sentence, whatever the refusal"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+fill problem_description "${new_description}"
+form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
+E2E_FORM_VALUES[E2E_FIELD]=""
+press
+expect_location '&error=problema-titulo&.*#problema$'
+[[ "${E2E_LOCATION}" != *problem_section* ]] || fail "the refusal says which part to show: ${E2E_LOCATION}"
+follow
+expect_new_problem_fields
+expect_page '<p id="new-problem-title-error" class="form-error" role="alert">Escribe un título.</p>' 'sentence that the title is blank'
+read_form where_to_use
+expect_field name "${typed_name}"
+expect_field problem_description "${new_description}"
+expect_filing "salud comunidad" "turnos, Filas"
+[[ "$(count_new_posts)" == 0 ]] || fail "a refused Problem or its Solution was posted"
+while IFS='|' read -r code sentence; do
+    open_refused_form "${code}"
+    expect_new_problem_fields
+    expect_page "${sentence}</p>" "sentence of ${code}"
+done <<'CODES'
+problema-titulo-largo|role="alert">El título tiene más de 120 caracteres.
+problema-descripcion|role="alert">Cuenta el Problema con detalle.
+problema-descripcion-larga|role="alert">La descripción tiene más de 5000 caracteres.
+problema-lugar-largo|role="alert">El lugar tiene más de 80 caracteres.
+problema-duplicado&numero=9|role="alert"><p>Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.
+problema-limite-sitio|role="alert">Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.
+problema-limite-minuto|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+problema-limite-primer-dia|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+problema-limite-diario|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+CODES
+pass
+
+check "an address that says which part of the form to show opens that one, the last it names, whatever the refusal"
+open_refused_form problema-titulo '&problem_section=search'
+expect_problem_search
+open_refused_form problema-titulo '&problem_section=new&problem_section=search'
+expect_problem_search
+open_refused_form problema '&problem_section=search&problem_section=new'
+expect_new_problem_fields
+pass
+
 check "tendera posts the Solution with a new Problem and lands on its page, which says so, and the list of Problems shows the Problem, filed alike"
 open_standalone_form
 fill name "${typed_name}"

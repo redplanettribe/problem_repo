@@ -83,16 +83,24 @@ export const TAKEN_PROBLEM_FIELD = "problem_taken";
 /**
  * Whether the form is to show the fields of a new Problem, and the number of the Problem picked. The
  * button that opens or closes them sends the field after the form's own, so the last one counts; the
- * Problem taken in place of a new one is picked, in the search.
+ * Problem taken in place of a new one is picked, in the search. An address that says neither part, as
+ * the API's 303 to a request made by hand does, shows the fields when they say its refusal,
+ * `newProblemRefused`.
  */
-export function problemAskedIn(query: Query): {
+export function problemAskedIn(
+  query: Query,
+  newProblemRefused: boolean,
+): {
   writing: boolean;
   picked: number | null;
 } {
   const taken = postNumberIn(fieldIn(query, TAKEN_PROBLEM_FIELD));
   if (taken !== null) return { writing: false, picked: taken };
+  const section = [query[PROBLEM_SECTION_FIELD]].flat().at(-1);
   return {
-    writing: [query[PROBLEM_SECTION_FIELD]].flat().at(-1) === NEW_PROBLEM,
+    writing:
+      section === NEW_PROBLEM ||
+      (section !== PROBLEM_SEARCH && newProblemRefused),
     picked: postNumberIn(fieldIn(query, "problem")),
   };
 }

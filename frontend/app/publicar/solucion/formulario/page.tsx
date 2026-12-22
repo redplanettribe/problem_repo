@@ -67,7 +67,7 @@ export async function generateMetadata(): Promise<Metadata> {
 // here with what was typed in the query string, under the names of the fields, and the Categories
 // and the Tags are filled in from the Problem picked. A new one is written here too, opened and
 // closed by the same GET; a Member at their cap on Problems is told so in place of its fields, or
-// above them once they typed in them. Whatever leaves
+// above them once they typed in them or the API refused what they typed. Whatever leaves
 // nothing to do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden Solution, to the first step, which
 // says so; a Repository that became a Solution since, to its page; and a block or a posting cap,
 // to the first step, which reads it from the API. Checks used up do not: the one made serves.
@@ -90,7 +90,9 @@ export default async function SolutionPostingFormPage({
     redirect(solutionPostingErrorPath(why ?? "repositorio-vencido"));
   }
   if (posting.refusal !== null) redirect(SOLUTION_POSTING_PATH);
-  const asked = problemAskedIn(query);
+  const newProblemRefused =
+    readOutcome(NEW_PROBLEM_ERRORS, query.error).copy !== null;
+  const asked = problemAskedIn(query, newProblemRefused);
   const typedProblem = typedProblemIn(query);
   const [picked, duplicate, limit] = await Promise.all([
     visibleProblem(asked.picked),
@@ -99,7 +101,7 @@ export default async function SolutionPostingFormPage({
   ]);
   const writing =
     asked.writing &&
-    (limit === null || duplicate !== null || !isBlankProblem(typedProblem));
+    (limit === null || newProblemRefused || !isBlankProblem(typedProblem));
   const typed = typedSolutionIn(query);
   const filledBefore = postNumberIn(fieldIn(query, "filled_from"));
   // A refused form comes back as it was sent, so that it never shows filled in what its sentence
