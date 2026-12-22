@@ -1739,7 +1739,7 @@ frontend/
                            same four for a Solution, addSolutionImagePath(),
                            solutionImageFormPath() at /imagen, deleteSolutionImagePath() and
                            solutionImageDeletionPath(); the domain's limits the form shows; the
-                           PostImage and ImageAdding types
+                           PostImage, ImageAdding and ImagePageError types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's;
                            sendSolutionReportPath() and solutionReportFormPath(), a Solution's

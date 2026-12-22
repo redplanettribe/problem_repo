@@ -4,9 +4,10 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! sent back to the form names why with a code of [`ImagePageError`] in the query string, and the
-//! page picks the Spanish copy for it. Pages are named by the post's current address, number and
-//! slug as stored, since a page's own redirect from a bare number drops the query string. Nothing
-//! the **Member** typed or sent travels in a URL.
+//! page picks the Spanish copy for it; a post that already holds three **Images** has no code, since
+//! the form's read says so. Pages are named by the post's current address, number and slug as
+//! stored, since a page's own redirect from a bare number drops the query string. Nothing the
+//! **Member** typed or sent travels in a URL.
 //!
 //! The two kinds are answered alike. Only the words of the addresses differ, as the site's copy
 //! does: a **Problem's** say `foto` where a **Solution's** say `imagen`.

@@ -3543,8 +3543,9 @@ for page in editar eliminar; do
 done
 pass
 
-# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, comes back when
-# no reason is picked, and is thanked for on the post's page once one is.
+# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, shows the
+# generic line for an unknown error, comes back when no reason is picked, and is thanked for on the
+# post's page once one is.
 expect_report_taken() {
     open_page "$1"
     look_within "${ACTIONS[@]}"
@@ -3641,6 +3642,9 @@ expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
 read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
 press
 expect_refused pesada "La imagen pesa más de 8 MB."
+pass
+
+check "the Solution's form shows one generic line at its top for an unknown error, and none for a cap shown from the Solution's read"
 expect_image_form_refusals
 pass
 
