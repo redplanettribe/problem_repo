@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
-import { ClearPostedDraft } from "@/components/form-draft/clear-drafts";
+import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
@@ -203,13 +203,15 @@ export default async function ProblemPage({
     <main className="page">
       {unknown && <UnknownRefusal />}
       {notice === NOTICES[POSTED] && (
-        <ClearPostedDraft form={DRAFT_FORMS.newProblem} />
+        <ClearStoredDraft form={DRAFT_FORMS.newProblem} />
       )}
       {notice === NOTICES[EDITED] && (
-        <ClearPostedDraft form={DRAFT_FORMS.problemEdit(problem.number)} />
+        <ClearStoredDraft form={DRAFT_FORMS.problemEdit(problem.number)} />
       )}
       {notice === NOTICES[SOLUTION_POSTED] && (
-        <ClearPostedDraft form={DRAFT_FORMS.newSolutions(problem.number)} />
+        <ClearStoredDraft
+          form={DRAFT_FORMS.newSolutionOfAnyRepository(problem.number)}
+        />
       )}
       {notice !== null && notice !== NOTICES[POSTED] && (
         <p className="form-status" role="status">

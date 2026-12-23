@@ -5,8 +5,7 @@ import {
   clearDraft,
   type Draft,
   type FormDraftSettings,
-  markNotStored,
-  markPosted,
+  markSent,
   readDraft,
   saveDraft,
 } from "@/lib/form-draft";
@@ -14,7 +13,8 @@ import {
 /**
  * Keeps what is typed in the form around it as a draft, and puts it back when the form opens with
  * `restore`. It renders nothing to see: the form is the server's and the browser posts it, so without
- * JavaScript it works the same and keeps no draft.
+ * JavaScript it works the same and keeps no draft. A press of the form's link to `cancelHref`, its
+ * "Cancelar", clears the draft.
  *
  * `addressFields` are the fields the page reads from its address to choose what the form shows, for a
  * form that sends itself as a GET. That page fills fields in, so what it answers a GET with is kept
@@ -25,8 +25,12 @@ import {
 export function FormDraft({
   draftKey,
   restore,
+  cancelHref,
   addressFields = [],
-}: FormDraftSettings & { addressFields?: readonly string[] }) {
+}: FormDraftSettings & {
+  cancelHref: string;
+  addressFields?: readonly string[];
+}) {
   const marker = useRef<HTMLSpanElement>(null);
   // The names as text, since the server hands over a new array on each render.
   const addressNames = addressFields.join(" ");
@@ -34,53 +38,85 @@ export function FormDraft({
   useEffect(() => {
     const form = marker.current?.closest("form");
     if (!form) return;
-    markNotStored(draftKey);
-
     const draft = restore ? readDraft(draftKey) : null;
     if (draft !== null) {
       const names = addressNames.split(" ").filter((name) => name !== "");
-      const address = new URLSearchParams(window.location.search);
-      const inAddress = names.some((name) => address.has(name));
-      if (!inAddress && !address.has("error")) {
-        const missing = draft.fields.filter(
-          ([name, value]) => names.includes(name) && value !== "",
-        );
-        if (missing.length > 0) {
-          missing.forEach(([name, value]) => address.append(name, value));
-          // No longer as sent by a search: the draft holds what this address leaves out.
-          saveDraft(draftKey, { ...draft, searching: false });
-          window.location.replace(`${window.location.pathname}?${address}`);
-          return;
-        }
+      const fuller = addressWithTheDrafts(names, draft);
+      if (fuller !== null) {
+        // Not the answer to a search: the draft holds what this address leaves out.
+        saveDraft(draftKey, { ...draft, searchedFrom: null });
+        window.location.replace(fuller);
+        return;
       }
-      if (!(draft.searching && inAddress)) fillIn(form, draft);
+      if (!answersTheSearch(names, draft)) fillIn(form, draft);
       saveDraft(draftKey, draftOf(form));
     }
-
-    const save = () => saveDraft(draftKey, draftOf(form));
-    const send = (event: SubmitEvent) => {
-      const method = event.submitter?.getAttribute("formmethod") ?? form.method;
-      const searching = method === "get";
-      saveDraft(draftKey, { ...draftOf(form), searching });
-      if (!searching) markPosted(draftKey);
-    };
-    const cancel = (event: MouseEvent) => {
-      // Opened in another tab, the link leaves the form open here.
-      if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const pressed = event.target as Element;
-      if (pressed.closest("[data-cancels-draft]")) clearDraft(draftKey);
-    };
-    form.addEventListener("input", save);
-    form.addEventListener("submit", send);
-    form.addEventListener("click", cancel);
-    return () => {
-      form.removeEventListener("input", save);
-      form.removeEventListener("submit", send);
-      form.removeEventListener("click", cancel);
-    };
-  }, [draftKey, restore, addressNames]);
+    return keepDraftOf(form, draftKey, cancelHref);
+  }, [draftKey, restore, cancelHref, addressNames]);
 
   return <span ref={marker} hidden />;
+}
+
+// Saves the draft on each change and when the form is sent, and clears it on "Cancelar", until the
+// function it returns is called.
+function keepDraftOf(
+  form: HTMLFormElement,
+  draftKey: string,
+  cancelHref: string,
+): () => void {
+  const save = () => saveDraft(draftKey, draftOf(form));
+  const send = (event: SubmitEvent) => {
+    const method = event.submitter?.getAttribute("formmethod") ?? form.method;
+    if (method === "get") {
+      const searchedFrom = window.location.search;
+      saveDraft(draftKey, { ...draftOf(form), searchedFrom });
+    } else {
+      save();
+      markSent(draftKey);
+    }
+  };
+  const cancel = (event: MouseEvent) => {
+    // Opened in another tab, the link leaves the form open here.
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = (event.target as Element).closest("a");
+    if (link?.getAttribute("href") === cancelHref) clearDraft(draftKey);
+  };
+  form.addEventListener("input", save);
+  form.addEventListener("submit", send);
+  form.addEventListener("click", cancel);
+  return () => {
+    form.removeEventListener("input", save);
+    form.removeEventListener("submit", send);
+    form.removeEventListener("click", cancel);
+  };
+}
+
+function isInTheAddress(names: string[]): boolean {
+  const address = new URLSearchParams(window.location.search);
+  return names.some((name) => address.has(name));
+}
+
+// Whether this page is what the draft's search was answered with. One that failed leads Back to the
+// page it was sent from, whose address holds an older text than the draft.
+function answersTheSearch(names: string[], { searchedFrom }: Draft): boolean {
+  return (
+    searchedFrom !== null &&
+    searchedFrom !== window.location.search &&
+    isInTheAddress(names)
+  );
+}
+
+// This page's address with the draft's `names` added, or null when it has some already, or a refusal
+// to show, or the draft has none.
+function addressWithTheDrafts(names: string[], draft: Draft): string | null {
+  const address = new URLSearchParams(window.location.search);
+  if (isInTheAddress(names) || address.has("error")) return null;
+  const missing = draft.fields.filter(
+    ([name, value]) => names.includes(name) && value !== "",
+  );
+  if (missing.length === 0) return null;
+  missing.forEach(([name, value]) => address.append(name, value));
+  return `${window.location.pathname}?${address}`;
 }
 
 function draftOf(form: HTMLFormElement): Draft {
@@ -88,7 +124,7 @@ function draftOf(form: HTMLFormElement): Draft {
     ([name, value]): Draft["fields"] =>
       typeof value === "string" ? [[name, value]] : [],
   );
-  return { fields, searching: false };
+  return { fields, searchedFrom: null };
 }
 
 // A box or a choice the draft lacks was not ticked; a text it lacks was not in the form then, and

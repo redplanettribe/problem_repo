@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useSyncExternalStore } from "react";
-import { hasDraft, markNotStored } from "@/lib/form-draft";
+import { type ReactNode, useSyncExternalStore } from "react";
+import { hasDraft } from "@/lib/form-draft";
 
 // Nothing announces a change: what a refused page says is settled when it opens.
 const neverChanges = () => () => {};
@@ -24,7 +24,5 @@ export function DraftKept({
     () => hasDraft(draftKey),
     () => false,
   );
-  // The form may not be on the page to note it, when a block or a cap is in its place.
-  useEffect(() => markNotStored(draftKey), [draftKey]);
   return hasOne ? kept : children;
 }

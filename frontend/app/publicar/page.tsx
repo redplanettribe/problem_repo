@@ -10,7 +10,7 @@ import { ProblemForm } from "@/components/problem-form/problem-form";
 import { UnknownRefusal } from "@/components/unknown-refusal";
 import { POST_PROBLEM_PATH, readPostingState } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
+import { DRAFT_FORMS, postingDraft } from "@/lib/form-draft";
 import { listPath } from "@/lib/list-address";
 import { readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
@@ -45,10 +45,7 @@ export default async function PostingPage({
     getTranslations("PostingPage"),
   ]);
   const refusal = readOutcome(POSTING_ERRORS, query.error);
-  const draft = {
-    draftKey: draftKey(DRAFT_FORMS.newProblem, member),
-    restore: true,
-  };
+  const draft = postingDraft(DRAFT_FORMS.newProblem, member);
 
   return (
     <main className="page posting-page">

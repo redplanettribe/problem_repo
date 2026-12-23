@@ -50,7 +50,7 @@ export const BACK_TO_THE_SECTION = {
 /**
  * The search of the Problems and what it found as radio buttons. "Buscar" sends the whole form around
  * it as a GET back to its own page, at this part, so what was typed and picked comes back in the
- * query string, with no client JavaScript and nothing stored; `formNoValidate` lets it go with the
+ * query string, with no need of JavaScript nor of the draft the form keeps; `formNoValidate` lets it go with the
  * other fields still empty. The radio buttons are not `required`: the browser's own words would
  * not say why a Problem is needed, as the API's refusal does here.
  *

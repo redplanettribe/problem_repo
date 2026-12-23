@@ -8,7 +8,7 @@ import type {
   SolutionTextCode,
 } from "@/lib/api/solutions";
 import type { OutcomeCopy } from "@/lib/outcome-code";
-import { CANCELS_THE_DRAFT, type FormDraftSettings } from "@/lib/form-draft";
+import type { FormDraftSettings } from "@/lib/form-draft";
 import type { SolutionFormValues } from "@/lib/solution-form-values";
 import {
   CategoriesField,
@@ -87,8 +87,9 @@ const TAGS_ID = "solution-tags";
 //
 // `values` are what the fields open with, or what was typed when a search or a refusal brought it
 // back (solution-form-values.ts). `textMissing` says that a refusal left out one too long to travel, and
-// a line here says where it is; the browser fills the form in from the `draft` it kept; the edit page says so itself, above the form, for a refusal it
-// knows. `refusal` is the rule a field broke, null when none did, and `tag` the Tag it names.
+// a line here says where it is; the edit page says so itself, above the form, for a refusal it
+// knows. The browser fills the form in from the `draft` it kept. `refusal` is the rule a field broke,
+// null when none did, and `tag` the Tag it names.
 //
 // `problem` is given when no Problem's page was the start, and adds the part that asks for the
 // Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
@@ -142,7 +143,11 @@ export async function SolutionForm({
 
   return (
     <form className="proposal-form" method="post" action={action}>
-      <FormDraft {...draft} addressFields={problem && PROBLEM_ADDRESS_FIELDS} />
+      <FormDraft
+        {...draft}
+        cancelHref={cancelHref}
+        addressFields={problem && PROBLEM_ADDRESS_FIELDS}
+      />
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
@@ -247,9 +252,7 @@ export async function SolutionForm({
         <button type="submit" className="button">
           {purpose === "post" ? t("submit") : copy.submit}
         </button>
-        <Link href={cancelHref} {...CANCELS_THE_DRAFT}>
-          {copy.cancel}
-        </Link>
+        <Link href={cancelHref}>{copy.cancel}</Link>
       </div>
     </form>
   );

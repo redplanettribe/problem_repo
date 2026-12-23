@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { clearEveryDraft, clearPostedDraft } from "@/lib/form-draft";
+import { clearEveryDraft, clearStoredDraft } from "@/lib/form-draft";
 
 /** On the page that says a post or an edit was stored: clears its draft, that of a form `form` names. */
-export function ClearPostedDraft({ form }: { form: string }) {
-  useEffect(() => clearPostedDraft(form), [form]);
+export function ClearStoredDraft({ form }: { form: string }) {
+  useEffect(() => clearStoredDraft(form), [form]);
   return null;
 }
 

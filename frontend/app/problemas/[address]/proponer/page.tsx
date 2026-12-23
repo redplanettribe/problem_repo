@@ -21,7 +21,7 @@ import {
 } from "@/lib/api/solutions";
 import type { CurrentMember } from "@/lib/api/members";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
+import { DRAFT_FORMS, postingDraft } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
@@ -151,16 +151,10 @@ export default async function ProposalPage({
             problem.categories.length > 0
           }
           textMissing={isTextMissing(query)}
-          draft={{
-            draftKey: draftKey(
-              DRAFT_FORMS.newSolution(
-                problem.number,
-                repositoryUrl(repository),
-              ),
-              member,
-            ),
-            restore: true,
-          }}
+          draft={postingDraft(
+            DRAFT_FORMS.newSolution(problem.number, repositoryUrl(repository)),
+            member,
+          )}
           refusal={refusal.copy}
           tag={refusedTagIn(query)}
         />

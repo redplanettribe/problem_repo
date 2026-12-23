@@ -5,20 +5,19 @@ import { REPOSITORY_PARAMETER } from "@/lib/api/solutions";
 import { TYPED_BY_THE_MEMBER } from "@/lib/form-draft";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
+  FILLED_FROM_FIELD,
   NEW_PROBLEM,
   NEW_PROBLEM_FIELDS,
+  PICKED_PROBLEM_FIELD,
   PROBLEM_SEARCH,
   PROBLEM_SECTION_FIELD,
   type ProblemText,
 } from "@/lib/solution-form-values";
 
-const PICKED_FIELD = "problem";
-const FILLED_FROM_FIELD = "filled_from";
-
 /** The fields the page reads from its address to choose what this part shows. */
 export const PROBLEM_ADDRESS_FIELDS = [
   PROBLEM_SECTION_FIELD,
-  PICKED_FIELD,
+  PICKED_PROBLEM_FIELD,
   SEARCH_FIELD,
   FILLED_FROM_FIELD,
 ] as const;
@@ -65,7 +64,10 @@ export function ProblemSection({
     [REPOSITORY_PARAMETER]: repositoryUrl,
     [PROBLEM_SECTION_FIELD]: writing ? NEW_PROBLEM : PROBLEM_SEARCH,
     [FILLED_FROM_FIELD]: filledFrom ?? undefined,
-    ...(writing && { [PICKED_FIELD]: picked?.number, [SEARCH_FIELD]: words }),
+    ...(writing && {
+      [PICKED_PROBLEM_FIELD]: picked?.number,
+      [SEARCH_FIELD]: words,
+    }),
   };
   return (
     <>

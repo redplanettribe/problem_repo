@@ -1726,7 +1726,7 @@ frontend/
                            form-draft/, the Client Components that keep what is typed in the forms
                            of a Problem and of a Solution in the tab (ADR 0019): FormDraft, inside
                            each form, DraftKept, the words that depend on there being a draft, and
-                           ClearPostedDraft and ClearDraftsOnSubmit, which clear it once the post is
+                           ClearStoredDraft and ClearDraftsOnSubmit, which clear it once the post is
                            stored and on logging out or leaving
   lib/
     api/

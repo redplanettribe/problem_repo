@@ -14,7 +14,7 @@ import {
   saveEditPath,
 } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
+import { DRAFT_FORMS, editingDraft } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
@@ -72,10 +72,11 @@ export default async function EditPage({
   ]);
   const blocked = state.refusal === "blocked";
   const refusal = readOutcome(EDIT_ERRORS, query.error);
-  const draft = {
-    draftKey: draftKey(DRAFT_FORMS.problemEdit(problem.number), member),
-    restore: query.error !== undefined,
-  };
+  const draft = editingDraft(
+    DRAFT_FORMS.problemEdit(problem.number),
+    member,
+    query.error,
+  );
 
   return (
     <main className="page posting-page">

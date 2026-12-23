@@ -14,7 +14,7 @@ import {
   solutionPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
+import { DRAFT_FORMS, editingDraft } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { solutionAt } from "@/lib/solution-address";
@@ -86,10 +86,11 @@ export default async function SolutionEditPage({
     typeof refusal === "string" ? [copy[refusal], null] : [undefined, refusal];
   const page = solutionPath(solution);
   const textMissing = isTextMissing(query);
-  const draft = {
-    draftKey: draftKey(DRAFT_FORMS.solutionEdit(solution.number), member),
-    restore: query.error !== undefined,
-  };
+  const draft = editingDraft(
+    DRAFT_FORMS.solutionEdit(solution.number),
+    member,
+    query.error,
+  );
   const typedBelow = textMissing ? "typed-in-part" : "typed";
 
   return (

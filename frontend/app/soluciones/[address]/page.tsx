@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { ClearPostedDraft } from "@/components/form-draft/clear-drafts";
+import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { OutsideLink } from "@/components/outside-link";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
@@ -153,11 +153,11 @@ export default async function SolutionPage({
     <main className="page">
       {unknown && <UnknownRefusal />}
       {notice === NOTICES[EDITED] && (
-        <ClearPostedDraft form={DRAFT_FORMS.solutionEdit(solution.number)} />
+        <ClearStoredDraft form={DRAFT_FORMS.solutionEdit(solution.number)} />
       )}
       {(notice === NOTICES[POSTED] ||
         notice === NOTICES[POSTED_WITH_PROBLEM]) && (
-        <ClearPostedDraft form={DRAFT_FORMS.newSolutions(null)} />
+        <ClearStoredDraft form={DRAFT_FORMS.newSolutionOfAnyRepository(null)} />
       )}
       {notice !== null && (
         <p className="form-status" role="status">

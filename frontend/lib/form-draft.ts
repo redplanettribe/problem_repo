@@ -4,16 +4,18 @@
 
 const PREFIX = "draft:";
 
-// Which draft the form posted last from this tab holds, so that the page saying it was posted clears
-// that one and no other. Outside PREFIX, since it is no draft.
-const POSTED_KEY = "draft-posted";
+// The key of the draft whose form was last sent to be stored from this tab, so that the page saying it
+// was clears that one and no other. Outside PREFIX, since it is no draft.
+const SENT_KEY = "draft-sent";
 
 /** The forms that keep a draft. Each name ends in a slash, so that none begins another. */
 export const DRAFT_FORMS = {
   newProblem: "problem/new/",
   problemEdit: (number: number) => `problem/${number}/edit/`,
-  /** Every new Solution for one Problem, or, with null, for the Problem its own form asks for. */
-  newSolutions: (problem: number | null) => `solution/new/${problem ?? "any"}/`,
+  /** What the names of `newSolution` begin with, whatever the Repository. */
+  newSolutionOfAnyRepository: (problem: number | null) =>
+    `solution/new/${problem ?? "any"}/`,
+  /** For one Problem or, with null, for the one the form itself asks for. */
   newSolution: (problem: number | null, repositoryUrl: string) =>
     `solution/new/${problem ?? "any"}/${encodeURIComponent(repositoryUrl)}/`,
   solutionEdit: (number: number) => `solution/${number}/edit/`,
@@ -23,18 +25,34 @@ export const DRAFT_FORMS = {
  * The key of the draft of `form` for one Member. A Username is never given to somebody else
  * (ADR 0017), so another Member on the same tab never reads it.
  */
-export function draftKey(
-  form: string,
-  member: { usernameFolded: string },
-): string {
+function draftKey(form: string, member: DraftOwner): string {
   return `${PREFIX}${form}${member.usernameFolded}`;
 }
+
+type DraftOwner = { usernameFolded: string };
 
 /** What a page tells its form of the draft: its key, and whether the form opens with it. */
 export type FormDraftSettings = { draftKey: string; restore: boolean };
 
-/** Spread on the link that leaves the form for good, whose press clears the draft. */
-export const CANCELS_THE_DRAFT = { "data-cancels-draft": "" };
+/** The draft of a form that posts, which opens with it every time. */
+export function postingDraft(
+  form: string,
+  member: DraftOwner,
+): FormDraftSettings {
+  return { draftKey: draftKey(form, member), restore: true };
+}
+
+/**
+ * The draft of a form that edits, which opens with it only when the page's address carries the
+ * `error` of a refusal, so that an old draft never hides the text as stored.
+ */
+export function editingDraft(
+  form: string,
+  member: DraftOwner,
+  error: string | string[] | undefined,
+): FormDraftSettings {
+  return { draftKey: draftKey(form, member), restore: error !== undefined };
+}
 
 /** Spread on a hidden field that holds what the Member typed, which the draft fills in too. */
 export const TYPED_BY_THE_MEMBER = { "data-typed": "" };
@@ -42,8 +60,8 @@ export const TYPED_BY_THE_MEMBER = { "data-typed": "" };
 export type Draft = {
   /** The name and the value of each field, as the form would send them. */
   fields: [name: string, value: string][];
-  /** Whether the form was then sent as a GET of its own page, whose address holds the fields. */
-  searching: boolean;
+  /** The query string of the page a search last sent the form from, null when typed in since. */
+  searchedFrom: string | null;
 };
 
 // Reading `sessionStorage` throws where the browser denies it, and writing where it is full.
@@ -87,28 +105,28 @@ export function clearEveryDraft(): void {
     Object.keys(storage)
       .filter((key) => key.startsWith(PREFIX))
       .forEach((key) => storage.removeItem(key));
-    storage.removeItem(POSTED_KEY);
+    storage.removeItem(SENT_KEY);
   }, undefined);
 }
 
-/** Notes that the form of the draft `key` was posted, and its answer is awaited. */
-export function markPosted(key: string): void {
-  withStorage((storage) => storage.setItem(POSTED_KEY, key), undefined);
+/** Notes that the form of the draft `key` was sent to be stored, and its answer is awaited. */
+export function markSent(key: string): void {
+  withStorage((storage) => storage.setItem(SENT_KEY, key), undefined);
 }
 
-/** Notes that the post of the draft `key`, if there was one, was not stored. */
-export function markNotStored(key: string): void {
+/**
+ * On the page that answers that a post or an edit was stored: clears the draft last sent from this
+ * tab, when its form's name begins with `form`. Reached again with Back, the page answers nothing
+ * sent since.
+ */
+export function clearStoredDraft(form: string): void {
+  const [navigation] = performance.getEntriesByType("navigation");
+  const { type } = navigation as PerformanceNavigationTiming;
+  if (type === "back_forward") return;
   withStorage((storage) => {
-    if (storage.getItem(POSTED_KEY) === key) storage.removeItem(POSTED_KEY);
-  }, undefined);
-}
-
-/** Clears the draft last posted from this tab, when it is one of the forms `form` names. */
-export function clearPostedDraft(form: string): void {
-  withStorage((storage) => {
-    const posted = storage.getItem(POSTED_KEY);
-    if (posted === null || !posted.startsWith(`${PREFIX}${form}`)) return;
-    storage.removeItem(posted);
-    storage.removeItem(POSTED_KEY);
+    const sent = storage.getItem(SENT_KEY);
+    if (sent === null || !sent.startsWith(`${PREFIX}${form}`)) return;
+    storage.removeItem(sent);
+    storage.removeItem(SENT_KEY);
   }, undefined);
 }

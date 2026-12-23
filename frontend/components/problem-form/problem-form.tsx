@@ -7,7 +7,7 @@ import {
 } from "@/components/filing-fields";
 import { FormDraft } from "@/components/form-draft/form-draft";
 import { problemPath } from "@/lib/api/problems";
-import { CANCELS_THE_DRAFT, type FormDraftSettings } from "@/lib/form-draft";
+import type { FormDraftSettings } from "@/lib/form-draft";
 import {
   type FormPurpose,
   FormRefused,
@@ -93,7 +93,7 @@ export async function ProblemForm({
 
   return (
     <form className="posting-form" method="post" action={action}>
-      <FormDraft {...draft} />
+      <FormDraft {...draft} cancelHref={cancelHref} />
       {refusal !== null && (
         <FormRefused
           purpose={purpose}
@@ -137,9 +137,7 @@ export async function ProblemForm({
       </ol>
       <div className="posting-actions">
         <button type="submit">{copy.submit}</button>
-        <Link href={cancelHref} {...CANCELS_THE_DRAFT}>
-          {copy.cancel}
-        </Link>
+        <Link href={cancelHref}>{copy.cancel}</Link>
       </div>
     </form>
   );
