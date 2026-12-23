@@ -3282,7 +3282,7 @@ pass
 
 check "a refusal with a text too long to travel comes back with the rest, the Categories ticked and the line on recovering it"
 open_page "${second_step}&error=descripcion-larga&name=Turnos&category=salud&incompleto=1"
-expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.</p>' "line on recovering the text"
 read_form name
 expect_field name "Turnos"
 expect_field description ""
@@ -3291,7 +3291,7 @@ pass
 
 check "the second step shows one generic line at its top for an unknown error, with what was typed and the line on recovering a text"
 expect_unknown_refusal "${second_step}&error=limite-diario&horas=3&name=Turnos&incompleto=1"
-expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.</p>' "line on recovering the text"
 read_form name
 expect_field name "Turnos"
 pass
@@ -3653,7 +3653,7 @@ read_form name
 expect_field name "${solution_name}"
 expect_filing "" "niñez"
 open_page "${solution_page}/editar?error=descripcion-larga&name=Turnos&incompleto=1"
-expect_page '<p>Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+expect_page '<p>Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.</p>' "line on recovering the text"
 read_form name
 expect_field name "Turnos"
 open_page "${solution_page}/editar?error=descripcion-larga"
@@ -3670,7 +3670,7 @@ expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus
 expect_page 'ya no lo está: ahora puedes guardar tus cambios.' 'sentence that the block was lifted'
 [[ "${E2E_BODY}" != *"${UNKNOWN_REFUSAL}"* ]] || fail "${E2E_PAGE} shows the generic refusal for a block"
 expect_unknown_refusal "${solution_page}/editar?error=limite-diario&horas=3&name=Turnos&incompleto=1"
-expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.</p>' "line on recovering the text"
 read_form name
 expect_field name "Turnos"
 open_page "${solution_page}/editar"

@@ -95,7 +95,7 @@ export async function CategoriesField({
 
 /**
  * "Etiquetas", the Tags as text separated by commas, `value` to open with. The popular Tags are a
- * line of text under the field, not links nor suggestions: no client JavaScript (ADR 0001), and a
+ * line of text under the field, not links nor suggestions: the field needs no JavaScript, and a
  * Tag is typed. The field carries no limit, since six Tags are counted only once repeats are merged.
  */
 export async function TagsField({

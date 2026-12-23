@@ -5,7 +5,9 @@ import {
   filingSentence,
   TagsField,
 } from "@/components/filing-fields";
+import { FormDraft } from "@/components/form-draft/form-draft";
 import { problemPath } from "@/lib/api/problems";
+import type { FormDraftSettings } from "@/lib/form-draft";
 import {
   type FormPurpose,
   FormRefused,
@@ -55,8 +57,9 @@ const EMPTY: FormValues = {
 // actions. A plain form the browser itself posts to the Rust API at `action`, which answers 303
 // to the Problem's page or back here with why; it works without JavaScript. `required` and `maxlength` let the
 // browser stop a blank or long answer first; a browser counts some characters as two, so it
-// may stop a text slightly before the API would, never after. A refused form comes back with what it opened with, empty to post and as stored to edit, and
-// one summary at the top: nothing typed travels in the URL. `refusal` is why, null when nothing was
+// may stop a text slightly before the API would, never after. Nothing typed travels in the URL, so
+// the server renders a refused form with what it opened with, empty to post and as stored to edit, and
+// one summary at the top; the browser then fills it in from the `draft` it kept. `refusal` is why, null when nothing was
 // refused; `postedBefore` and `tag` are what travels with it, the number of the Problem a duplicate
 // leads to and the Tag refused.
 export async function ProblemForm({
@@ -64,6 +67,7 @@ export async function ProblemForm({
   action,
   cancelHref,
   values = EMPTY,
+  draft,
   refusal,
   postedBefore,
   tag,
@@ -72,6 +76,7 @@ export async function ProblemForm({
   action: string;
   cancelHref: string;
   values?: FormValues;
+  draft: FormDraftSettings;
   refusal: ProblemRefusal | null;
   postedBefore: number | null;
   tag: string;
@@ -88,9 +93,11 @@ export async function ProblemForm({
 
   return (
     <form className="posting-form" method="post" action={action}>
+      <FormDraft {...draft} cancelHref={cancelHref} />
       {refusal !== null && (
         <FormRefused
           purpose={purpose}
+          draftKey={draft.draftKey}
           reason={
             <Reason
               refusal={refusal}

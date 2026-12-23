@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { ClearDraftsOnSubmit } from "@/components/form-draft/clear-drafts";
 import { LEAVE_THE_SITE_PATH, currentMember } from "@/lib/api/members";
 import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { publicPageSolutionsPath } from "@/lib/api/solutions";
@@ -79,6 +80,7 @@ export default async function LeavePage() {
           page changes nothing, and no Login code is asked for: this page is the confirmation
           (ADR 0017). */}
       <form className="form" method="post" action={LEAVE_THE_SITE_PATH}>
+        <ClearDraftsOnSubmit />
         <button type="submit">{t("confirm")}</button>
       </form>
       <div className="form-links">

@@ -28,6 +28,7 @@ import {
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, postingDraft } from "@/lib/form-draft";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
@@ -35,6 +36,7 @@ import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
   fieldIn,
+  FILLED_FROM_FIELD,
   isBlankProblem,
   isTextMissing,
   problemAskedIn,
@@ -104,7 +106,7 @@ export default async function SolutionPostingFormPage({
     asked.writing &&
     (limit === null || newProblemRefused || !isBlankProblem(typedProblem));
   const typed = typedSolutionIn(query);
-  const filledBefore = postNumberIn(fieldIn(query, "filled_from"));
+  const filledBefore = postNumberIn(fieldIn(query, FILLED_FROM_FIELD));
   // A refused form comes back as it was sent, so that it never shows filled in what its sentence
   // says is missing.
   const { values, filledFrom, justFilledIn } =
@@ -132,6 +134,10 @@ export default async function SolutionPostingFormPage({
         values={values}
         justFilledIn={justFilledIn}
         textMissing={isTextMissing(query)}
+        draft={postingDraft(
+          DRAFT_FORMS.newSolution(null, repositoryUrl(repository)),
+          member,
+        )}
         problem={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
           picked,

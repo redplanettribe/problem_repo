@@ -10,6 +10,7 @@ import { ProblemForm } from "@/components/problem-form/problem-form";
 import { UnknownRefusal } from "@/components/unknown-refusal";
 import { POST_PROBLEM_PATH, readPostingState } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, postingDraft } from "@/lib/form-draft";
 import { listPath } from "@/lib/list-address";
 import { readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
@@ -44,6 +45,7 @@ export default async function PostingPage({
     getTranslations("PostingPage"),
   ]);
   const refusal = readOutcome(POSTING_ERRORS, query.error);
+  const draft = postingDraft(DRAFT_FORMS.newProblem, member);
 
   return (
     <main className="page posting-page">
@@ -62,15 +64,18 @@ export default async function PostingPage({
               purpose="post"
               action={POST_PROBLEM_PATH}
               cancelHref={listPath()}
+              draft={draft}
               refusal={refusal.copy}
               postedBefore={postedBeforeIn(query)}
               tag={refusedTagIn(query)}
             />
           ) : (
             <>
-              {/* A post refused on its way here may have lost a text; a page merely
-                  requested had none. */}
-              {refusal.copy !== null && <FormRefused purpose="post" />}
+              {/* A post refused on its way here had a text; a page merely requested had
+                  none. */}
+              {refusal.copy !== null && (
+                <FormRefused purpose="post" draftKey={draft.draftKey} />
+              )}
               <PostingClosed refusal={state.refusal} wait={state.wait} />
             </>
           )}

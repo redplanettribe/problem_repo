@@ -8,6 +8,7 @@ import type {
   SolutionTextCode,
 } from "@/lib/api/solutions";
 import type { OutcomeCopy } from "@/lib/outcome-code";
+import type { FormDraftSettings } from "@/lib/form-draft";
 import type { SolutionFormValues } from "@/lib/solution-form-values";
 import {
   CategoriesField,
@@ -15,9 +16,15 @@ import {
   filingSentence,
   TagsField,
 } from "./filing-fields";
+import { DraftKept } from "./form-draft/draft-kept";
+import { FormDraft } from "./form-draft/form-draft";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
 import { SOLUTION_CATEGORIES_ID } from "./problem-picker";
-import { type ProblemAsked, ProblemSection } from "./problem-section";
+import {
+  PROBLEM_ADDRESS_FIELDS,
+  type ProblemAsked,
+  ProblemSection,
+} from "./problem-section";
 
 /** What a form shows for each rule the text of a Solution breaks, and the field it is about. */
 const SOLUTION_TEXT_ERRORS = {
@@ -80,8 +87,9 @@ const TAGS_ID = "solution-tags";
 //
 // `values` are what the fields open with, or what was typed when a search or a refusal brought it
 // back (solution-form-values.ts). `textMissing` says that a refusal left out one too long to travel, and
-// a line here says how to recover it; the edit page says so itself, above the form, for a refusal it
-// knows. `refusal` is the rule a field broke, null when none did, and `tag` the Tag it names.
+// a line here says where it is; the edit page says so itself, above the form, for a refusal it
+// knows. The browser fills the form in from the `draft` it kept. `refusal` is the rule a field broke,
+// null when none did, and `tag` the Tag it names.
 //
 // `problem` is given when no Problem's page was the start, and adds the part that asks for the
 // Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
@@ -95,6 +103,7 @@ export async function SolutionForm({
   values,
   justFilledIn = false,
   textMissing = false,
+  draft,
   problem,
   refusal,
   tag,
@@ -106,6 +115,7 @@ export async function SolutionForm({
   values: SolutionFormValues;
   justFilledIn?: boolean;
   textMissing?: boolean;
+  draft: FormDraftSettings;
   problem?: ProblemAsked;
   refusal: SolutionFieldRefusal | null;
   tag: string;
@@ -133,10 +143,21 @@ export async function SolutionForm({
 
   return (
     <form className="proposal-form" method="post" action={action}>
+      <FormDraft
+        {...draft}
+        cancelHref={cancelHref}
+        addressFields={problem && PROBLEM_ADDRESS_FIELDS}
+      />
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
-      {textMissing && <p className="proposal-recover">{copy.recover}</p>}
+      {textMissing && (
+        <p className="proposal-recover">
+          <DraftKept draftKey={draft.draftKey} kept={copy.kept}>
+            {copy.recover}
+          </DraftKept>
+        </p>
+      )}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
         <input

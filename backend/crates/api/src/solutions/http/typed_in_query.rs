@@ -3,7 +3,7 @@
 //!
 //! The form that starts from the **Repository** searches the **Problems** as a `GET` of itself, so
 //! its page reads its fields there already, and the other two forms do the same; no draft is stored
-//! (ADR 0019). The request logs of Node and of the API leave the query string out.
+//! on the server, and the one the browser keeps needs JavaScript (ADR 0019). The request logs of Node and of the API leave the query string out.
 
 use super::requests::{ProblemSection, TypedSolution};
 use crate::http::redirect::percent_encoded;
