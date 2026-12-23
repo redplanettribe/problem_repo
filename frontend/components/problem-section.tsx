@@ -2,6 +2,7 @@ import { NewProblemFields } from "@/components/new-problem-fields";
 import { ProblemPicker } from "@/components/problem-picker";
 import type { Problem } from "@/lib/api/problems";
 import { REPOSITORY_PARAMETER } from "@/lib/api/solutions";
+import { TYPED_BY_THE_MEMBER } from "@/lib/form-draft";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
   NEW_PROBLEM,
@@ -10,6 +11,17 @@ import {
   PROBLEM_SECTION_FIELD,
   type ProblemText,
 } from "@/lib/solution-form-values";
+
+const PICKED_FIELD = "problem";
+const FILLED_FROM_FIELD = "filled_from";
+
+/** The fields the page reads from its address to choose what this part shows. */
+export const PROBLEM_ADDRESS_FIELDS = [
+  PROBLEM_SECTION_FIELD,
+  PICKED_FIELD,
+  SEARCH_FIELD,
+  FILLED_FROM_FIELD,
+] as const;
 
 /** What the part of the form that asks for the Problem opens with. */
 export type ProblemAsked = {
@@ -48,20 +60,12 @@ export function ProblemSection({
 }) {
   const { words, picked, filledFrom, writing, typed, limit, duplicate, error } =
     asked;
-  const kept = writing
-    ? { problem: picked?.number, [SEARCH_FIELD]: words }
-    : Object.fromEntries(
-        Object.entries(NEW_PROBLEM_FIELDS).map(([field, name]) => [
-          name,
-          typed[field as keyof ProblemText],
-        ]),
-      );
   const hidden = {
     // The name the page reads the Repository by, where the post sends `repository`.
     [REPOSITORY_PARAMETER]: repositoryUrl,
     [PROBLEM_SECTION_FIELD]: writing ? NEW_PROBLEM : PROBLEM_SEARCH,
-    filled_from: filledFrom ?? undefined,
-    ...kept,
+    [FILLED_FROM_FIELD]: filledFrom ?? undefined,
+    ...(writing && { [PICKED_FIELD]: picked?.number, [SEARCH_FIELD]: words }),
   };
   return (
     <>
@@ -72,6 +76,17 @@ export function ProblemSection({
             <input key={name} type="hidden" name={name} value={value} />
           ),
       )}
+      {/* Here while empty too, for the draft to fill in. */}
+      {!writing &&
+        Object.entries(NEW_PROBLEM_FIELDS).map(([field, name]) => (
+          <input
+            key={name}
+            type="hidden"
+            name={name}
+            defaultValue={typed[field as keyof ProblemText]}
+            {...TYPED_BY_THE_MEMBER}
+          />
+        ))}
       {writing ? (
         <NewProblemFields
           typed={typed}

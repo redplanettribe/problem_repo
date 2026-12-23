@@ -1586,7 +1586,7 @@ frontend/
                            noindex and wider than the other pages: five numbered questions,
                            the Categories as boxes from the API's list and the Tags with the
                            popular ones as text, and the guidance column
-                           (components/problem-form/), one summary of why a post was refused and that Back recovers the text, and in place
+                           (components/problem-form/), one summary of why a post was refused and where the text is, and in place
                            of the form
                            the block or the cap the API's posting state names, below that summary
                            when a refused post came back to it; nobody logged in is sent to the
@@ -1722,7 +1722,12 @@ frontend/
                            column and its one summary of a refusal, which /publicar posts a
                            Problem with and the edit page edits one with; the summary serves
                            a Solution's edit page too, and form-refused.tsx holds the maps of
-                           outcome codes of both pages, POSTING_ERRORS and EDIT_ERRORS
+                           outcome codes of both pages, POSTING_ERRORS and EDIT_ERRORS;
+                           form-draft/, the Client Components that keep what is typed in the forms
+                           of a Problem and of a Solution in the tab (ADR 0019): FormDraft, inside
+                           each form, DraftKept, the words that depend on there being a draft, and
+                           ClearPostedDraft and ClearDraftsOnSubmit, which clear it once the post is
+                           stored and on logging out or leaving
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
@@ -1815,7 +1820,9 @@ frontend/
                            (solution-list-address.ts), what a Solution's form opens with: what
                            was typed, from the query string, and the Categories and Tags of the
                            Problem picked, and which part asks for the Problem
-                           (solution-form-values.ts),
+                           (solution-form-values.ts), the drafts of the forms in the tab's
+                           sessionStorage, their keys and how they are read, written and cleared
+                           (form-draft.ts),
                            the Member a page renders for once their consent is current
                            (consent.ts), whether a code of the query string is one a page knows
                            (is-key-of.ts), what a page shows for an outcome code: readOutcome(),

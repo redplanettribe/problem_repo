@@ -14,6 +14,7 @@ import {
   solutionPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { solutionAt } from "@/lib/solution-address";
@@ -36,7 +37,7 @@ async function editableAt(segment: string) {
   ]);
   if (!member) redirect(logInToSolutionPath(solution.number));
   if (!solution.postedByMe || solution.hidden) notFound();
-  return solution;
+  return { solution, member };
 }
 
 export async function generateMetadata({
@@ -58,14 +59,15 @@ export async function generateMetadata({
 // the same rules as the Solution's page: the Repository as text, since it never changes, and the
 // form of the second step of proposing filled with the Solution as stored. A block replaces the
 // form with why, and a refusal comes back here as an outcome code in the query string with what
-// was typed, but a text too long to travel, or over the text as stored when none came back.
+// was typed, but a text too long to travel, or over the text as stored when none came back; the
+// browser then fills it in from the draft it kept, as on a Problem's edit page.
 export default async function SolutionEditPage({
   params,
   searchParams,
 }: PageProps<"/soluciones/[address]/editar">) {
   const { address } = await params;
   // Who may see the page first: the posting state answers only a logged-in Member.
-  const solution = await editableAt(address);
+  const { solution, member } = await editableAt(address);
   const [state, query, t, copy] = await Promise.all([
     // Of posting a Problem, but a block is of the Member and not of a kind of post. An edit fills
     // no posting cap, so a cap in it leaves the form here.
@@ -84,6 +86,10 @@ export default async function SolutionEditPage({
     typeof refusal === "string" ? [copy[refusal], null] : [undefined, refusal];
   const page = solutionPath(solution);
   const textMissing = isTextMissing(query);
+  const draft = {
+    draftKey: draftKey(DRAFT_FORMS.solutionEdit(solution.number), member),
+    restore: query.error !== undefined,
+  };
   const typedBelow = textMissing ? "typed-in-part" : "typed";
 
   return (
@@ -95,6 +101,7 @@ export default async function SolutionEditPage({
       {state.refusal === "blocked" ? (
         <EditingBlocked
           refused={refusal !== null}
+          draftKey={draft.draftKey}
           back={{ href: page, label: t("back") }}
         />
       ) : (
@@ -103,6 +110,7 @@ export default async function SolutionEditPage({
           {refusal !== null && (
             <FormRefused
               purpose="edit"
+              draftKey={draft.draftKey}
               reason={summaryLine}
               formBelow={textCameBack(typed) ? typedBelow : "stored"}
             />
@@ -129,6 +137,7 @@ export default async function SolutionEditPage({
             })}
             // The summary above says it for a refusal the page knows.
             textMissing={unknown && textMissing}
+            draft={draft}
             refusal={fieldRefusal}
             tag={refusedTagIn(query)}
           />

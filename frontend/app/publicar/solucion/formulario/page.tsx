@@ -28,6 +28,7 @@ import {
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
@@ -132,6 +133,13 @@ export default async function SolutionPostingFormPage({
         values={values}
         justFilledIn={justFilledIn}
         textMissing={isTextMissing(query)}
+        draft={{
+          draftKey: draftKey(
+            DRAFT_FORMS.newSolution(null, repositoryUrl(repository)),
+            member,
+          ),
+          restore: true,
+        }}
         problem={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
           picked,

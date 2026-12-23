@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
+import { ClearPostedDraft } from "@/components/form-draft/clear-drafts";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
@@ -33,6 +34,7 @@ import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { readProblemSolutions, type WithdrawalCode } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
+import { DRAFT_FORMS } from "@/lib/form-draft";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { listPath } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
@@ -45,16 +47,18 @@ import {
 } from "./_components/proposing-block";
 
 const POSTED = "publicado" satisfies ProblemPageNotice;
+const EDITED = "editado" satisfies ProblemPageNotice;
+const SOLUTION_POSTED = "solucion-publicada" satisfies ProblemPageNotice;
 
 // The line the page says each notice with. The one of a Problem just posted depends on whether its
 // poster may add Images.
 const NOTICES = {
   [POSTED]: "posted",
-  editado: "edited",
+  [EDITED]: "edited",
   reporte: "reported",
   "foto-agregada": "imageAdded",
   "foto-eliminada": "imageDeleted",
-  "solucion-publicada": "solutionPosted",
+  [SOLUTION_POSTED]: "solutionPosted",
   "solucion-enlazada": "solutionAddresses",
   "solucion-desenlazada": "solutionWithdrawn",
 } as const satisfies OutcomeCopy<ProblemPageNotice>;
@@ -198,6 +202,15 @@ export default async function ProblemPage({
   return (
     <main className="page">
       {unknown && <UnknownRefusal />}
+      {notice === NOTICES[POSTED] && (
+        <ClearPostedDraft form={DRAFT_FORMS.newProblem} />
+      )}
+      {notice === NOTICES[EDITED] && (
+        <ClearPostedDraft form={DRAFT_FORMS.problemEdit(problem.number)} />
+      )}
+      {notice === NOTICES[SOLUTION_POSTED] && (
+        <ClearPostedDraft form={DRAFT_FORMS.newSolutions(problem.number)} />
+      )}
       {notice !== null && notice !== NOTICES[POSTED] && (
         <p className="form-status" role="status">
           {t(notice)}

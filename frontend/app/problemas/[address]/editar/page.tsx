@@ -14,6 +14,7 @@ import {
   saveEditPath,
 } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
@@ -53,7 +54,8 @@ export async function generateMetadata({
 // Problem as stored, beside the posting form's guidance column. As /publicar does, the page asks
 // the API whether the Member may write before they do, and a block replaces the form with why;
 // the check of the edit stays the backstop, and a refusal comes back here as an outcome code in
-// the query string, over the text as stored, since no draft is kept (ADR 0019). An edit fills no
+// the query string, over the text as stored, which the browser replaces with the draft it kept (ADR 0019); with no code
+// the text as stored stays, so an old draft never hides it. An edit fills no
 // posting cap, so a cap in the posting state leaves the form here.
 export default async function EditPage({
   params,
@@ -70,6 +72,10 @@ export default async function EditPage({
   ]);
   const blocked = state.refusal === "blocked";
   const refusal = readOutcome(EDIT_ERRORS, query.error);
+  const draft = {
+    draftKey: draftKey(DRAFT_FORMS.problemEdit(problem.number), member),
+    restore: query.error !== undefined,
+  };
 
   return (
     <main className="page posting-page">
@@ -82,6 +88,7 @@ export default async function EditPage({
           {blocked ? (
             <EditingBlocked
               refused={refusal.copy !== null}
+              draftKey={draft.draftKey}
               back={{ href: problemPath(problem), label: t("back") }}
             />
           ) : (
@@ -98,6 +105,7 @@ export default async function EditPage({
                 categories: problem.categories.map((category) => category.slug),
                 tags: problem.tags.join(", "),
               }}
+              draft={draft}
               refusal={refusal.copy}
               postedBefore={postedBeforeIn(query)}
               tag={refusedTagIn(query)}

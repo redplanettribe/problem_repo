@@ -19,7 +19,9 @@ import {
   type Repository,
   repositoryUrl,
 } from "@/lib/api/solutions";
+import type { CurrentMember } from "@/lib/api/members";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { DRAFT_FORMS, draftKey } from "@/lib/form-draft";
 import { readOutcome } from "@/lib/outcome-code";
 import { refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
@@ -33,6 +35,7 @@ import {
 import { ExistingSolution } from "./_components/existing-solution";
 
 type Step = {
+  member: CurrentMember;
   problem: Problem;
   repository: Repository;
   solution: ProposedSolution | null;
@@ -76,7 +79,7 @@ const stepAt = cache(
     if (closed !== null && closed !== "checksUsedUp") {
       redirect(proposingBlockPath(problem));
     }
-    return { problem, repository: proposal.repository, solution };
+    return { member, problem, repository: proposal.repository, solution };
   },
 );
 
@@ -106,7 +109,7 @@ export default async function ProposalPage({
   searchParams,
 }: PageProps<"/problemas/[address]/proponer">) {
   const [{ address }, query] = await Promise.all([params, searchParams]);
-  const [{ problem, repository, solution }, t] = await Promise.all([
+  const [{ member, problem, repository, solution }, t] = await Promise.all([
     stepAt(address, repositoryIn(query)),
     getTranslations("ProposalPage"),
   ]);
@@ -148,6 +151,16 @@ export default async function ProposalPage({
             problem.categories.length > 0
           }
           textMissing={isTextMissing(query)}
+          draft={{
+            draftKey: draftKey(
+              DRAFT_FORMS.newSolution(
+                problem.number,
+                repositoryUrl(repository),
+              ),
+              member,
+            ),
+            restore: true,
+          }}
           refusal={refusal.copy}
           tag={refusedTagIn(query)}
         />
