@@ -1,22 +1,26 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { isKeyOf } from "@/lib/is-key-of";
+import type {
+  ProposalPageError,
+  SolutionEditPageError,
+  SolutionFieldsCode,
+  SolutionTextCode,
+} from "@/lib/api/solutions";
+import type { OutcomeCopy } from "@/lib/outcome-code";
 import type { SolutionFormValues } from "@/lib/solution-form-values";
 import {
   CategoriesField,
-  filingRefusal,
-  isFilingError,
+  FILING_ERRORS,
+  filingSentence,
   TagsField,
 } from "./filing-fields";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
 import { SOLUTION_CATEGORIES_ID } from "./problem-picker";
 import { type ProblemAsked, ProblemSection } from "./problem-section";
 
-// The codes the API sends a refused post or edit back with, one for each rule a text breaks, and
-// the field it is about; those of the Categories and the Tags are with their fields
-// (filing-fields.tsx). Any other code shows nothing.
-const ERRORS = {
+/** What a form shows for each rule the text of a Solution breaks, and the field it is about. */
+const SOLUTION_TEXT_ERRORS = {
   nombre: { copy: "errors.blankName", field: "name" },
   "nombre-largo": { copy: "errors.nameTooLong", field: "name" },
   descripcion: { copy: "errors.blankDescription", field: "description" },
@@ -36,14 +40,34 @@ const ERRORS = {
     field: "whereToUse",
   },
   "uso-largo": { copy: "errors.whereToUse.tooLong", field: "whereToUse" },
-} as const;
+} as const satisfies OutcomeCopy<
+  SolutionTextCode,
+  { copy: string; field: "name" | "description" | "whereToUse" }
+>;
 
-type Field = (typeof ERRORS)[keyof typeof ERRORS]["field"];
+/** What every form of a Solution shows for each code that refuses what its fields hold. */
+export const SOLUTION_FIELDS_ERRORS = {
+  ...SOLUTION_TEXT_ERRORS,
+  ...FILING_ERRORS,
+} as const satisfies OutcomeCopy<SolutionFieldsCode, unknown>;
 
-/** Whether a code of the query string names a rule a field broke, which the form says under it. */
-export function isSolutionFieldError(code: unknown): boolean {
-  return isKeyOf(ERRORS, code) || isFilingError(code);
-}
+/** What the second step of proposing a Solution shows for each code that refuses its form. */
+export const PROPOSAL_ERRORS = {
+  ...SOLUTION_FIELDS_ERRORS,
+} as const satisfies OutcomeCopy<ProposalPageError, unknown>;
+
+/**
+ * What a Solution's edit page shows for each code that refuses an edit: the second step's, and the
+ * block, by the name of its line in formCopy(), said only once it was lifted.
+ */
+export const SOLUTION_EDIT_ERRORS = {
+  ...SOLUTION_FIELDS_ERRORS,
+  bloqueado: "blockLifted",
+} as const satisfies OutcomeCopy<SolutionEditPageError, unknown>;
+
+/** The rule or the cap that refused what a field holds, which the form says under it. */
+export type SolutionFieldRefusal =
+  (typeof SOLUTION_FIELDS_ERRORS)[keyof typeof SOLUTION_FIELDS_ERRORS];
 
 const TAGS_ID = "solution-tags";
 
@@ -56,7 +80,8 @@ const TAGS_ID = "solution-tags";
 //
 // `values` are what the fields open with, or what was typed when a search or a refusal brought it
 // back (solution-form-values.ts). `textMissing` says that a refusal left out one too long to travel, and
-// a line here says how to recover it; the edit page says so itself, above the form.
+// a line here says how to recover it; the edit page says so itself, above the form, for a refusal it
+// knows. `refusal` is the rule a field broke, null when none did, and `tag` the Tag it names.
 //
 // `problem` is given when no Problem's page was the start, and adds the part that asks for the
 // Problem: one picked on the site or a new one. It goes before the Categories and the Tags, which
@@ -71,7 +96,7 @@ export async function SolutionForm({
   justFilledIn = false,
   textMissing = false,
   problem,
-  error: code,
+  refusal,
   tag,
 }: {
   purpose: FormPurpose;
@@ -82,23 +107,28 @@ export async function SolutionForm({
   justFilledIn?: boolean;
   textMissing?: boolean;
   problem?: ProblemAsked;
-  error: string | string[] | undefined;
-  tag: string | string[] | undefined;
+  refusal: SolutionFieldRefusal | null;
+  tag: string;
 }) {
-  const [t, copy, filingRefused] = await Promise.all([
+  const [t, copy] = await Promise.all([
     getTranslations("SolutionForm"),
     formCopy(purpose),
-    filingRefusal(code, tag),
   ]);
-  const refused = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
-  const errorOn = (field: Field) =>
-    refused?.field === field ? t(refused.copy, { purpose }) : null;
+  let sentence: string | null = null;
+  if (refusal !== null) {
+    sentence =
+      refusal.field === "categories" || refusal.field === "tags"
+        ? await filingSentence(refusal, tag)
+        : t(refusal.copy, { purpose });
+  }
+  const errorOn = (field: SolutionFieldRefusal["field"]) =>
+    refusal?.field === field ? sentence : null;
   const nameError = errorOn("name");
   const descriptionError = errorOn("description");
   const whereToUseError = errorOn("whereToUse");
   const filingField = (field: "categories" | "tags") => ({
-    invalid: filingRefused?.field === field,
-    error: filingRefused?.field === field ? filingRefused.sentence : undefined,
+    invalid: refusal?.field === field,
+    error: errorOn(field) ?? undefined,
   });
 
   return (
@@ -172,11 +202,7 @@ export async function SolutionForm({
         <FieldNote id="solution-where-to-use-note" error={whereToUseError} />
       </div>
       {problem && repositoryUrl !== undefined && (
-        <ProblemSection
-          repositoryUrl={repositoryUrl}
-          asked={problem}
-          error={code}
-        />
+        <ProblemSection repositoryUrl={repositoryUrl} asked={problem} />
       )}
       {problem?.writing && (
         <p className="proposal-filled-in">{t("filedOnBoth")}</p>

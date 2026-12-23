@@ -32,7 +32,12 @@ impl From<Wait> for WaitResponse {
 /// `horas=<n>` otherwise.
 pub fn wait_in_query(wait: Wait) -> String {
     match wait {
-        Wait::Minutes(minutes) => format!("minutos={minutes}"),
+        Wait::Minutes(minutes) => minutes_in_query(minutes.into()),
         Wait::Hours(hours) => format!("horas={hours}"),
     }
+}
+
+/// A wait the page always says in minutes, however long, as the login page does.
+pub fn minutes_in_query(minutes: i64) -> String {
+    format!("minutos={minutes}")
 }

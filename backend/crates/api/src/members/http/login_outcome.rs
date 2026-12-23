@@ -4,7 +4,7 @@
 //!
 //! Every form is a plain HTML one, so every answer is a `303` to a page of the site, and an
 //! answer that sent nothing, logged nobody in or made nobody a **Member** names why with a
-//! short code in the query string. The page picks the Spanish copy for the code. An email
+//! code of its page's set (`outcome_codes.rs`), whose Spanish copy the page picks. An email
 //! address never travels in a URL; a refused **Username** does, so its field can be refilled.
 //!
 //! A login on the way somewhere returns the person there instead of the home page, but only
@@ -17,17 +17,18 @@ use domain::members::{LoginDestination, UsernameError};
 use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
+use super::outcome_codes::{
+    ConsentPageError, LoginCodePageError, LoginCodePageNotice, LoginPageError, UsernamePageError,
+};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
-use crate::http::redirect::{percent_encoded, see_other};
+use crate::http::redirect::{
+    percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
+};
+use crate::http::site_pages::{self, HOME_PAGE, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
+use crate::http::wait::minutes_in_query;
 use crate::members::infrastructure::{LoginToken, SessionToken};
-use crate::problems::problem_number_path;
+use crate::problems::{HomePageNotice, problem_number_path};
 use crate::solutions::{addressing_block_path, proposing_block_path, solution_number_path};
-
-/// The home page, where a **Member** lands once logged in.
-const HOME_PAGE: &str = "/";
-
-/// The page with the form that asks for a code.
-const LOGIN_PAGE: &str = "/entrar";
 
 /// The page that says the code was sent and asks for it.
 const CODE_PAGE: &str = "/entrar/codigo";
@@ -44,10 +45,6 @@ const MOST_VOTED: &str = "/problemas?orden=votos";
 /// The form a **Member** posts a **Solution** with, started from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "/publicar/solucion";
 
-/// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
-/// change to it (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
-
 /// To the code page, with the cookie that names the attempt.
 pub fn code_sent(token: &LoginToken) -> Response {
     see_other_with_cookie(CODE_PAGE.to_owned(), token)
@@ -55,26 +52,26 @@ pub fn code_sent(token: &LoginToken) -> Response {
 
 /// To the code page, which says the earlier code no longer works.
 pub fn code_sent_again(token: &LoginToken) -> Response {
-    see_other_with_cookie(format!("{CODE_PAGE}?aviso=reenviado"), token)
+    see_other_with_cookie(with_code(CODE_PAGE, LoginCodePageNotice::SentAgain), token)
 }
 
 /// Back to the form: what was typed is not an email address. The form passes `destination`
 /// on again.
 pub fn invalid_address(destination: Option<LoginDestination>) -> Response {
-    back_to_login_page("correo", destination)
+    back_to_login_page(LoginPageError::InvalidAddress, None, destination)
 }
 
 /// Back to the form: a cap on the address or the client is reached for another `wait`, told
 /// in whole minutes, rounded up. The form passes `destination` on again.
 pub fn too_many(wait: Duration, destination: Option<LoginDestination>) -> Response {
     let minutes = ((wait.whole_seconds() + 59) / 60).max(1);
-    back_to_login_page(&format!("limite&minutos={minutes}"), destination)
+    back_to_login_page(LoginPageError::TooMany, Some(minutes), destination)
 }
 
 /// Back to the form: no code can be sent right now, to anyone. The form passes `destination`
 /// on again.
 pub fn sending_is_closed(destination: Option<LoginDestination>) -> Response {
-    back_to_login_page("cerrado", destination)
+    back_to_login_page(LoginPageError::SendingClosed, None, destination)
 }
 
 /// To `destination`, or the home page, logged in: the session cookie takes the place of the
@@ -97,7 +94,10 @@ pub fn pending_login(token: &LoginToken) -> Response {
 /// login** is gone.
 pub fn became_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
     see_other_logged_in(
-        landing(destination, &format!("{HOME_PAGE}?aviso=bienvenida")),
+        landing(
+            destination,
+            &with_code(HOME_PAGE, HomePageNotice::BecameMember),
+        ),
         token,
     )
 }
@@ -107,7 +107,10 @@ pub fn became_member(token: &SessionToken, destination: Option<LoginDestination>
 /// Member.
 pub fn already_a_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
     see_other_logged_in(
-        landing(destination, &format!("{HOME_PAGE}?aviso=existente")),
+        landing(
+            destination,
+            &with_code(HOME_PAGE, HomePageNotice::AlreadyMember),
+        ),
         token,
     )
 }
@@ -115,27 +118,18 @@ pub fn already_a_member(token: &SessionToken, destination: Option<LoginDestinati
 /// Back to the form that asks for a code: this browser has no **Pending login**, most likely
 /// because its hour passed.
 pub fn no_pending_login() -> Response {
-    see_other(format!("{LOGIN_PAGE}?error=caducado"))
+    see_other_with_code(LOGIN_PAGE, LoginPageError::NoPendingLogin)
 }
 
 /// Back to the **Username** page, naming the rule `typed` breaks, or that it is not
 /// available, whatever the reason.
 pub fn username_refused(error: UsernameError, typed: &str) -> Response {
-    let outcome = match error {
-        UsernameError::TooShort => "corto",
-        UsernameError::TooLong => "largo",
-        UsernameError::ContainsSpace => "espacios",
-        UsernameError::InvalidCharacter => "caracteres",
-        UsernameError::DoesNotStartWithLetter => "inicio",
-        UsernameError::EndsWithUnderscore => "final",
-        UsernameError::NotAvailable => "ocupado",
-    };
-    back_to_username_page(outcome, typed)
+    back_to_username_page(error.into(), typed)
 }
 
 /// Back to the **Username** page: one of the two boxes was not ticked.
 pub fn boxes_not_ticked(typed: &str) -> Response {
-    back_to_username_page("casillas", typed)
+    back_to_username_page(UsernamePageError::BoxesNotTicked, typed)
 }
 
 /// To the home page, with nothing kept: the person pressed "Cancelar", so the browser forgets
@@ -153,13 +147,17 @@ pub fn left_the_site() -> Response {
         (header::SET_COOKIE, cleared_session_cookie()),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (cookies, see_other(format!("{HOME_PAGE}?aviso=despedida"))).into_response()
+    (
+        cookies,
+        see_other_with_code(HOME_PAGE, HomePageNotice::LeftTheSite),
+    )
+        .into_response()
 }
 
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
 /// send a logged-out person there too.
 pub fn nobody_to_leave() -> Response {
-    see_other(LOGIN_PAGE.to_owned())
+    site_pages::log_in_first(None)
 }
 
 /// To the home page: the **Member**'s consent is to the **Privacy notice** in force, so the
@@ -171,29 +169,29 @@ pub fn privacy_notice_accepted() -> Response {
 /// Back to the page that asks a **Member** to accept the **Privacy notice** in force: its box
 /// was not ticked.
 pub fn consent_box_not_ticked() -> Response {
-    see_other(format!("{RECONSENT_PAGE}?error=casilla"))
+    see_other_with_code(RECONSENT_PAGE, ConsentPageError::BoxNotTicked)
 }
 
 /// To the form that asks for a code: nobody is logged in, so nobody accepted anything. The
 /// private pages send a logged-out person there too.
 pub fn nobody_to_accept() -> Response {
-    see_other(LOGIN_PAGE.to_owned())
+    site_pages::log_in_first(None)
 }
 
 /// Back to the code page: what was typed is not 6 digits.
 pub fn not_a_code() -> Response {
-    see_other(format!("{CODE_PAGE}?error=formato"))
+    see_other_with_code(CODE_PAGE, LoginCodePageError::NotSixDigits)
 }
 
 /// Back to the code page, which reads the tries left from the attempt: the code is not the
 /// one that was sent.
 pub fn wrong_code() -> Response {
-    see_other(format!("{CODE_PAGE}?error=incorrecto"))
+    see_other_with_code(CODE_PAGE, LoginCodePageError::Wrong)
 }
 
 /// Back to the code page, which offers a new code: this one no longer works.
 pub fn void_code() -> Response {
-    see_other(format!("{CODE_PAGE}?error=caducado"))
+    see_other_with_code(CODE_PAGE, LoginCodePageError::Void)
 }
 
 /// Back to the code page, as for any code that no longer works: this browser carries a login
@@ -207,7 +205,7 @@ pub fn attempt_is_gone() -> Response {
 /// Back to the code page: this browser carries no login cookie, so the code was asked for
 /// from another one.
 pub fn other_browser() -> Response {
-    see_other(format!("{CODE_PAGE}?error=navegador"))
+    see_other_with_code(CODE_PAGE, LoginCodePageError::OtherBrowser)
 }
 
 /// The page of the site `destination` names, or `otherwise` when there is none.
@@ -230,25 +228,29 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     )
 }
 
-/// Back to the login page with `why`, the `error` code and any value of its own that follows
-/// it, and with `destination`'s code, so the form passes it on again. The code comes from the
-/// list, so it needs no encoding.
-fn back_to_login_page(why: &str, destination: Option<LoginDestination>) -> Response {
-    let destination = destination.map_or_else(String::new, |destination| {
-        format!("&destino={}", destination.code())
-    });
-    see_other(format!("{LOGIN_PAGE}?error={why}{destination}"))
+/// Back to the login page with `code`, the minutes to wait when a cap refused, and `destination`'s code, so
+/// the form passes it on again.
+fn back_to_login_page(
+    code: LoginPageError,
+    minutes: Option<i64>,
+    destination: Option<LoginDestination>,
+) -> Response {
+    let refused = with_parameter(with_code(LOGIN_PAGE, code), minutes.map(minutes_in_query));
+    see_other(with_parameter(
+        refused,
+        destination.map(destination_in_query),
+    ))
 }
 
 /// How much of a refused **Username** travels back in the URL. Twice the longest a Username
 /// may be: enough to show the person what they typed, and a bound on the `Location` header.
 const REFILLED_CHARACTERS: usize = 40;
 
-fn back_to_username_page(outcome: &str, typed: &str) -> Response {
+fn back_to_username_page(code: UsernamePageError, typed: &str) -> Response {
     let refill: String = typed.chars().take(REFILLED_CHARACTERS).collect();
-    see_other(format!(
-        "{USERNAME_PAGE}?error={outcome}&nombre={}",
-        percent_encoded(&refill)
+    see_other(with_parameter(
+        with_code(USERNAME_PAGE, code),
+        Some(format!("nombre={}", percent_encoded(&refill))),
     ))
 }
 

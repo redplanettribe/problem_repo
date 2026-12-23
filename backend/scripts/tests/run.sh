@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# write-sql-check.sh against fixtures: each directory under fixtures/ holds a `tests` directory
-# standing in for the api crate's and the `allowlist.txt` the check reads with it.
-# `just check-backend` runs it, after the check itself on the real tests and allowlist.
+# The checks of this directory's parent against fixtures. For write-sql-check.sh, each directory
+# under fixtures/ but outcome-codes/ holds a `tests` directory standing in for the api crate's and
+# the `allowlist.txt` the check reads with it. For outcome-code-check.sh, each directory under
+# fixtures/outcome-codes/ stands in for the api crate's `src`.
+# `just check-backend` runs it, after the checks themselves on the real crate.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,8 +79,46 @@ fi
 expect fail "a test directory that does not exist" 'no directory' -- \
     "${scripts}/write-sql-check.sh" "${fixtures}/none/tests" "${fixtures}/clean/allowlist.txt"
 
+# codes <fixture>: outcome-code-check.sh on the fixture's source.
+codes() {
+    "${scripts}/outcome-code-check.sh" "${fixtures}/outcome-codes/$1"
+}
+
+expect pass "codes in the redirect helper, in comments and in tests" \
+    'only the redirect helper writes an outcome code' -- \
+    codes clean
+expect fail "an error= written by hand" \
+    'problems/new.rs:2 writes an outcome code by hand: .*error=titulo' -- \
+    codes error
+expect fail "an aviso= written by hand" \
+    'problems/new.rs:2 writes an outcome code by hand: .*aviso=publicado' -- \
+    codes notice
+expect fail "a redirect.rs that is not the shared one" \
+    'problems/http/redirect.rs:1 writes an outcome code by hand' -- \
+    codes other-redirect
+for fixture in error notice; do
+    expect fail "the failure of ${fixture} names the redirect helper and the page's set" \
+        "see_other_with_code\\(\\) or with_code\\(\\) .*the page's set .*http/outcome_codes.rs" -- \
+        codes "${fixture}"
+done
+for line in 1 2 4; do
+    expect fail "a code beside a comment, after an address or an image/*, on line ${line}" \
+        "new.rs:${line} writes an outcome code by hand" -- codes after-comments
+done
+for line in 4 12 20 26 40; do
+    expect fail "a code after an item of the tests, on line ${line}" \
+        "new.rs:${line} writes an outcome code by hand" -- codes after-tests
+done
+if grep -q 'error=prueba' <<<"$(codes after-tests 2>&1 || true)"; then
+    echo "FAIL: a code inside an item of the tests is refused" >&2
+    failures=$((failures + 1))
+else
+    echo "ok: a code inside an item of the tests is not refused"
+fi
+expect fail "a source directory that does not exist" 'no directory' -- codes none
+
 if ((failures > 0)); then
     echo "${failures} check(s) failed" >&2
     exit 1
 fi
-echo "every write-sql-check test passed"
+echo "every test of the backend's check scripts passed"

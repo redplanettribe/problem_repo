@@ -639,6 +639,9 @@ crates/api/src/
                            carry (ImageResponse, named `Image` in the contract, and
                            ImageAddingResponse, whether its poster may add one more and if not
                            why, with its ImageAddingRefusalResponse)
+      outcome_codes.rs     the set of outcome codes the forms that add an Image can receive,
+                           one for both kinds of post (ImagePageError), and the enums nested in
+                           it but PictureCode, which http/upload_form.rs shares with the Avatar's
       image_outcome.rs     where the browser is sent after an upload or a deletion, by the
                            PostPage of the post: its page with its `aviso`, the
                            form at /problemas/<number>-<slug>/foto with or without an `error`
@@ -738,8 +741,11 @@ crates/api/src/
                            and the count of the Solutions they posted;
                            LoginAttemptResponse, PendingLoginResponse); private to http
       avatar_outcome.rs    where the browser is sent after setting or removing an Avatar:
-                           /perfil with `aviso=foto-guardada` or an `error`, the login page or
-                           the re-consent page
+                           /perfil, with an outcome code or none
+      outcome_codes.rs     the sets of outcome codes the feature's pages can receive
+                           (ProfilePageError, ProfilePageNotice, LoginPageError,
+                           LoginCodePageError, LoginCodePageNotice, UsernamePageError and
+                           ConsentPageError), and the enums nested in them
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
       public_page.rs       public_page_member(), the Member whose Public page a path names, or the
                            404 of a name nobody has, for the read of each of its two lists
@@ -748,8 +754,9 @@ crates/api/src/
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
       login_outcome.rs     where the browser is sent after asking for a Login code, after
                            typing one, after picking a Username or cancelling, after accepting
-                           a changed Privacy notice and after leaving the site: the 303s, the
-                           outcome codes their query strings carry, and the page each
+                           a changed Privacy notice and after leaving the site: the 303s,
+                           with a code of outcome_codes.rs or, for the home page, a
+                           HomePageNotice of the Problems feature, and the page each
                            LoginDestination lands on
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
@@ -810,16 +817,24 @@ crates/api/src/
                            SIMILAR_PROBLEMS_MAX, as their list shares ListOrderParams,
                            ListOrder, ListNarrowing, Narrowed and CategoryResponse, as
                            their posts and edits share PgTagRepository, claim_tags, classify, delete_unused_tags and
-                           the codes of a refused Category or Tag (category_refusal_code,
-                           tag_refusal, tag_cap_code), as one posted with a new Problem shares
-                           earlier_post, judge_new_problem, store_problem, log_problem_posted
-                           and problem_refusal_code, and as their Votes share VoteForm,
+                           what travels beside the code of a refused Tag (tag_in_query,
+                           tag_wait_in_query), as one posted with a new Problem shares
+                           earlier_post, judge_new_problem, store_problem, log_problem_posted,
+                           duplicate_in_query, and as their Votes share VoteForm,
                            VoteAction, PillPressed, VoteFound and cast_failed; addressed_by and
                            addressed_by_each, the Problems a Solution addresses, and
                            lock_visible_problem; and PgProblemRepository and
                            PgVoteRepository, for the tests that arrange a Problem and a Vote;
                            PgVoteRepository is also for the Members feature's command that
-                           removes a Blocked Member's Votes, on Problems and on Solutions
+                           removes a Blocked Member's Votes, on Problems and on Solutions; and,
+                           of the outcome codes, HomePageNotice, which the Members and the
+                           Solutions features send too, ProblemPageError and ProblemPageNotice,
+                           which the Images, the Reports and the Solutions features do, with
+                           HiddenPostCode and VoteCode, which a Solution's page receives too,
+                           PostingCapCode, CategoriesCode and TagsCode, which the Solutions'
+                           codes nest, and
+                           ProblemEditPageError with ProblemFormCode, for a Blocked Member's
+                           Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            forget_old_posters and clean_up_tags
     operator.rs            what the `backend problem` commands run for the Operator:
@@ -858,13 +873,23 @@ crates/api/src/
       narrowed.rs          Narrowed, the Category and the Tag a list of either kind was asked to
                            be narrowed by, looked up, or the 404 of one no visible post of that
                            kind carries; the list of Solutions takes it too
-      posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
-                           outcome codes their query strings carry; and posting_cap_code(),
-                           which a Solution's refusal by a cap carries too, and
-                           refusal_code(), which a new Problem in a Solution's form shares
+      outcome_codes.rs     the sets of outcome codes the feature's pages can receive
+                           (PostingPageError, ProblemEditPageError; ProblemPageError, which
+                           nests an enum per block of the page, and ProblemPageNotice, both of
+                           which the Images, the Reports and the Solutions features send too;
+                           HomePageError and
+                           HomePageNotice, whose codes the Members and the Solutions features
+                           send too; PostListPageError, of both lists), and the enums nested in
+                           them, which other pages' sets reuse: ProblemTextCode, CategoriesCode,
+                           TagsCode, the cap on new Tags included, PostingCapCode, VoteCode,
+                           a refused Vote, and HiddenPostCode, an edit or an Image for a Hidden
+                           post; and ProblemFormCode, which posting and editing share
+      posting_outcome.rs   where the browser is sent after posting a Problem, with an outcome
+                           code and what travels beside it, which the edit form shares:
+                           tag_in_query(), duplicate_in_query() and tag_wait_in_query()
       edit_outcome.rs      where the browser is sent after saving the edit form: the Problem's
                            page at its new address, the edit page at its address as stored with
-                           the posting form's outcome codes, the Problem's page when it is
+                           an outcome code, the Problem's page when it is
                            Hidden, the re-consent page, the login page or the bare number
       removal_outcome.rs   where the browser is sent after pressing "Sí, eliminar": the home page,
                            the login page or the bare number
@@ -875,7 +900,7 @@ crates/api/src/
       vote_outcome.rs      where the browser is sent after pressing the pill of either kind: back
                            where it was pressed, built from `desde` and what narrows and pages
                            its list (VotedFrom), and the post's kind and number, and never from an address in the request, a return to the list or to the home page ending
-                           in the card's id; `error=voto-bloqueado` for a Blocked Member
+                           in the card's id; with an outcome code for a Blocked Member
       address.rs           post_number(), how a request writes the number of a Problem or of a
                            Solution, spelled as ADR 0018 says; and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
@@ -993,8 +1018,11 @@ crates/api/src/
                            those anyone may see, receive(), which both hand the form to, and
                            their #[utoipa::path] annotations
       requests.rs          the request DTO (ReportForm), with the honeypot; private to http
-      report_outcome.rs    where the browser is sent after sending a Report: the 303s and the
-                           outcome codes their query strings carry
+      outcome_codes.rs     the set of outcome codes the Report forms can receive, one for both
+                           kinds of post (ReportPageError)
+      report_outcome.rs    where the browser is sent after sending a Report: the post's page,
+                           which thanks the person, the form with an outcome code, or the bare
+                           number
     infrastructure/
       report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
       queries.rs           the read query of the Operator's list (received_since), which reads
@@ -1015,7 +1043,11 @@ crates/api/src/
                            hangs from a Solution the reader sees; count_of_each_problem, how
                            many Solutions every read of a Problem
                            says it has, and count_posted_by_member, how many a Member posted,
-                           for the read of their Problems and their own; clean_up(); and, for
+                           for the read of their Problems and their own; of the outcome codes,
+                           ProposingCode and WithdrawalCode, which a Problem's page nests, and
+                           SolutionPageError and SolutionPageNotice, for the features whose
+                           forms lead to a Solution's page, and SolutionEditPageError with
+                           SolutionFormCode, for a Blocked Member's Image; clean_up(); and, for
                            `server`, the commands of operator.rs
     cleanup.rs             clean_up(), which deletes the old checks of Repositories and the old
                            log of statements, and lets the records of Removed Solutions forget
@@ -1071,13 +1103,12 @@ crates/api/src/
                            proposal and the post with routes.rs
       standalone_outcome.rs  where the browser is sent after each of those steps: the form,
                            /publicar/solucion/formulario, the page of the Solution posted with
-                           `aviso=solucion-publicada`, or `aviso=solucion-y-problema-publicados`
-                           with a new Problem, or that of the one the Repository already
+                           a SolutionPageNotice, or that of the one the Repository already
                            is, at its block `#otro-problema`; and on a refusal the login page,
-                           the re-consent page, or /publicar/solucion or the form with an
-                           `error`, in the codes of proposing_outcome.rs, the form with what was
-                           typed too, and at `#problema` when the Problem is what is wrong, a
-                           new one's codes being those of posting_outcome.rs after `problema-`
+                           the re-consent page, /publicar/solucion with a
+                           SolutionPostingPageError, or the form with a
+                           SolutionPostingFormPageError and what was typed, at `#problema`
+                           when the Problem is what is wrong
       typed_in_query.rs    what was typed in any form of a Solution, carried back to it by a
                            refusal in the query string, by the names of its fields, but for the
                            longest texts of one that would pass 28 KiB, which it marks with
@@ -1086,11 +1117,39 @@ crates/api/src/
                            the site; and its unit tests
       edit_outcome.rs      where the browser is sent after saving a Solution's edit form, as a
                            Problem's edit_outcome.rs does: its page at its new address, the edit
-                           page at its address as stored with an `error` and what was typed, its
-                           page with `edicion-oculto`, `/soluciones/<number>`, or the login or
+                           page at its address as stored with a SolutionEditPageError and what
+                           was typed, its page with a HiddenPostCode, `/soluciones/<number>`, or the login or
                            re-consent page
+      refused_fields.rs    RefusedFields, the code of the rule or of the cap on new Tags that
+                           refused what a form of a Solution holds, with what travels beside
+                           it, and the way back to the form with what was typed
+      outcome_codes.rs     the sets of outcome codes the feature's pages can receive:
+                           SolutionPageError, which nests an enum per block of a Solution's page
+                           and which the Images and the Problems features send too, and
+                           SolutionPageNotice, which the Images and the Reports features do;
+                           ProposalPageError, of the second step of proposing one;
+                           SolutionEditPageError, of its edit page, which the Images feature
+                           sends too; SolutionPostingPageError, of the first step of posting
+                           one from its Repository, and SolutionPostingFormPageError, of the
+                           form it leads to;
+                           and the groups that forms about a Solution are refused
+                           with: SolutionFieldsCode, what every form of one shares,
+                           which nests SolutionTextCode, Where to use it included, and the
+                           Problems feature's CategoriesCode and TagsCode; ProposingCode, all those of the block "Proponer una Solución",
+                           which nests SolutionFormCode, a block, RepositoryCheckCode,
+                           ProposalRefusal, which the second step's read answers too and
+                           which nests UnusableRepositoryCode, which the first step from a
+                           Repository receives too, and AddressingSolutionCode,
+                           StatementCapCode and the Problems feature's PostingCapCode;
+                           WithdrawalCode, of undoing a statement, which ProblemPageError nests
+                           beside it; and AddressingCode, all those of the block "¿Atiende otro
+                           Problema?", which nests SolutionFormCode, StatementCapCode,
+                           AddressedProblemCode and ProblemChoiceCode, the Problem chosen,
+                           which the form from a Repository receives too, beside
+                           NewProblemCode, all those of a new Problem written there, each
+                           stated in full with its `problema-`
       removal_outcome.rs   where the browser is sent after removing a Solution: the home page
-                           with `aviso=solucion-eliminada`, `/soluciones/<number>` or the login
+                           with a HomePageNotice of the Problems feature, `/soluciones/<number>` or the login
                            page
       requests.rs          the request DTOs (RepositoryCheckForm, SolutionForm,
                            StandaloneSolutionForm, the same with the Problem's number or the
@@ -1104,8 +1163,8 @@ crates/api/src/
                            SolutionListParams, the list's `category` and `tag`); private
                            to http
       responses.rs         the response DTOs (ProposalResponse, with the checked Repository and
-                           the ProposedSolutionResponse it already is, or the code that sends
-                           the Member back to the first step;
+                           the ProposedSolutionResponse it already is, or the ProposalRefusal
+                           that sends the Member back to the first step;
                            SolutionPostingStateResponse, the Problems feature's
                            PostingStateResponse, the wait of the cap on checks and the
                            Categories; RepositoryResponse; SolutionSummaryResponse, what a list shows of a
@@ -1130,23 +1189,17 @@ crates/api/src/
                            slugs of the Categories whose list holds a Solution);
                            private to http
       addressing_outcome.rs  where the browser is sent after saying on a Solution's page that it
-                           addresses another Problem: that page with
-                           `aviso=solucion-enlazada`, its block `#otro-problema` with an
-                           `error` in the codes of proposing_outcome.rs (`ya-atiende` carries
-                           the Problem's number) or its own two about the Problem, which
-                           standalone_outcome.rs shares, `/soluciones/<number>`, or the login or
-                           re-consent page; and the block's address
+                           addresses another Problem: that page with a SolutionPageNotice,
+                           its block `#otro-problema` with an AddressingCode (a cap's
+                           carries its wait, `ya-atiende` the Problem's number),
+                           `/soluciones/<number>`, or the login or re-consent page; and the block's address
       proposing_outcome.rs where the browser is sent after each step: after the first, the
-                           second; after the second, the Problem's page with
-                           `aviso=solucion-publicada` or `aviso=solucion-enlazada`, and after
-                           undoing it `aviso=solucion-desenlazada`, or an `error` at the top of
-                           the page (`desenlazar-no-disponible` for a Solution Hidden or
-                           Removed since); and on a refusal of a step the login page, the
-                           re-consent page, the block `#proponer` of the Problem's page with an
-                           `error` (a cap's code carries its wait, `ya-atiende` the Solution's
-                           number), or the second step with the code of the rule the form breaks
-                           or of the cap on new Tags, those of a Problem's form for its
-                           Categories and Tags
+                           second; after the second, or after undoing it, the Problem's page
+                           with a ProblemPageNotice, or with a WithdrawalCode at its top; and
+                           on a refusal of a step the login page, the re-consent page, the
+                           block `#proponer` of the Problem's page with a ProposingCode (a
+                           cap's carries its wait, `ya-atiende` the Solution's number), or the
+                           second step with a ProposalPageError and what was typed
     infrastructure/
       check_repository.rs  PgRepositoryCheckRepository, the sqlx implementation of
                            RepositoryCheckRepository: a check locks its Member's row, so two at
@@ -1236,15 +1289,25 @@ crates/api/src/
                            a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
-                           the page, mostly in its *_outcome.rs; percent_encoded, for what a
+                           the page, mostly in its *_outcome.rs; see_other_with_code() and
+                           with_code(), the same page, a narrowed list's address included, told
+                           an outcome code, which take only an
+                           OutcomeCode, the enum of a page's set; with_parameter(), what
+                           travels beside a code; percent_encoded, for what a
                            person typed that travels back in its query string
+    site_pages.rs          the pages more than one feature sends a browser to: the home page,
+                           HOME_PAGE; the login page,
+                           log_in_first(), which takes the LoginDestination to come back to, and
+                           log_in_to_return_to(), for a post's page; and the re-consent page,
+                           accept_privacy_notice_first()
     upload_form.rs         read_upload(): the multipart body of an upload, an Image's
                            `description` then `file` or an Avatar's `file`, read to its end; a
                            file part that never ends is TooHeavy, a body Next.js cut above
-                           10 MiB; UPLOAD_BODY_MAX (12 MiB)
+                           10 MiB; UPLOAD_BODY_MAX (12 MiB); and PictureCode, the outcome codes
+                           of a file that was not kept
     wait.rs                WaitResponse, a cap's wait as the reads that say a cap is reached
-                           send it; and wait_in_query, the same wait as a refused form's 303
-                           carries it
+                           send it; and wait_in_query and minutes_in_query, the same wait as a
+                           refused form's 303 carries it
     posted_by.rs           PostedByResponse, Posted by as the reads of a Problem and of a
                            Solution send it
     picture.rs             StoredPicture, the answer of a stored picture whose row the route
@@ -1389,7 +1452,7 @@ frontend/
                            Solución" (_components/proposing-block.tsx), with the id `proponer`
                            the API's 303 names: a plain form with a Repository's address posted
                            to the API, the sentence of the `error` it came back with above the
-                           field; a link to the login page that lands back on the block for
+                           field, from PROPOSING_ERRORS, the block's part of the page's map; a link to the login page that lands back on the block for
                            nobody logged in, and the block or the limit the read's `proposing`
                            names in place of the hint and the field; above the back link, that a
                            Solution was posted, said to address it or taken off it, and in the
@@ -1429,7 +1492,8 @@ frontend/
                            the Problems, its words in `q`, and returns to the block with the
                            first page of what the search finds as radio buttons, one it already
                            addresses marked and disabled, in a form posted to the API; above
-                           them the sentence of the `error` it came back with; a link to the
+                           them the sentence of the `error` it came back with, from
+                           ADDRESSING_ERRORS, the block's part of the page's map; a link to the
                            login page that lands back on the block for nobody logged in, and
                            the block or the limit the read's `addressing` names in place of the
                            search; and the way to report it, with "Editar", "Agregar una
@@ -1541,7 +1605,8 @@ frontend/
                            page, so what was typed and picked is read from the query string, as it
                            is after a refusal, and the Categories and Tags of the Problem picked
                            fill in the fields the Member left untouched; "No encuentro el
-                           Problema" opens the fields of a new Problem by the same GET, kept
+                           Problema" opens the fields of a new Problem by the same GET, as a
+                           refusal of one does when the address names no part, kept
                            when closed, with the Problem a refusal says it repeats offered in
                            its place, or the cap on Problems the API's posting state names; no usable check, a
                            block or a posting cap leads back to the first step, and a
@@ -1577,12 +1642,14 @@ frontend/
                            and a limit's wait in words, for /publicar and wherever a Solution is
                            posted from, and the sentence of each limit on a Problem or a Solution;
                            repository-form.tsx, the first step of posting a Solution: the
-                           address of its Repository and the sentence of each refusal, for the
+                           address of its Repository and the sentence of each refusal, from
+                           REPOSITORY_ERRORS, for the
                            block "Proponer una Solución" and /publicar/solucion;
                            checked-repository.tsx, the rows of the second step's sheet about the
                            Repository, for both ways in; posting-links.tsx, "Publicar un
                            Problema" and "Publicar una Solución" in the header of both lists;
-                           report-form.tsx, the Report form of a Problem or a Solution;
+                           report-form.tsx, the page with the Report form of a Problem or
+                           a Solution;
                            removal-confirmation.tsx, the page that confirms removing either;
                            post-images.tsx, the Images on the page of either, and imageAlt(),
                            their alt text; image-form.tsx, the form that adds an Image to
@@ -1592,15 +1659,19 @@ frontend/
                            editing-blocked.tsx, what a Blocked Member reads in place of the edit
                            form of either; filing-fields.tsx, the fields of the Categories and
                            the Tags, for the forms of either, with the sentences of their
-                           refusals; solution-form.tsx, the fields of a Solution, which the
+                           refusals (FILING_ERRORS); solution-form.tsx, the fields of a Solution, which the
                            second step of either way in posts one with and the edit page edits
-                           one with;
+                           one with, and the maps of outcome codes of what its fields hold,
+                           SOLUTION_FIELDS_ERRORS, of the second step of proposing one and
+                           of the edit page, PROPOSAL_ERRORS and SOLUTION_EDIT_ERRORS;
                            problem-section.tsx, the part of that form that
                            asks for the Problem when it starts from no Problem's page, which
                            shows one of two and keeps what the other holds in hidden fields:
                            problem-picker.tsx, the search, with
                            "Elegir este Problema", which fills in its Categories and Tags, and
-                           new-problem-fields.tsx, the fields of a new one; field-error.tsx, the
+                           new-problem-fields.tsx, the fields of a new one, each with the map
+                           of the codes it says, PROBLEM_PICKER_ERRORS and
+                           NEW_PROBLEM_ERRORS; field-error.tsx, the
                            sentence of a refusal by its field;
                            problem-search.tsx, the search of a Problem to pick, its field and
                            the radio buttons of what it found, for that part and for the block
@@ -1638,14 +1709,20 @@ frontend/
                            Solution "Votar: merece usarse", or "Quitar mi voto" beside the
                            count; vote-count.tsx, the count alone, beside each Problem on a
                            Solution's page and each Solution on a Problem's;
-                           vote-blocked-notice.tsx, the notice that a Blocked Member's Vote
-                           was not counted, on both lists, on the home page and on the page of either kind;
+                           vote-refused-notice.tsx, the notice that a Blocked Member's Vote
+                           was not counted, on both lists, on the home page and on the page of
+                           either kind, and VOTE_ERRORS, the map of VoteCode their maps spread;
+                           list-refusal.tsx, what both lists show for an `error`, from the one
+                           map of their set;
+                           unknown-refusal.tsx, the generic line for an `error` a page does not
+                           know, once at its top;
                            problem-form/, the posting form's five questions, those of a
                            Problem's text shared with a Solution's form
                            (problem-questions.tsx), its guidance
                            column and its one summary of a refusal, which /publicar posts a
                            Problem with and the edit page edits one with; the summary serves
-                           a Solution's edit page too
+                           a Solution's edit page too, and form-refused.tsx holds the maps of
+                           outcome codes of both pages, POSTING_ERRORS and EDIT_ERRORS
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
@@ -1701,7 +1778,7 @@ frontend/
                            same four for a Solution, addSolutionImagePath(),
                            solutionImageFormPath() at /imagen, deleteSolutionImagePath() and
                            solutionImageDeletionPath(); the domain's limits the form shows; the
-                           PostImage and ImageAdding types
+                           PostImage, ImageAdding and ImagePageError types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's;
                            sendSolutionReportPath() and solutionReportFormPath(), a Solution's
@@ -1710,7 +1787,8 @@ frontend/
                            that name where it was pressed: `desde`, and of a narrowed or later
                            page of a list `categoria`, `etiqueta` and `pagina`
       members.ts           the Members API module: currentMember(), cached for the request being
-                           rendered, loginAttempt(), and their types; SET_AVATAR_PATH and
+                           rendered, loginAttempt(), and their types, those of the outcome codes
+                           of the feature's pages included; SET_AVATAR_PATH and
                            REMOVE_AVATAR_PATH, where /perfil's forms post, and avatarPath(),
                            the address of an Avatar's file, which the browser fetches itself
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
@@ -1740,7 +1818,13 @@ frontend/
                            (solution-form-values.ts),
                            the Member a page renders for once their consent is current
                            (consent.ts), whether a code of the query string is one a page knows
-                           (is-key-of.ts), the Open Graph fields every page spreads into its own
+                           (is-key-of.ts), what a page shows for an outcome code: readOutcome(),
+                           the one way to read one, OutcomeCopy, the type of a page's map, and
+                           SHOWN_FROM_STATE (outcome-code.ts), what travels beside a code:
+                           waitIn(), the one reader of `minutos` and `horas`, postedBeforeIn(),
+                           addressingSolutionIn(), addressedProblemIn(), refusedTagIn() and
+                           refusedUsernameIn() (outcome-parameters.ts), the login page told that a Pending login
+                           expired (expired-login.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
@@ -1765,6 +1849,7 @@ frontend/
 | A read query, and the read model it fills | `crates/api/src/<feature>/infrastructure/queries.rs` and `read_models.rs` |
 | A handler and its OpenAPI annotation | `crates/api/src/<feature>/http/routes.rs`, or `standalone_routes.rs` for posting a **Solution** that starts from its **Repository** |
 | A request or response DTO | `crates/api/src/<feature>/http/` (`requests.rs`, `responses.rs`) |
+| An outcome code: why a form was refused, or what it did, as the page it leads to reads it | A variant of the page's set, in `crates/api/src/<feature>/http/outcome_codes.rs` of the feature the page belongs to, or of an enum nested in it, with when it is sent as the variant's comment; then its copy in the page's map ([below](#outcome-codes)) |
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
@@ -1811,6 +1896,9 @@ Never silence a check to get past it: move the code to where it belongs.
 | No test file of `api` writes a table with SQL outside `crates/api/tests/common/`, but the schema tests | `backend/scripts/write-sql-check.sh`, which `just check-backend` runs, against `backend/scripts/write-sql-allowlist.txt`, which names `schema.rs` alone |
 | The tests run on production's database locale | `crates/server/src/bin/check-database-locale.rs`, which `just check-backend` runs before them, locally and in CI |
 | The API contract is what the code generates | `crates/api/tests/openapi.rs` against `backend/openapi.json`, and `pnpm check:api` against `frontend/lib/api-types.ts` |
+| A page has an entry for each outcome code of its set and no other | TypeScript: the page's map is written `satisfies OutcomeCopy<...>` against the generated type |
+| No outcome code is stated twice within one page's set | `crates/api/tests/openapi.rs`, which finds the sets by the names `*PageError` and `*PageNotice` |
+| No source file of `api` writes `error=` or `aviso=` by hand but the redirect helper, `http/redirect.rs`, outside comments and `#[cfg(test)]` items | `backend/scripts/outcome-code-check.sh`, which `just check-backend` runs, with no allowlist |
 | Only `frontend/lib/api/` imports the raw client | ESLint `no-restricted-imports` in `frontend/eslint.config.mjs` |
 | `frontend/components/` never imports from `app/` | ESLint `no-restricted-imports` |
 | No bare `fetch` in the frontend | ESLint `no-restricted-globals` and `no-restricted-properties` |
@@ -1818,6 +1906,7 @@ Never silence a check to get past it: move the code to where it belongs.
 
 The bans in `deny.toml` are a list, not an allowlist: a framework crate missing from it (`hyper`, `sqlx-core`) is caught in review and then added.
 The check on the tests' SQL sees `INSERT INTO`, `UPDATE ` and `DELETE FROM` in capitals, each on one line; a statement written any other way is caught in review.
+The check on outcome codes sees the two words with their `=`; an address that puts a parameter's name together from parts, `{name}={code}`, or code after a string that holds a space and then `/*` or `//`, which it takes for a comment, is caught in review.
 ESLint's import rule sees static imports by path; a dynamic `import()` of the raw client, or an API module re-exporting it, is caught in review.
 
 ## Clean Code
@@ -1857,7 +1946,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. The posting form is read for its twelve **Categories** in order and its popular **Tags**, refused with no box ticked and back empty, then posts the run's **Problem** under two **Categories** with **Tags**, which its read then holds, its page links in order, its card on the list and its row in `/buscar` link on the meta line, and its **Public page** card leaves out; a seeded **Problem** with neither shows no such line, and one with **Categories** only links those, a **Tag** with an accent percent-encoded. Narrowing: the row of **Categories** on `/problemas` keeps the order and drops the page; following a **Category's** link shows the run's **Problem** under its name and not a seeded one of another **Category**, indexable, canonical to itself and in the sitemap; following the run's **Tag** from its page shows it alone, `noindex`, with "Quitar", in any spelling; a **Category** and a **Tag** combine by Votes; an empty **Category** shows its sentence; `/problemas` bare is the whole list, indexed and in the sitemap once, as `/` is, and each address the list had at `/` redirects to it; an unknown **Category** and a **Tag** no visible **Problem** carries are the `404` page. It logs in a fresh **Member** through `/entrar` each run, a second one to see a **Problem** it did not post, and the seed's `vecina` and `tendera`, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, its title and then one of its **Categories**, the form opening with them ticked and its **Tags** in the field, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, sets an **Avatar** from `/perfil` with a text file refused first, which the **Public page** then shows, changes it, removes it and sets it again, the third of the day, so `/perfil` says the daily cap, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block`, who still removes their **Avatar** from `/perfil`, and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the home page and the list must send it to re-consent before the removal and the home page show it the removal's notice after; `/perfil` and the leave confirmation are read for the counts of the run's **Problem**, shown, **Hidden** and removed, and of its **Solution**, each a link, and as the second **Member**, who posted nothing. The **Public page's** list of **Solutions** is read from the seed's, logged out and as `vecina`, whose **Hidden** one only she finds there, marked "Oculto", and from the run's poster's, who reaches it on an older consent; the sentence of each empty list is read in the second person and in the third. The home page is read logged out for its two sections, each with the first six cards of its list by **Votes**, its link and its post button; a **Member** votes and withdraws on the first card of each and lands back at it, as on a later page and a narrowed list of `/problemas`, and the **Blocked** **Member** is refused there. **Solutions**: the seed's **Problem** 1 lists its three in order, each row read for its licence, its outside links' `rel`, **Where to use it** and who posted it, and 5 says nobody proposed one; the second **Member** logs in through the block "Proponer una Solución" and lands back on it, is refused there with the sentence of each sample **Repository** that cannot be proposed, is sent to the second step with a new one, and at the end spends the day's 20 checks, so the limit takes the field's place; the **Blocked** **Member** reads the block's sentence there, and at `/publicar/solucion`, which `tendera` reaches by logging in from "Publicar una Solución" on the list, and where the second **Member** is refused with the same sentences, is led to the page of a sample **Solution** by its **Repository** and to the form by a new one, which `tendera` fills in, searching the **Problems** in it and choosing one, whose **Categories** and **Tags** fill in the fields until `tendera` changes them, sent back to the first step once the check lapsed, and to the form with what was typed when none is picked, when the one picked is **Hidden** since, with no name and for each rule of the **Categories** and the **Tags**, no **Category** ticked included, until the **Solution** is posted for the one picked and removed again, then opens and closes the fields of a new **Problem** with everything typed kept, two descriptions of 5,000 characters too, is refused with a blank title, no description, a **Problem** `tendera` already posted, which is taken in its place, and at a limit on **Problems**, and posts a **Solution** with a new **Problem**, both removed again, and reads the limit of checks, as the poster reads the posting cap just after posting; and the **Hidden** **Problem** shows its poster no block. A **Solution's** page is read from the seed's, and from the one the run posts: its facts, its **Problems** with their counts of **Votes** or that they are gone, its metadata, the redirect of an outdated slug and its line of links, which offers its poster alone the edit and the removal; its line of **Categories** and **Tags**, as on its card, which the sample **Solution** under none leaves out; its poster edits the run's, refused with no name and with no **Category** first and with its **Category** and **Tag** changed, adds its **Images** from the form its page links to, once the day's uploads to its **Problem** are forgotten with `psql` in the `prod-db` container, a text file and a file over 8 MB refused first, until it holds three, which nobody else is offered to add or delete and which, **Hidden** with `backend solution hide`, its poster still sees with no way to add, then deletes the third from its confirmation page, and removes it near the end, **Blocked** and on an older consent, which takes it off its **Problem**; nobody else opens either page; nobody logged in reports the run's **Problem** and its **Solution**, refused with no reason first; the confirmations that count two **Problems**, or **Votes** and **Solutions**, are read as `vecina`; the **Hidden** sample answers `404` until its poster, the seed's `vecina`, logs in on the way to it; and the sitemap lists every other. The **Votes** on **Solutions** are cast and withdrawn from both orders of `/soluciones`, a list narrowed by a **Category** and a **Tag**, a later page, a search and the **Solution's** own page, each coming back where it was pressed, one **Solution** under no **Category** among them; the **Blocked** **Member's** is refused on a list and on the page; and the seed's `ciclista` logs in through the pill of a card. Logged out, the header is read on the lists of **Problems** and **Solutions**, narrowed and paged, and on other pages, for its links and form in order, the site's name absent from it and the list being read alone marked `aria-current="page"`, and each of those pages for the site's name in its title and its footer; logged out, both lists offer "Publicar un Problema" and "Publicar una Solución" in their own header and the site header does not; logged in, the header is read for the Member menu after the search box and nothing outside it: its control, named with the **Username** and drawn as the letter circle, then as the **Avatar** the run sets and again as the letter once it is removed, the second **Member** seeing their own letter and not the poster's **Avatar**, and the same menu for the **Blocked** **Member** on an older consent; its entries in order, the **Username**, "Publicar un Problema", "Publicar una Solución", "Mi perfil", "Mi página pública", a rule and the log-out form, which the run's last check presses, landing on `/` with "Entrar". The cards of both kinds are read from the seed's on the lists, in `/buscar` and on `vecina`'s **Public page**: a **Solution's** names its first **Problem**, alone or with "y N más", or has no such line, and a **Problem's** counts its **Solutions**, a **Hidden** one left out; for that the run stores with `psql` that the **Solution** 2 addresses a third **Problem** and hides the **Problem** 1 and the **Solution** 3 for a moment. No **Avatar** shows outside the site header on the lists, a **Problem's** page or `/buscar`. `/soluciones` is opened logged out from the header's link: the seed's **Solutions** newest first on two pages, the row of the **Categories** that hold one keeping its links within `/soluciones`, a **Category's** list indexed, canonical to itself and in the sitemap, an empty one's sentence, `noindex`, a **Category** and a **Tag** followed from a card to exactly the **Solutions** each narrows to, a **Tag's** list `noindex` with "Quitar", in any spelling, both combined, and the `404` of an unknown slug, of a **Tag** no visible **Solution** carries and of a page past the last; the run's **Solution** leads it, logged in, and is found under its own **Category**, and a **Solution's** page leads back with "← Soluciones". Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, then both kinds: a word both hold, opening on the **Problems** with `tipo=soluciones` showing the **Solutions'** cards, a word only **Solutions** hold, opening on them with the **Problems'** side empty, linking to them and inviting to post, a word only **Problems** hold, whose **Solutions'** side links back with no invitation, a **Solution** found by its description and its **Repository's** name, similar **Solutions** for a mistyped name, and two pages of **Solutions** whose links keep the words and the `tipo`, on the words the seed's comments name, then reads the `prod` container's log for those words; the **Solution** the run posts is searched for by a word of its name. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in at an address, a fresh **Member** included, set a session aside, keep one to browse as later, read a form, tick or untick a box among those sharing a name, pick a radio button, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. The posting form is read for its twelve **Categories** in order and its popular **Tags**, refused with no box ticked and back empty, then posts the run's **Problem** under two **Categories** with **Tags**, which its read then holds, its page links in order, its card on the list and its row in `/buscar` link on the meta line, and its **Public page** card leaves out; a seeded **Problem** with neither shows no such line, and one with **Categories** only links those, a **Tag** with an accent percent-encoded. Narrowing: the row of **Categories** on `/problemas` keeps the order and drops the page; following a **Category's** link shows the run's **Problem** under its name and not a seeded one of another **Category**, indexable, canonical to itself and in the sitemap; following the run's **Tag** from its page shows it alone, `noindex`, with "Quitar", in any spelling; a **Category** and a **Tag** combine by Votes; an empty **Category** shows its sentence; `/problemas` bare is the whole list, indexed and in the sitemap once, as `/` is, and each address the list had at `/` redirects to it; an unknown **Category** and a **Tag** no visible **Problem** carries are the `404` page. It logs in a fresh **Member** through `/entrar` each run, a second one to see a **Problem** it did not post, and the seed's `vecina` and `tendera`, each with a **Login code** read from the `prod` container's log, so it cannot run against production, the first of them after the login, code and **Username** pages are read with an `error` they do not know, which shows one generic line at their top, and a code and a **Username** are refused, as the re-consent page is read later; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, its title and then one of its **Categories**, the form opening with them ticked and its **Tags** in the field, reads its edit page and `/publicar` with an `error` they do not know, a posting cap on the edit page, which show the same generic line, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, reads `/perfil` with an unknown `error`, which shows one generic line at its top, and an unknown `aviso`, which shows nothing, sets an **Avatar** from it with a text file refused first, which the **Public page** then shows, changes it, removes it and sets it again, the third of the day, so `/perfil` says the daily cap, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block`, who still removes their **Avatar** from `/perfil`, and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the home page and the list must send it to re-consent before the removal and the home page show it the removal's notice after; `/perfil` and the leave confirmation are read for the counts of the run's **Problem**, shown, **Hidden** and removed, and of its **Solution**, each a link, and as the second **Member**, who posted nothing. The **Public page's** list of **Solutions** is read from the seed's, logged out and as `vecina`, whose **Hidden** one only she finds there, marked "Oculto", and from the run's poster's, who reaches it on an older consent; the sentence of each empty list is read in the second person and in the third. The home page is read logged out for its two sections, each with the first six cards of its list by **Votes**, its link and its post button; a **Member** votes and withdraws on the first card of each and lands back at it, as on a later page and a narrowed list of `/problemas`, and the **Blocked** **Member** is refused there. **Solutions**: the seed's **Problem** 1 lists its three in order, each row read for its licence, its outside links' `rel`, **Where to use it** and who posted it, and 5 says nobody proposed one; the second **Member** logs in through the block "Proponer una Solución" and lands back on it, is refused there with the sentence of each sample **Repository** that cannot be proposed, is sent to the second step with a new one, reads a **Problem's** page with an unknown `error`, which shows one generic line at its top, and with an unknown `aviso` or a block that is not theirs, which show nothing, and at the end spends the day's 20 checks, so the limit takes the field's place; the **Blocked** **Member** reads the block's sentence there, and at `/publicar/solucion`, which `tendera` reaches by logging in from "Publicar una Solución" on the list, and where the second **Member** is refused with the same sentences, is led to the page of a sample **Solution** by its **Repository** and to the form by a new one, which `tendera` fills in, searching the **Problems** in it and choosing one, whose **Categories** and **Tags** fill in the fields until `tendera` changes them, sent back to the first step once the check lapsed, and to the form with what was typed when none is picked, when the one picked is **Hidden** since, with no name and for each rule of the **Categories** and the **Tags**, no **Category** ticked included, until the **Solution** is posted for the one picked and removed again, then opens and closes the fields of a new **Problem** with everything typed kept, two descriptions of 5,000 characters too, is refused with a blank title, no description, a **Problem** `tendera` already posted, which is taken in its place, for every refusal of one in a request that does not say which part of the form it shows, and at a limit on **Problems**, and posts a **Solution** with a new **Problem**, both removed again, and reads the limit of checks, as the poster reads the posting cap just after posting; and the **Hidden** **Problem** shows its poster no block. A **Solution's** page is read from the seed's, and from the one the run posts: its facts, its **Problems** with their counts of **Votes** or that they are gone, its metadata, the redirect of an outdated slug and its line of links, which offers its poster alone the edit and the removal; its line of **Categories** and **Tags**, as on its card, which the sample **Solution** under none leaves out; its poster edits the run's, refused with no name and with no **Category** first and with its **Category** and **Tag** changed, adds its **Images** from the form its page links to, once the day's uploads to its **Problem** are forgotten with `psql` in the `prod-db` container, a text file and a file over 8 MB refused first, until it holds three, which nobody else is offered to add or delete and which, **Hidden** with `backend solution hide`, its poster still sees with no way to add, then deletes the third from its confirmation page, and removes it near the end, **Blocked** and on an older consent, which takes it off its **Problem**; nobody else opens either page; nobody logged in reports the run's **Problem** and its **Solution**, refused with no reason first; the confirmations that count two **Problems**, or **Votes** and **Solutions**, are read as `vecina`; the **Hidden** sample answers `404` until its poster, the seed's `vecina`, logs in on the way to it; and the sitemap lists every other. The **Votes** on **Solutions** are cast and withdrawn from both orders of `/soluciones`, a list narrowed by a **Category** and a **Tag**, a later page, a search and the **Solution's** own page, each coming back where it was pressed, one **Solution** under no **Category** among them; the **Blocked** **Member's** is refused on a list and on the page; and the seed's `ciclista` logs in through the pill of a card. Logged out, the header is read on the lists of **Problems** and **Solutions**, narrowed and paged, and on other pages, for its links and form in order, the site's name absent from it and the list being read alone marked `aria-current="page"`, and each of those pages for the site's name in its title and its footer; logged out, both lists offer "Publicar un Problema" and "Publicar una Solución" in their own header and the site header does not; logged in, the header is read for the Member menu after the search box and nothing outside it: its control, named with the **Username** and drawn as the letter circle, then as the **Avatar** the run sets and again as the letter once it is removed, the second **Member** seeing their own letter and not the poster's **Avatar**, and the same menu for the **Blocked** **Member** on an older consent; its entries in order, the **Username**, "Publicar un Problema", "Publicar una Solución", "Mi perfil", "Mi página pública", a rule and the log-out form, which the run's last check presses, landing on `/` with "Entrar". The cards of both kinds are read from the seed's on the lists, in `/buscar` and on `vecina`'s **Public page**: a **Solution's** names its first **Problem**, alone or with "y N más", or has no such line, and a **Problem's** counts its **Solutions**, a **Hidden** one left out; for that the run stores with `psql` that the **Solution** 2 addresses a third **Problem** and hides the **Problem** 1 and the **Solution** 3 for a moment. No **Avatar** shows outside the site header on the lists, a **Problem's** page or `/buscar`. `/soluciones` is opened logged out from the header's link: the seed's **Solutions** newest first on two pages, the row of the **Categories** that hold one keeping its links within `/soluciones`, a **Category's** list indexed, canonical to itself and in the sitemap, an empty one's sentence, `noindex`, a **Category** and a **Tag** followed from a card to exactly the **Solutions** each narrows to, a **Tag's** list `noindex` with "Quitar", in any spelling, both combined, and the `404` of an unknown slug, of a **Tag** no visible **Solution** carries and of a page past the last; the run's **Solution** leads it, logged in, and is found under its own **Category**, and a **Solution's** page leads back with "← Soluciones". Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, then both kinds: a word both hold, opening on the **Problems** with `tipo=soluciones` showing the **Solutions'** cards, a word only **Solutions** hold, opening on them with the **Problems'** side empty, linking to them and inviting to post, a word only **Problems** hold, whose **Solutions'** side links back with no invitation, a **Solution** found by its description and its **Repository's** name, similar **Solutions** for a mistyped name, and two pages of **Solutions** whose links keep the words and the `tipo`, on the words the seed's comments name, then reads the `prod` container's log for those words; the **Solution** the run posts is searched for by a word of its name. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in at an address, a fresh **Member** included, set a session aside, keep one to browse as later, read a form, tick or untick a box among those sharing a name, pick a radio button, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 
@@ -2007,7 +2096,7 @@ A read may go through a use case too, when what it answers is a rule: `posting_s
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
 | The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | No: every rule broken so far comes from a plain HTML form, answered with a `303` (below) |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks and each cap it meets (`problems/http/posting_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short [outcome code](#outcome-codes) in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks and each cap it meets (`problems/http/posting_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
@@ -2030,6 +2119,35 @@ Who issues an id: the handler that writes, never the database.
 The handler that creates a **Member**, and the ones that post a **Problem** and a **Solution**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
 The `problems` column defaults (`DEFAULT uuidv7()`, `DEFAULT now()`) stay as a backstop no insert relies on.
 A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
+
+### Outcome codes
+
+An **outcome code** is the short word in the query string of that `303`, `error=pesada` or `aviso=foto-guardada`, which tells the page what became of the form; the page picks the Spanish copy.
+`error` says what was sent was refused, `aviso` that what was asked for was done.
+The codes a page can receive are stated once, in the API, and reach the site through the generated types ([ADR 0028](docs/adr/0028-the-outcome-codes-of-a-page-are-stated-once-in-the-api.md)): those of the profile page, the login, code, **Username** and consent pages, the home page, both lists, a **Problem's** page and a **Solution's**, the pages that post and edit a **Problem**, the second step of proposing a **Solution**, its edit page and the two that post one from its **Repository**, and the forms that add an **Image** and send a **Report**.
+
+- **The set** belongs to the page that reads it, not to the form that was sent: `ProfilePageError` and `ProfilePageNotice` (`members/http/outcome_codes.rs`), each an `OutcomeCode`.
+  A set may nest smaller enums, `#[serde(untagged)]`, such as `PictureCode`, which pages of several features can share from `http/`, or `TagsCode` (`problems/http/outcome_codes.rs`), which the sets of posting and of editing a **Problem** both nest; only posting's nests `PostingCapCode`, since an edit fills no posting cap.
+  `ProposalPageError` and `SolutionEditPageError` both nest `SolutionFieldsCode`, all that the fields of a **Solution's** form are refused with, `SolutionTextCode`, `CategoriesCode` and `TagsCode`; only the edit page's nests `SolutionFormCode`, since a **Blocked** **Member** who posts is led to the **Problem's** page.
+  `SolutionPostingFormPageError` nests it too, beside `ProblemChoiceCode` and `NewProblemCode`, which states the codes of a new **Problem** in full, `problema-titulo` and not `titulo`, since the form has a description and caps of the **Solution's** too: no side adds or strips the prefix.
+  A page with several blocks nests one enum per block, since the browser does not send the fragment and every block reads the same `error`: `ProblemPageError` nests `ProposingCode`, `VoteCode`, `WithdrawalCode` and `HiddenPostCode`, and `SolutionPageError` nests `AddressingCode`, `VoteCode` and `HiddenPostCode`.
+  A page more than one feature leads to has its set in one of them, which re-exports it: `HomePageNotice` is of the Problems feature, and joining, **Leaving the site** and removing a **Solution** send its codes too; so are `ProblemPageError` and `ProblemPageNotice`, which the Images, the Reports and the Solutions features send, and the groups about a **Solution** stay in that feature (`solutions/http/outcome_codes.rs`), beside `SolutionPageError` and `SolutionPageNotice`, which the Images, the Reports and, for a refused **Vote**, the Problems features send, and `SolutionEditPageError`, which the Images feature sends for a **Blocked** **Member**.
+  The two lists are one page over two kinds of post, so they share `PostListPageError`; so are the two forms that add an **Image**, with `ImagePageError`, and the two that send a **Report**, with `ReportPageError`.
+- **When a code is sent** is the comment on its variant; the handler's documentation gives the order of the checks and names the enum.
+- **The contract** carries the set as a schema no route returns, registered beside the feature's routes (`OutcomeCodes` in `members/http/routes.rs`).
+- **The redirect** is built with `see_other_with_code()`, or `with_code()` when only the address is needed, or when something follows the code, such as the wait or a fragment.
+  Nothing else in the API writes `error=` or `aviso=`, so every code sent is a variant of a set; that the set is that page's is for review.
+  `just check-backend` fails on either word written by hand, except in a comment or a test, whose addresses stay written out so that a renamed code fails one.
+- **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion`, `problema` or `nombre`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs`, or `solutions/http/proposing_outcome.rs` and `addressing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
+  The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
+- **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
+  A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`SOLUTION_FIELDS_ERRORS`, `FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`).
+  Each block of a **Problem's** page, or of a **Solution's**, reads the code against its own part of the map, and the page against the whole, so that it alone tells an unknown code, once.
+  A code has its copy, or `SHOWN_FROM_STATE` when the page shows it from the API's current answer, as `/perfil` does a block and the caps, the form that adds an **Image** the caps, the first step of posting a **Solution** from its **Repository** a block and the caps, and the block of a **Solution's** page that says it addresses another **Problem** a block and the caps on that.
+  The code page shows a code only where its map says it belongs, over the form or in its place, by whether the browser has a login attempt.
+  An `error` the page does not know shows `<UnknownRefusal>` at its top, and an unknown `aviso` nothing.
+
+To add a code: add the variant, send it, run `just gen`, and give it its entry in the page's map, which the type check asks for.
 
 ### Posting a Problem: the write to copy
 
@@ -2058,7 +2176,7 @@ Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **P
 `PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
 Other features take the shape: a **Solution** takes `PostingCaps::POSTS`, counted apart from **Problems**, which `check_repository` and `check_standalone_repository` ask for a new **Repository** and `SolutionRepository::post` and `post_with_new_problem` ask again, the second with those on **Problems** too, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, counted from a log since undoing one deletes it, which `check_repository` asks for a **Repository** that is a **Solution** already, `addressing_state` for the block on a **Solution's** page, and `SolutionRepository::say_it_addresses` asks again, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
-`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` and `standalone_outcome.rs` take as `posting_cap_code`, with a `statement_cap_code` of its own that `addressing_outcome.rs` shares, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
+`posting_outcome.rs` answers a `CapReached` as a `PostingCapCode` with its `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` nests in its `ProposingCode` beside a `StatementCapCode` of its own, which `addressing_outcome.rs` nests in its `AddressingCode` too, and which `standalone_outcome.rs` nests in its `SolutionPostingPageError`, or answers as a `NewProblemCode` when the cap is on **Problems**, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
 New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with the last post that carries them, and it counts both kinds of post: `claim_tags`, which the adapters of **Problems** and **Solutions** share, locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 
 **The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

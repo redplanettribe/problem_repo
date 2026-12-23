@@ -555,17 +555,29 @@ login_code_for() {
 # (ADR 0015). Lands on the page the login returns to, or, for an address with no Member, on the one
 # that asks for a Username, in E2E_PAGE and E2E_BODY.
 log_in() {
-    local email="$1" start="${2:-/entrar}" before code
-    before="$(prod_log_lines "\"address\":\"${email}\"" | wc -l)"
-    open_page "${start}"
+    ask_for_login_code "$1" "${2:-/entrar}"
+    type_login_code "$1"
+}
+
+# The first half of `log_in`: asks for a Login code for the address $1 at the login page $2, and
+# lands on the code page. Sets E2E_CODES_BEFORE, how many codes the log already had for the address.
+ask_for_login_code() {
+    local email="$1"
+    E2E_CODES_BEFORE="$(prod_log_lines "\"address\":\"${email}\"" | wc -l)"
+    open_page "$2"
     read_form email
     fill email "${email}"
     press
     follow
     [[ "${E2E_PAGE}" == /entrar/codigo* ]] || fail "asking for a code landed on ${E2E_PAGE}"
+}
+
+# The second half: types the Login code just sent to the address $1 on the code page, read last.
+type_login_code() {
+    local email="$1" code
     read_form code
     # On a line of its own, as in `follow`.
-    code="$(login_code_for "${email}" "${before}")"
+    code="$(login_code_for "${email}" "${E2E_CODES_BEFORE}")"
     fill code "${code}"
     press
     follow
@@ -574,8 +586,13 @@ log_in() {
 # Logs in a new Member with the address $1 as `log_in` does, from the login page at $3, and picks
 # the Username $2 with both boxes ticked. Lands on the page the login returns to.
 log_in_new_member() {
-    local email="$1" username="$2"
-    log_in "${email}" "${3:-/entrar}"
+    log_in "$1" "${3:-/entrar}"
+    pick_username "$2"
+}
+
+# Picks the Username $1 with both boxes ticked on the page that asks for one, read last.
+pick_username() {
+    local username="$1"
     [[ "${E2E_PAGE}" == /entrar/nombre* ]] || fail "a right code for a new address landed on ${E2E_PAGE}"
     read_form username
     fill username "${username}"

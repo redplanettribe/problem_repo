@@ -10,24 +10,33 @@ use domain::images::{IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey};
 use domain::members::MemberId;
 use domain::problems::{CapReached, PostKind, PostNumber};
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::image_outcome::{self, PostPage};
+use super::outcome_codes::ImagePageError;
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
+use crate::http::site_pages;
 use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 use crate::images::infrastructure::{Cleaning, MeasuredCleaner, PgImageRepository, new_image_key};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::post_number;
 use crate::{problems, solutions};
 
+/// The outcome codes the feature's pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(ImagePageError)))]
+struct OutcomeCodes;
+
 /// The routes that add an **Image** to a **Problem** and delete one, relative to where `app`
 /// nests them, with their OpenAPI paths. The upload's own body limit sits above the 10 MiB
 /// Next.js forwards, so that Rust decides what is too heavy, not axum's 2 MB default.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(add_image))
         .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
         .routes(routes!(delete_image))
@@ -53,19 +62,17 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
 /// run in this order, and the first that fails answers; nothing is stored on any refusal.
 /// Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
 /// is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-/// `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
-/// number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
-/// It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
-/// The description is over 200 characters: the form with `error=descripcion-larga`. The file
-/// weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
-/// `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
-/// cleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added
-/// to Problems and to Solutions together: the form with `error=limite-sitio`, or
-/// `error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the
-/// Problem edited and is answered with its page,
-/// `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
-/// outcome, the sizes in and out and the time the decode took, never the file's name nor the
-/// description.
+/// `/problemas/<number>-<slug>/editar`, with an `error` of `ProblemEditPageError`. No Problem this
+/// Member posted has the number: `/problemas/<number>`. The Problem is Hidden: its page with an
+/// `error` of `ProblemPageError`. It already holds three Images: the form,
+/// `/problemas/<number>-<slug>/foto`, which says so. Then the form with an `error` of
+/// `ImagePageError`: for the description; for the file, which is too heavy or cut short, is no
+/// picture the site reads, or finds too many being cleaned at once; and for a cap on uploads, which
+/// counts the Images added to Problems and to Solutions together and, when it is the Member's, is
+/// followed by the wait. An Image added marks the Problem edited and is answered with its page,
+/// `/problemas/<number>-<slug>`, with an `aviso` of `ProblemPageNotice`. The log line of an upload
+/// holds its outcome, the sizes in and out and the time the decode took, never the file's name nor
+/// the description.
 #[utoipa::path(
     post,
     path = "/{number}/images",
@@ -78,7 +85,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         (
             status = SEE_OTHER,
             description = "The Image was added, and `Location` is the Problem's page with \
-                           `aviso=foto-agregada`; or it was refused and `Location` is the login \
+                           an `aviso`; or it was refused and `Location` is the login \
                            page, the page that asks to accept the Privacy notice, the edit page \
                            or the Problem's page with an `error`, the form with or without an \
                            `error`, or `/problemas/<number>`.",
@@ -129,12 +136,13 @@ async fn add_image(
 /// count the Images a Member adds to Problems and to Solutions together. Only the pages differ.
 /// Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent
 /// is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-/// `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
-/// number: `/soluciones/<number>`. The Solution is Hidden: its page with
-/// `error=edicion-oculto`. It already holds three Images: the form,
-/// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the
-/// `error` an Image added to a Problem is refused with. An Image added marks the Solution
-/// edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
+/// `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`. No Solution this Member posted has the
+/// number: `/soluciones/<number>`. The Solution is Hidden: its page with an
+/// `error` of `SolutionPageError`. It already holds three Images: the form,
+/// `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an
+/// `error` of `ImagePageError`, as for a Problem. An Image added marks the Solution
+/// edited and is answered with its page, `/soluciones/<number>-<slug>`, with an `aviso` of
+/// `SolutionPageNotice`.
 #[utoipa::path(
     post,
     path = "/{number}/images",
@@ -147,7 +155,7 @@ async fn add_image(
         (
             status = SEE_OTHER,
             description = "The Image was added, and `Location` is the Solution's page with \
-                           `aviso=imagen-agregada`; or it was refused and `Location` is the login \
+                           an `aviso`; or it was refused and `Location` is the login \
                            page, the page that asks to accept the Privacy notice, the edit page \
                            or the Solution's page with an `error`, the form with or without an \
                            `error`, or `/soluciones/<number>`.",
@@ -220,7 +228,7 @@ async fn add_to(
     let post = PostNumber { kind, number };
     let Some(CurrentMember(member)) = member else {
         log_upload(None, post, "logged-out", file_bytes, None);
-        return Ok(image_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let request = AddImageRequest {
         member: &member,
@@ -276,7 +284,7 @@ async fn answer(
             }
             at_stored_title(state, post, member_id, image_outcome::added).await
         }
-        Err(AddImageError::ConsentNotCurrent) => Ok(image_outcome::accept_privacy_notice_first()),
+        Err(AddImageError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(AddImageError::Blocked) => {
             at_stored_title(state, post, member_id, image_outcome::blocked).await
         }
@@ -395,7 +403,7 @@ fn log_upload(
 /// whether the Problem is Hidden or not; there is no undo. The Image is gone from the
 /// Problem's read and both its addresses answer `404` at once, its two objects are deleted from
 /// the store, and the Problem is marked edited; it still counts toward the Member's uploads of
-/// the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+/// the day. Answers `/problemas/<number>-<slug>` with an `aviso` of `ProblemPageNotice`. Nobody is logged in:
 /// `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
 /// posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
 /// route answers a Problem that is not theirs.
@@ -413,7 +421,7 @@ fn log_upload(
         (
             status = SEE_OTHER,
             description = "The Image was deleted, and `Location` is the Problem's page with \
-                           `aviso=foto-eliminada`; or nothing changed and `Location` is the \
+                           an `aviso`; or nothing changed and `Location` is the \
                            login page or `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
@@ -454,7 +462,7 @@ async fn delete_image(
 /// Blocked or not, and whether the Solution is Hidden or not; the Image is gone from the
 /// Solution's read, both its addresses answer `404` at once, its two objects are deleted from
 /// the store, and the Solution is marked edited. Answers
-/// `/soluciones/<number>-<slug>?aviso=imagen-eliminada`. Nobody is logged in:
+/// `/soluciones/<number>-<slug>` with an `aviso` of `SolutionPageNotice`. Nobody is logged in:
 /// `/entrar?destino=solucion-<number>`. No Image of a Solution this Member posted has the key,
 /// as when the button is pressed twice, or when the key is an Image of a Problem:
 /// `/soluciones/<number>`.
@@ -472,7 +480,7 @@ async fn delete_image(
         (
             status = SEE_OTHER,
             description = "The Image was deleted, and `Location` is the Solution's page with \
-                           `aviso=imagen-eliminada`; or nothing changed and `Location` is the \
+                           an `aviso`; or nothing changed and `Location` is the \
                            login page or `/soluciones/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
@@ -520,7 +528,7 @@ async fn delete_from(
     // Anything but a key names no Image, so it never reaches an object's name.
     let key = ImageKey::parse(&key).ok_or(AppError::NotFound)?;
     let Some(CurrentMember(member)) = member else {
-        return Ok(image_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let member_id = member.id();
     let images = PgImageRepository::new(&state.pool);

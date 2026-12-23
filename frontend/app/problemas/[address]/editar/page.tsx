@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { EditingBlocked } from "@/components/editing-blocked";
-import { wasRefused } from "@/components/problem-form/form-refused";
+import { EDIT_ERRORS } from "@/components/problem-form/form-refused";
 import { PostingGuidance } from "@/components/problem-form/posting-guidance";
 import { ProblemForm } from "@/components/problem-form/problem-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   editFormPath,
   logInToProblemPath,
@@ -13,6 +14,8 @@ import {
   saveEditPath,
 } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { readOutcome } from "@/lib/outcome-code";
+import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { problemAt } from "@/lib/problem-address";
 
 // The Problem an edit page is for, and the Member editing it: only the Member who posted it,
@@ -66,9 +69,11 @@ export default async function EditPage({
     getTranslations("EditPage"),
   ]);
   const blocked = state.refusal === "blocked";
+  const refusal = readOutcome(EDIT_ERRORS, query.error);
 
   return (
     <main className="page posting-page">
+      {refusal.unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
       </header>
@@ -76,7 +81,7 @@ export default async function EditPage({
         <div>
           {blocked ? (
             <EditingBlocked
-              refused={wasRefused("edit", query.error)}
+              refused={refusal.copy !== null}
               back={{ href: problemPath(problem), label: t("back") }}
             />
           ) : (
@@ -93,9 +98,9 @@ export default async function EditPage({
                 categories: problem.categories.map((category) => category.slug),
                 tags: problem.tags.join(", "),
               }}
-              error={query.error}
-              number={query.numero}
-              tag={query.etiqueta}
+              refusal={refusal.copy}
+              postedBefore={postedBeforeIn(query)}
+              tag={refusedTagIn(query)}
             />
           )}
         </div>

@@ -17,24 +17,38 @@ import {
 } from "@/lib/api/problems";
 import {
   addressingBlockPath,
+  type AddressingCode,
   logInToAddressPath,
   sayItAddressesAnotherPath,
   type Solution,
 } from "@/lib/api/solutions";
-import { isKeyOf } from "@/lib/is-key-of";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
+import { addressedProblemIn } from "@/lib/outcome-parameters";
 import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 
 type Query = Record<string, string | string[] | undefined>;
 
-// The codes about the Problem picked. A block and the limits are not read from the query string:
-// they close the block, and the API's answer of now names them for as long as they hold.
-const PROBLEM_ERRORS = {
+const ALREADY_ADDRESSES = "ya-atiende" satisfies AddressingCode;
+
+/**
+ * What the block shows for each code that refuses the Problem picked, which the page's map spreads.
+ * A block and the limits refuse every Problem, so they close the block, and the API's answer of now
+ * names them for as long as they hold.
+ */
+export const ADDRESSING_ERRORS = {
   problema: "errors.noneChosen",
   "problema-no-disponible": "errors.unavailable",
-} as const;
-
-const ALREADY_ADDRESSES = "ya-atiende";
+  [ALREADY_ADDRESSES]: "errors.alreadyAddresses",
+  bloqueado: SHOWN_FROM_STATE,
+  "limite-enlazar-minuto": SHOWN_FROM_STATE,
+  "limite-enlazar-primer-dia": SHOWN_FROM_STATE,
+  "limite-enlazar-diario": SHOWN_FROM_STATE,
+} as const satisfies OutcomeCopy<AddressingCode>;
 
 // The limits on saying it, in the words the block on a Problem's page has for them. None is the
 // whole site's, so that one is never answered here.
@@ -152,16 +166,17 @@ function Refused({ children }: { children: ReactNode }) {
 // Why the Problem just picked was refused, or null when none was, or when the query string names
 // nothing the page can say.
 async function refusalIn(
-  { error, problema }: Query,
+  query: Query,
   { problems }: Solution,
 ): Promise<ReactNode> {
   const t = await getTranslations("AddressingBlock");
-  if (isKeyOf(PROBLEM_ERRORS, error)) return t(PROBLEM_ERRORS[error]);
-  if (error !== ALREADY_ADDRESSES) return null;
+  const { copy } = readOutcome(ADDRESSING_ERRORS, query.error);
+  if (copy !== ADDRESSING_ERRORS[ALREADY_ADDRESSES]) return copy && t(copy);
   // One it no longer addresses, or Hidden by now, is not on the page to be named.
-  const already = problems.find(({ number }) => String(number) === problema);
+  const addressed = addressedProblemIn(query);
+  const already = problems.find(({ number }) => number === addressed);
   if (!already) return null;
-  return t.rich("errors.alreadyAddresses", {
+  return t.rich(copy, {
     title: already.title,
     problem: (chunks: ReactNode) => (
       <Link href={problemPath(already)}>{chunks}</Link>

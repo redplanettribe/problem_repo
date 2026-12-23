@@ -2,31 +2,34 @@
 //! **Repository** and not from a **Problem's** page (spec #402, "Posting, step by step"): the page
 //! that asks for the address, then the form that asks for the rest and the **Problem**.
 //!
-//! The form is a plain HTML one, so every answer is a `303` to a page of the site. The codes are
-//! those of proposing one on a **Problem's** page, so that both ways in say the same, and those
-//! about the **Problem**, chosen or new.
+//! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal names
+//! why with a code of [`SolutionPostingPageError`], the first step's, or of
+//! [`SolutionPostingFormPageError`], the form's. They nest the groups that proposing one on a
+//! **Problem's** page does, so that both ways in say the same.
 //!
 //! What was typed travels back to the form in the query string (`typed_in_query.rs`).
 
 use axum::response::Response;
+use domain::members::LoginDestination;
+use domain::problems::CapReached;
 use domain::solutions::application::{
     CheckRefusal, NamedSolution, NewProblemRefusal, PublicRepository, SolutionRefusal,
 };
 
 use super::address::solution_path;
 use super::addressing_outcome;
-use super::proposing_outcome::{
-    NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, form_refusal_code, repository_in_query,
+use super::outcome_codes::{
+    NewProblemCode, ProblemChoiceCode, RepositoryCheckCode, SolutionFormCode, SolutionPageNotice,
+    SolutionPostingFormPageError, SolutionPostingPageError, UnusableRepositoryCode,
 };
+use super::proposing_outcome::repository_in_query;
+use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
-use crate::http::redirect::see_other;
-use crate::problems::{posting_cap_code, problem_refusal_code, tag_cap_code};
-
-// The codes about the Problem are those of saying it on a Solution's page.
-pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
-// A consent to an older Privacy notice is answered as on a Problem's page.
-pub use super::proposing_outcome::accept_privacy_notice_first;
+use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
+use crate::http::site_pages;
+use crate::http::wait::wait_in_query;
+use crate::problems::duplicate_in_query;
 
 /// The page of the first step, which asks for the address of the **Repository**.
 const FIRST_STEP: &str = "/publicar/solucion";
@@ -40,12 +43,13 @@ const PROBLEM_SECTION: &str = "#problema";
 
 /// To the login page, which then leads back to the first step: nobody is logged in.
 pub fn log_in_first() -> Response {
-    see_other("/entrar?destino=publicar-solucion".to_owned())
+    site_pages::log_in_first(Some(LoginDestination::SolutionPostingForm))
 }
 
 /// Back to the first step, which says the **Member** is **Blocked** and whom to write to.
 pub fn blocked() -> Response {
-    back_to_the_first_step("bloqueado")
+    let code = SolutionPostingPageError::Form(SolutionFormCode::Blocked);
+    back_to_the_first_step(code, None)
 }
 
 /// To the form, with the address of the **Repository** its host gives, so the form finds the
@@ -62,52 +66,102 @@ pub fn already_a_solution(solution: &NamedSolution) -> Response {
 
 /// Back to the first step, naming why the **Repository** may not be posted.
 pub fn refused(refusal: CheckRefusal) -> Response {
-    back_to_the_first_step(&check_refusal_code(refusal))
+    let check_refused = |code| back_to_the_first_step(SolutionPostingPageError::Check(code), None);
+    match refusal {
+        CheckRefusal::Address(_) => check_refused(RepositoryCheckCode::OtherSite),
+        CheckRefusal::ChecksUsedUp(wait) => back_to_the_first_step(
+            SolutionPostingPageError::Check(RepositoryCheckCode::ChecksUsedUp),
+            Some(wait_in_query(wait)),
+        ),
+        CheckRefusal::NoPublicRepository => check_refused(RepositoryCheckCode::NoPublicRepository),
+        CheckRefusal::HostCouldNotAnswer => check_refused(RepositoryCheckCode::HostCouldNotAnswer),
+        CheckRefusal::Hidden => unusable(UnusableRepositoryCode::Unavailable),
+        // Only a check made for a Problem answers that the Solution addresses it, or judges the cap
+        // on saying so: this one names none.
+        CheckRefusal::AlreadyAddresses(number) => {
+            see_other(addressing_outcome::addressing_block_path(number))
+        }
+        CheckRefusal::PostingCapReached(reached) | CheckRefusal::StatementCapReached(reached) => {
+            posting_cap_reached(reached)
+        }
+    }
+}
+
+/// Back to the first step, naming why the **Repository** checked cannot be posted.
+fn unusable(code: UnusableRepositoryCode) -> Response {
+    back_to_the_first_step(SolutionPostingPageError::Repository(code), None)
+}
+
+/// Back to the first step, which says which cap on **Solutions** refused the post, with its wait.
+fn posting_cap_reached(reached: CapReached) -> Response {
+    back_to_the_first_step(
+        SolutionPostingPageError::PostingCap(reached.into()),
+        Some(wait_in_query(reached.wait())),
+    )
 }
 
 /// To the page of the **Solution** posted, which says it was.
 pub fn posted(solution: &NamedSolution) -> Response {
-    let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}?aviso=solucion-publicada"))
+    to_the_page(solution, SolutionPageNotice::Posted)
 }
 
 /// To the page of the **Solution** posted, which says that it and its **Problem** were.
 pub fn posted_with_its_problem(solution: &NamedSolution) -> Response {
-    let page = solution_path(solution.number, &solution.name);
-    see_other(format!("{page}?aviso=solucion-y-problema-publicados"))
+    to_the_page(solution, SolutionPageNotice::PostedWithProblem)
+}
+
+fn to_the_page(solution: &NamedSolution, notice: SolutionPageNotice) -> Response {
+    see_other_with_code(&solution_path(solution.number, &solution.name), notice)
+}
+
+/// Back to the form for the **Repository** `checked`, or to the first step when there is none, as
+/// [`without_a_problem`] does, which asks for a **Problem**: the form named none.
+pub fn no_problem_chosen(checked: Option<&PublicRepository>, typed: &TypedSolution) -> Response {
+    let code = SolutionPostingFormPageError::Problem(ProblemChoiceCode::NoneChosen);
+    without_a_problem(checked, code, None, typed)
+}
+
+/// The same, which says that nobody can see the **Problem**.
+pub fn problem_unavailable(checked: Option<&PublicRepository>, typed: &TypedSolution) -> Response {
+    let code = SolutionPostingFormPageError::Problem(ProblemChoiceCode::Unavailable);
+    without_a_problem(checked, code, None, typed)
 }
 
 /// Back to the form for `repository` with what was `typed`, at its **Problem**, naming why the new
-/// one may not be posted. Each code is that of the form at `/publicar` after `problema-`, since the
-/// form has a description and a cap of the **Solution's** too.
+/// one may not be posted, with the number of a duplicate or the wait of a cap.
 pub fn new_problem_refused(
     repository: &PublicRepository,
     refusal: NewProblemRefusal,
     typed: &TypedSolution,
 ) -> Response {
-    let error = match refusal {
-        NewProblemRefusal::AnotherChosen => "problema-doble".to_owned(),
-        NewProblemRefusal::Text(error) => format!("problema-{}", problem_refusal_code(error)),
-        NewProblemRefusal::Duplicate(number) => format!("problema-duplicado&numero={number}"),
+    let (code, parameter) = match refusal {
+        NewProblemRefusal::AnotherChosen => (NewProblemCode::AnotherChosen, None),
+        NewProblemRefusal::Text(error) => (error.into(), None),
+        NewProblemRefusal::Duplicate(number) => {
+            (NewProblemCode::Duplicate, Some(duplicate_in_query(number)))
+        }
         NewProblemRefusal::CapReached(reached) => {
-            format!("problema-{}", posting_cap_code(reached))
+            (reached.into(), Some(wait_in_query(reached.wait())))
         }
     };
-    without_a_problem(Some(repository), &error, typed)
+    let code = SolutionPostingFormPageError::NewProblem(code);
+    without_a_problem(Some(repository), code, parameter, typed)
 }
 
-/// Back to the form for the **Repository** `checked` with what was `typed`, at its **Problem**,
-/// naming with `error` what is wrong with that; or to the first step, when no usable check is left
-/// to show the form for.
-pub fn without_a_problem(
+/// Back to the form for the **Repository** `checked` with what was `typed`, at its **Problem**, told
+/// what is wrong with that and what travels beside the code; or to the first step, when no usable
+/// check is left to show the form for.
+fn without_a_problem(
     checked: Option<&PublicRepository>,
-    error: &str,
+    code: SolutionPostingFormPageError,
+    parameter: Option<String>,
     typed: &TypedSolution,
 ) -> Response {
     checked.map_or_else(
-        || back_to_the_first_step(NO_USABLE_CHECK),
+        || unusable(UnusableRepositoryCode::NoUsableCheck),
         |repository| {
-            let form = refused_form_path(repository, error, typed);
+            let refused = with_parameter(with_code(&form_path(repository), code), parameter);
+            let form = with_what_was_typed(refused, typed);
             see_other(format!("{form}{PROBLEM_SECTION}"))
         },
     )
@@ -117,19 +171,24 @@ pub fn without_a_problem(
 /// wrong; to the **Solution** the **Repository** already is, whether or not it addresses the **Problem**;
 /// or to the first step, naming why.
 pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response {
-    let back_to_the_form =
-        |repository, error: &str| see_other(refused_form_path(repository, error, typed));
+    let back_to_the_form = |repository, refused: RefusedFields| {
+        refused.sent_back(
+            &form_path(repository),
+            SolutionPostingFormPageError::Fields,
+            typed,
+        )
+    };
     match refusal {
-        SolutionRefusal::NoUsableCheck => back_to_the_first_step(NO_USABLE_CHECK),
-        SolutionRefusal::Hidden => back_to_the_first_step(UNAVAILABLE),
-        SolutionRefusal::CapReached(reached) => back_to_the_first_step(&posting_cap_code(*reached)),
+        SolutionRefusal::NoUsableCheck => unusable(UnusableRepositoryCode::NoUsableCheck),
+        SolutionRefusal::Hidden => unusable(UnusableRepositoryCode::Unavailable),
+        SolutionRefusal::CapReached(reached) => posting_cap_reached(*reached),
         SolutionRefusal::Form { repository, error } => {
-            back_to_the_form(repository, &form_refusal_code(error))
+            back_to_the_form(repository, error.as_ref().into())
         }
         SolutionRefusal::TagCapReached {
             repository,
             reached,
-        } => back_to_the_form(repository, &tag_cap_code(*reached)),
+        } => back_to_the_form(repository, (*reached).into()),
         SolutionRefusal::AlreadyAddresses(solution) => already_a_solution(solution),
         SolutionRefusal::AlreadyASolution { solution, .. } => already_a_solution(solution),
     }
@@ -139,11 +198,7 @@ fn form_path(repository: &PublicRepository) -> String {
     format!("{SECOND_STEP}?{}", repository_in_query(repository))
 }
 
-/// The form with an `error` and what was `typed`.
-fn refused_form_path(repository: &PublicRepository, error: &str, typed: &TypedSolution) -> String {
-    with_what_was_typed(format!("{}&error={error}", form_path(repository)), typed)
-}
-
-fn back_to_the_first_step(error: &str) -> Response {
-    see_other(format!("{FIRST_STEP}?error={error}"))
+/// To the first step, told `code` and what travels beside it.
+fn back_to_the_first_step(code: SolutionPostingPageError, parameter: Option<String>) -> Response {
+    see_other(with_parameter(with_code(FIRST_STEP, code), parameter))
 }

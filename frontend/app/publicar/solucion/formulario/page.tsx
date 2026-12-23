@@ -3,7 +3,13 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CheckedRepository } from "@/components/checked-repository";
 import { problemLimitInWords } from "@/components/posting-limits";
-import { SolutionForm } from "@/components/solution-form";
+import { NEW_PROBLEM_ERRORS } from "@/components/new-problem-fields";
+import { PROBLEM_PICKER_ERRORS } from "@/components/problem-picker";
+import {
+  SOLUTION_FIELDS_ERRORS,
+  SolutionForm,
+} from "@/components/solution-form";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   type Problem,
   readPostingState,
@@ -18,9 +24,12 @@ import {
   repositoryIn,
   repositoryUrl,
   SOLUTION_POSTING_PATH,
+  type SolutionPostingFormPageError,
   solutionPostingErrorPath,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
+import { postedBeforeIn, refusedTagIn } from "@/lib/outcome-parameters";
 import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
@@ -34,6 +43,14 @@ import {
   withFilingOf,
 } from "@/lib/solution-form-values";
 import { solutionListPath } from "@/lib/solution-list-address";
+
+// The whole set, which tells an unknown code: the fields of the Solution and the part that asks for
+// the Problem read the same `error`, each against its own part.
+const ERRORS = {
+  ...SOLUTION_FIELDS_ERRORS,
+  ...PROBLEM_PICKER_ERRORS,
+  ...NEW_PROBLEM_ERRORS,
+} as const satisfies OutcomeCopy<SolutionPostingFormPageError, unknown>;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("SolutionPostingFormPage");
@@ -50,10 +67,11 @@ export async function generateMetadata(): Promise<Metadata> {
 // here with what was typed in the query string, under the names of the fields, and the Categories
 // and the Tags are filled in from the Problem picked. A new one is written here too, opened and
 // closed by the same GET; a Member at their cap on Problems is told so in place of its fields, or
-// above them once they typed in them. Whatever leaves
-// nothing to do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden Solution, to the first step, which
-// says so; a Repository that became a Solution since, to its page; and a block or a posting cap,
-// to the first step, which reads it from the API. Checks used up do not: the one made serves.
+// above them once they typed in them or the API refused what they typed. Whatever leaves nothing to
+// do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden
+// Solution, to the first step, which says so; a Repository that became a Solution since, to its
+// page; and a block or a posting cap, to the first step, which reads it from the API. Checks used
+// up do not: the one made serves.
 export default async function SolutionPostingFormPage({
   searchParams,
 }: PageProps<"/publicar/solucion/formulario">) {
@@ -66,21 +84,25 @@ export default async function SolutionPostingFormPage({
     getTranslations("SolutionPostingFormPage"),
   ]);
   const { refusal, repository, solution } = proposal;
-  if (refusal !== null || repository === null) {
-    redirect(solutionPostingErrorPath(refusal ?? "repositorio-vencido"));
-  }
   if (solution !== null) redirect(addressingBlockPath(solution));
+  if (refusal !== null || repository === null) {
+    // Only a step that starts from a Problem answers `ya-atiende`, which this page's set lacks.
+    const why = refusal === "ya-atiende" ? null : refusal;
+    redirect(solutionPostingErrorPath(why ?? "repositorio-vencido"));
+  }
   if (posting.refusal !== null) redirect(SOLUTION_POSTING_PATH);
-  const asked = problemAskedIn(query);
+  const newProblemRefused =
+    readOutcome(NEW_PROBLEM_ERRORS, query.error).copy !== null;
+  const asked = problemAskedIn(query, newProblemRefused);
   const typedProblem = typedProblemIn(query);
   const [picked, duplicate, limit] = await Promise.all([
     visibleProblem(asked.picked),
-    visibleProblem(postNumberIn(fieldIn(query, "numero"))),
+    visibleProblem(postedBeforeIn(query)),
     asked.writing ? problemLimit() : null,
   ]);
   const writing =
     asked.writing &&
-    (limit === null || duplicate !== null || !isBlankProblem(typedProblem));
+    (limit === null || newProblemRefused || !isBlankProblem(typedProblem));
   const typed = typedSolutionIn(query);
   const filledBefore = postNumberIn(fieldIn(query, "filled_from"));
   // A refused form comes back as it was sent, so that it never shows filled in what its sentence
@@ -92,6 +114,7 @@ export default async function SolutionPostingFormPage({
 
   return (
     <main className="page">
+      {readOutcome(ERRORS, query.error).unknown && <UnknownRefusal />}
       <header className="page-header">
         <h1>{t("title")}</h1>
       </header>
@@ -118,9 +141,10 @@ export default async function SolutionPostingFormPage({
           typed: typedProblem,
           limit,
           duplicate,
+          error: query.error,
         }}
-        error={query.error}
-        tag={query.etiqueta}
+        refusal={readOutcome(SOLUTION_FIELDS_ERRORS, query.error).copy}
+        tag={refusedTagIn(query)}
       />
     </main>
   );

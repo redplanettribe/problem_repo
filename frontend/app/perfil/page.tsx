@@ -4,9 +4,12 @@ import { redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   type AvatarSettingRefusal,
   type CurrentMember,
+  type ProfilePageError,
+  type ProfilePageNotice,
   REMOVE_AVATAR_PATH,
   SET_AVATAR_PATH,
 } from "@/lib/api/members";
@@ -14,6 +17,11 @@ import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { publicPageSolutionsPath } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("ProfilePage");
@@ -24,17 +32,20 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// The codes the API sends a refused file back with, each shown in the Avatar's row above the file
-// control. Any other code shows nothing: a block and the caps come from the Member's own read.
-const REFUSALS = {
+// Shown in the Avatar's row above the file control. The block and the caps come from the Member's
+// own read.
+const ERRORS = {
   pesada: "avatar.refused.tooHeavy",
   ilegible: "avatar.refused.unreadable",
   ocupado: "avatar.refused.busy",
-} as const;
+  bloqueado: SHOWN_FROM_STATE,
+  "limite-sitio": SHOWN_FROM_STATE,
+  "limite-diario": SHOWN_FROM_STATE,
+} as const satisfies OutcomeCopy<ProfilePageError>;
 
-function isKnownRefusal(value: unknown): value is keyof typeof REFUSALS {
-  return typeof value === "string" && Object.hasOwn(REFUSALS, value);
-}
+const NOTICES = {
+  "foto-guardada": "avatar.saved",
+} as const satisfies OutcomeCopy<ProfilePageNotice>;
 
 // The sentence that replaces the file control while the read says setting an Avatar would be
 // refused, so the Member is not left to choose a file only to have it refused. The daily cap
@@ -57,14 +68,15 @@ export default async function ProfilePage({
     searchParams,
   ]);
   const publicPage = publicPagePath(member.usernameFolded);
-  // The API sends the browser here with `aviso=foto-guardada` once it set the Avatar.
-  const saved = query.aviso === "foto-guardada";
+  const refusal = readOutcome(ERRORS, query.error);
+  const notice = readOutcome(NOTICES, query.aviso);
 
   return (
     <main className="page">
-      {saved && (
+      {refusal.unknown && <UnknownRefusal />}
+      {notice.copy && (
         <p className="form-status" role="status">
-          {t("avatar.saved")}
+          {t(notice.copy)}
         </p>
       )}
       <header className="page-header">
@@ -87,7 +99,7 @@ export default async function ProfilePage({
         </div>
         <AvatarRow
           member={member}
-          fileRefusal={isKnownRefusal(query.error) ? query.error : undefined}
+          fileError={refusal.copy ? t(refusal.copy) : undefined}
         />
       </dl>
       <p>
@@ -157,15 +169,14 @@ export default async function ProfilePage({
 // API, which answers 303 back here, so they work with no JavaScript.
 async function AvatarRow({
   member,
-  fileRefusal,
+  fileError,
 }: {
   member: CurrentMember;
-  fileRefusal: keyof typeof REFUSALS | undefined;
+  fileError: string | undefined;
 }) {
   const t = await getTranslations("ProfilePage");
   const { avatarKey } = member;
   const closedBy = member.avatarSetting.refusal;
-  const fileError = fileRefusal ? t(REFUSALS[fileRefusal]) : undefined;
 
   return (
     <div>

@@ -33,7 +33,8 @@
 #
 # The Member this run logs in sets an Avatar from /perfil, which their Public page then shows,
 # changes it, removes it and sets it again, the third of the day, so /perfil then says the
-# daily cap; once Blocked, they remove it.
+# daily cap; once Blocked, they remove it. An `error` /perfil does not know shows one generic
+# line at its top, and an `aviso` it does not know shows nothing.
 #
 # "Soluciones" on a Problem's page is read from the seed's Problem 1, which three sample Solutions
 # address, and 5, which none does. The second Member logs in through the block "Proponer una
@@ -1187,10 +1188,65 @@ expect_page '<a href="/entrar?destino=solucion-para-5">Entra para proponer una S
 expect_no_proposing_field nobody
 pass
 
+UNKNOWN_REFUSAL='<p class="form-error" role="alert">No se pudo completar lo que pediste.</p>'
+
+# Opens $1 and checks that it shows the generic refusal above its title, no other, and its form.
+expect_unknown_refusal() {
+    open_page "$1"
+    local above_heading="${E2E_BODY%%<h1>*}" shown="${E2E_BODY%%</footer>*}"
+    [[ "${above_heading}" == *"${UNKNOWN_REFUSAL}"* ]] || fail "$1 shows no generic refusal above its title"
+    [[ "${shown#*"${UNKNOWN_REFUSAL}"}" != *'role="alert"'* ]] || fail "$1 shows a second refusal"
+}
+
+check "the login page, and the code page of a browser that asked for no code, show one generic line at their top for an unknown error"
+expect_unknown_refusal '/entrar?error=no-existe'
+read_form email
+expect_unknown_refusal '/entrar/codigo?error=no-existe'
+expect_page '<a href="/entrar">Pedir un código nuevo</a>' 'link "Pedir un código nuevo"'
+pass
+
+check "the code page of a browser that asked for no code says that the code is from another browser, or no longer works, and with no error leads to /entrar"
+open_page '/entrar/codigo?error=navegador'
+expect_page 'role="alert">Ese código se pidió desde otro navegador.' "sentence of a code from another browser"
+open_page '/entrar/codigo?error=caducado'
+expect_page 'role="alert">Ese código ya no sirve. Pide uno nuevo.</p>' "sentence of a code that no longer works"
+open_page '/entrar/codigo?error=incorrecto'
+[[ "${E2E_PAGE}" == /entrar ]] || fail "/entrar/codigo with no login attempt led to ${E2E_PAGE}"
+pass
+
+check "the login page says the wait of a cap, and one minute when the address was edited or names none"
+for wait in "&minutos=1260:1260 minutos" "&minutos=49:49 minutos" "&minutos=-3:1 minuto" "&minutos=mil:1 minuto" "&horas=3:1 minuto" ":1 minuto"; do
+    open_page "/entrar?error=limite${wait%%:*}"
+    expect_page "Pediste demasiados códigos. Inténtalo de nuevo en ${wait#*:}." "wait of ${wait%%:*}"
+done
+pass
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
-check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
-log_in_new_member "${email}" "${username}" "${seeded_login}"
+check "a new Member logs in through the pill on a Problem's page, told of a code and a Username refused and of an error neither page knows, and lands back on it, having cast nothing"
+ask_for_login_code "${email}" "${seeded_login}"
+expect_unknown_refusal '/entrar/codigo?error=no-existe'
+open_page '/entrar/codigo?aviso=no-existe'
+[[ "${E2E_BODY}" != *'role="status"'* ]] || fail "${E2E_PAGE} shows a notice for an unknown aviso"
+read_form code
+fill code 12345
+press
+expect_location '^/entrar/codigo\?error=formato$'
+follow
+expect_page 'role="alert">El código tiene 6 números.</p>' 'sentence "El código tiene 6 números."'
+type_login_code "${email}"
+expect_unknown_refusal '/entrar/nombre?error=no-existe'
+read_form username
+fill username "a b"
+tick is_15_or_older
+tick accepts_privacy_notice
+press
+expect_location '^/entrar/nombre\?error=espacios&nombre=a%20b$'
+follow
+expect_page 'role="alert">No uses espacios.</p>' 'sentence "No uses espacios."'
+read_form username
+expect_field username "a b"
+pick_username "${username}"
 [[ "${E2E_PAGE}" == "${seeded_page}" ]] ||
     fail "logging in from ${seeded_login} landed on ${E2E_PAGE}, not on ${seeded_page}"
 expect_member_header "" ""
@@ -1232,6 +1288,11 @@ expect_page '<p id="posting-categories-label" class="posting-question">¿De qué
 expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».' 'hint of the Categories'
 # The seed's Tags carried by the most visible posts, of either kind, lead the line.
 expect_page '>Las más usadas: sin respuesta, buses, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
+pass
+
+check "/publicar shows one generic line at its top for an unknown error, over the form"
+expect_unknown_refusal '/publicar?error=no-existe'
+read_form title
 pass
 
 check "a post with no Category ticked comes back to an empty form with \"Elige al menos una categoría.\""
@@ -1878,6 +1939,11 @@ read_problem "${number}"
 expect_filed_under "movilidad seguridad" "\"buses\",\"${TAG}\""
 pass
 
+check "the edit page shows one generic line at its top for a posting cap, which never refuses an edit"
+expect_unknown_refusal "${edit_page}?error=limite-diario&horas=3"
+read_form title
+pass
+
 # The file of the Image the run adds: one of the seed's sample files, drawn for the repository.
 IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
 IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
@@ -1972,6 +2038,22 @@ head -c $((9 * 1000 * 1000)) /dev/zero >"${E2E_TMP}/heavy.jpg"
 read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
 press
 expect_refused pesada "La foto pesa más de 8 MB."
+pass
+
+# The form that adds an Image shows one generic line for an unknown error, and none for a cap, which
+# it shows from the post's read, here with none reached.
+expect_image_form_refusals() {
+    expect_unknown_refusal "${image_form}?error=no-existe"
+    local query
+    for query in error=limite-sitio 'error=limite-primer-dia&horas=3' 'error=limite-diario&horas=24'; do
+        open_page "${image_form}?${query}"
+        [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${image_form}?${query} shows a refusal"
+        read_form file
+    done
+}
+
+check "the form that adds an Image shows one generic line at its top for an unknown error, and none for a cap shown from the Problem's read"
+expect_image_form_refusals
 pass
 
 check "its poster attaches a JPEG with a description, presses \"Subir la foto\" and lands on the Problem, which shows the Image"
@@ -2175,6 +2257,16 @@ avatar_row="${E2E_BODY#*"${AVATAR_LABEL}"}"
 avatar_row="${avatar_row%%name=\"file\"*}"
 [[ "${avatar_row}" == *'<p id="avatar-error" class="form-error" role="alert">No pudimos leer esa imagen. Usa JPG, PNG o WebP.</p>'* ]] ||
     fail "/perfil shows no \"No pudimos leer esa imagen.\" in the row \"Foto de perfil\" above the file control"
+pass
+
+check "/perfil shows one generic line at its top for an unknown error, none for a block shown from the Member's read, and nothing for an unknown aviso"
+expect_unknown_refusal '/perfil?error=no-existe'
+for query in error=bloqueado error=limite-sitio 'error=limite-diario&horas=24' aviso=no-existe; do
+    open_page "/perfil?${query}"
+    shown="${E2E_BODY#*</header>}"
+    shown="${shown%%</footer>*}"
+    [[ "${shown}" != *'role="alert"'* && "${shown}" != *'role="status"'* ]] || fail "/perfil?${query} shows a refusal or a notice"
+done
 pass
 
 # Attaches the Avatar's file on /perfil and presses "Subir la foto" or, with one already,
@@ -2438,6 +2530,17 @@ expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex, nofoll
 expect_outside_link https://github.com/minka-ec/mapa-basura github.com/minka-ec/mapa-basura
 expect_page '<a href="/publicar/solucion">Cambiar</a>' '"Cambiar" back to the first step'
 expect_fact Licencia AGPL-3.0
+pass
+
+check "both steps of posting from a Repository show one generic line at their top for an unknown error, and the first says no limit that passed"
+expect_unknown_refusal '/publicar/solucion?error=no-existe'
+read_form repository
+expect_unknown_refusal "${standalone_form}&error=no-existe&name=Mapa"
+read_form name
+expect_field name "Mapa"
+open_page '/publicar/solucion?error=limite-diario&horas=3'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} says a limit that passed"
+read_form repository
 pass
 
 check "the address of the form with no check of its Repository comes back to /publicar/solucion, which says it lapsed, and leads nobody to log in"
@@ -2872,6 +2975,27 @@ expect_new_problem_typed
 file_under "salud comunidad" "turnos, Filas"
 pass
 
+# Posts the form read last without the part it shows, which the form always says, so only a request made
+# by hand does this.
+press_naming_no_part() {
+    form_has problem_section || fail "${E2E_PAGE} does not say which part it shows"
+    E2E_FORM_VALUES[E2E_FIELD]=""
+    press
+}
+
+check "a request with a Problem picked and a new one that does not say which it shows comes back asking for one of the two, with both as sent"
+press_naming_no_part
+expect_location '&error=problema-doble&.*#problema$'
+follow
+expect_page 'role="alert">Elige un Problema del sitio o escribe uno nuevo, no los dos.</p>' 'sentence that only one Problem may be named'
+expect_problem_search
+expect_typed 2
+expect_new_problem_typed
+[[ "$(count_new_posts)" == 0 ]] || fail "a request with two Problems posted something"
+switch_problem_section "No encuentro el Problema"
+expect_new_problem_fields
+pass
+
 # The seed's Problem 9, which tendera posted.
 check "a new Problem that repeats one tendera posted comes back offering that one, posts nothing, and once taken the Solution is posted for it"
 fill problem_title "Parque sin bancas ni sombra"
@@ -2909,6 +3033,63 @@ expect_notice "Tu Solución fue publicada."
 expect_fact Atiende '>Parque sin bancas ni sombra</a>'
 remove_solution_of "${STANDALONE_REPOSITORY}"
 forget_what_tendera_posted solution
+pass
+
+# Opens the form of tendera's Repository as a refusal with the code and parameters $1 leaves it, with a
+# description of a new Problem typed and, unless $2 names it, no part said to be shown.
+open_refused_form() {
+    open_page "/publicar/solucion/formulario?repositorio=$(url_encode "https://${STANDALONE_REPOSITORY}")&error=$1&problem_description=Descrito${2:-}"
+    read_form where_to_use
+    expect_field problem_description Descrito
+}
+
+check "a new Problem refused in a request that does not say which part it shows comes back with its fields open, what was typed and its sentence"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+file_under "salud comunidad" "turnos, Filas"
+switch_problem_section "No encuentro el Problema"
+fill problem_description "${new_description}"
+press_naming_no_part
+expect_location '&error=problema-titulo&.*#problema$'
+[[ "${E2E_LOCATION}" != *problem_section* ]] || fail "the refusal says which part to show: ${E2E_LOCATION}"
+follow
+expect_new_problem_fields
+expect_page '<p id="new-problem-title-error" class="form-error" role="alert">Escribe un título.</p>' 'sentence that the title is blank'
+read_form where_to_use
+expect_field name "${typed_name}"
+expect_field problem_description "${new_description}"
+expect_filing "salud comunidad" "turnos, Filas"
+[[ "$(count_new_posts)" == 0 ]] || fail "a refused Problem or its Solution was posted"
+pass
+
+check "every other refusal of a new Problem, with no part named, opens its fields and shows its sentence, or the Problem it repeats"
+while IFS='|' read -r code sentence; do
+    open_refused_form "${code}"
+    expect_new_problem_fields
+    expect_page "${sentence}</p>" "sentence of ${code}"
+    [[ "${code}" != problema-duplicado* ]] ||
+        expect_page 'href="/problemas/9-parque-sin-bancas-ni-sombra">Parque sin bancas ni sombra</a>' 'link to the Problem 9'
+done <<'CODES'
+problema-titulo-largo|role="alert">El título tiene más de 120 caracteres.
+problema-descripcion|role="alert">Cuenta el Problema con detalle.
+problema-descripcion-larga|role="alert">La descripción tiene más de 5000 caracteres.
+problema-lugar-largo|role="alert">El lugar tiene más de 80 caracteres.
+problema-duplicado&numero=9|role="alert"><p>Ya publicaste este Problema. Elígelo para tu Solución o cambia lo que escribiste.
+problema-limite-sitio|role="alert">Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.
+problema-limite-minuto|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+problema-limite-primer-dia|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+problema-limite-diario|role="alert">Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.
+CODES
+pass
+
+check "an address that says which part of the form to show opens that one, the last it names, whatever the refusal"
+open_refused_form problema-titulo '&problem_section=search'
+expect_problem_search
+open_refused_form problema-titulo '&problem_section=new&problem_section=search'
+expect_problem_search
+open_refused_form problema '&problem_section=search&problem_section=new'
+expect_new_problem_fields
 pass
 
 check "tendera posts the Solution with a new Problem and lands on its page, which says so, and the list of Problems shows the Problem, filed alike"
@@ -2976,6 +3157,11 @@ expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar o
 read_form where_to_use
 expect_new_problem_typed
 [[ "$(count_new_posts)" == 0 ]] || fail "a Problem past the limit or its Solution was posted"
+# A description too long for the address does not come back, and its refusal is said beside the limit.
+open_page "/publicar/solucion/formulario?repositorio=$(url_encode "https://${STANDALONE_REPOSITORY}")&error=problema-descripcion-larga&incompleto=1"
+expect_new_problem_fields
+expect_page 'role="alert">Ya publicaste varios problemas hoy. Podrás publicar otro en 21 horas.</p>' 'limit of the day with its wait'
+expect_page 'role="alert">La descripción tiene más de 5000 caracteres.</p>' 'sentence that the description is too long'
 forget_what_tendera_posted problem
 browse_as other
 pass
@@ -3101,6 +3287,13 @@ read_form name
 expect_field name "Turnos"
 expect_field description ""
 expect_filing "salud" ""
+pass
+
+check "the second step shows one generic line at its top for an unknown error, with what was typed and the line on recovering a text"
+expect_unknown_refusal "${second_step}&error=limite-diario&horas=3&name=Turnos&incompleto=1"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
 pass
 
 check "an address of Where to use it that is not https comes back with its error under that field"
@@ -3271,6 +3464,15 @@ expect_address_refused 5 'ya-atiende&problema=5' \
     "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
 pass
 
+check "a Solution's page shows one generic line at its top for an unknown error, and nothing for an unknown aviso or a code the API's answer of now contradicts"
+expect_unknown_refusal "${solution_page}?error=no-existe"
+for query in aviso=no-existe error=bloqueado 'error=limite-enlazar-minuto&minutos=1' error=edicion-oculto; do
+    open_page "${solution_page}?${query}"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${E2E_PAGE} shows a notice at its top"
+    [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows a refusal"
+done
+pass
+
 check "a press of the block's form left open after the session ended answers 303 to the login that comes back to it"
 search_another_problem turnos
 read_form problem
@@ -3371,6 +3573,15 @@ expect_withdraw_unavailable
 look_within "${PROPOSING[@]}"
 expect_page 'name="repository"' "field for a Repository's address"
 [[ "${E2E_BODY}" != *aria-invalid* ]] || fail "${E2E_PAGE} marks the field invalid with nothing sent"
+pass
+
+check "a Problem's page shows one generic line at its top for an unknown error, and nothing for an unknown aviso or a code the API's answer of now contradicts"
+expect_unknown_refusal "${second_problem}?error=no-existe"
+for query in aviso=no-existe error=bloqueado 'error=limite-comprobaciones&horas=3'; do
+    open_page "${second_problem}?${query}"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${E2E_PAGE} shows a notice at its top"
+    [[ "${E2E_BODY%%</footer>*}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows a refusal"
+done
 take_session_back
 pass
 
@@ -3453,6 +3664,19 @@ expect_field description "Dice qué farmacia está de turno esta noche."
 expect_filing "salud comunidad" "niñez"
 pass
 
+check "the Solution's edit page shows one generic line at its top for an unknown error, with what was typed and the line on recovering a text, and says when a block was lifted"
+open_page "${solution_page}/editar?error=bloqueado"
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page 'ya no lo está: ahora puedes guardar tus cambios.' 'sentence that the block was lifted'
+[[ "${E2E_BODY}" != *"${UNKNOWN_REFUSAL}"* ]] || fail "${E2E_PAGE} shows the generic refusal for a block"
+expect_unknown_refusal "${solution_page}/editar?error=limite-diario&horas=3&name=Turnos&incompleto=1"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_field name "Turnos"
+open_page "${solution_page}/editar"
+read_form name
+pass
+
 check "its poster saves a new name, Category and Tag and lands on the Solution's new address, which shows them with \"Editado el\""
 solution_name="Farmacias abiertas ${run}"
 fill name "${solution_name}"
@@ -3496,8 +3720,9 @@ for page in editar eliminar; do
 done
 pass
 
-# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, comes back when
-# no reason is picked, and is thanked for on the post's page once one is.
+# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, shows the
+# generic line for an unknown error, comes back when no reason is picked, and is thanked for on the
+# post's page once one is.
 expect_report_taken() {
     open_page "$1"
     look_within "${ACTIONS[@]}"
@@ -3506,6 +3731,7 @@ expect_report_taken() {
     [[ "${E2E_PAGE}" == "$1/reportar" ]] || fail "$1/reportar led to ${E2E_PAGE}"
     expect_page "<legend>$3</legend>" "question \"$3\""
     expect_page "<a href=\"$1\">Cancelar</a>" "\"Cancelar\" back to $1"
+    expect_unknown_refusal "$1/reportar?error=no-existe"
     read_form reason
     press
     expect_location "^$1/reportar\\?error=motivo\$"
@@ -3593,6 +3819,10 @@ expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
 read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
 press
 expect_refused pesada "La imagen pesa más de 8 MB."
+pass
+
+check "the Solution's form shows one generic line at its top for an unknown error, and none for a cap shown from the Solution's read"
+expect_image_form_refusals
 pass
 
 check "its poster adds a JPEG with a description and lands on the Solution, which shows it between the facts and the description, as its Open Graph image"
@@ -3976,6 +4206,14 @@ press_home_pill solutions solucion "?error=voto-bloqueado"
 expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 pass
 
+check "the home page and both lists show one generic line at their top for an unknown error, and nothing for an unknown aviso"
+for page in / /problemas /soluciones; do
+    expect_unknown_refusal "${page}?error=no-existe"
+    open_page "${page}?aviso=no-existe"
+    [[ "${E2E_BODY%%<h1>*}" != *'class="form-'* ]] || fail "${page} shows a notice for an unknown aviso"
+done
+pass
+
 check "a Blocked Member's press of a pill on a Problem's page is refused, and the page says so above the back link"
 open_page "${problem}"
 look_within "${HEADING[@]}"
@@ -4240,8 +4478,9 @@ move_consent() {
     [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
 }
 
-check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar"
+check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar, which shows one generic line at its top for an unknown error"
 move_consent -1
+expect_unknown_refusal '/privacidad/aceptar?error=no-existe'
 for page in / "/?aviso=bienvenida" /problemas; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${page} sent a Member on an older consent to ${E2E_PAGE}"

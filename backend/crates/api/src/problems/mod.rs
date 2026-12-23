@@ -16,8 +16,13 @@
 //! **Report** does: how a request names one, the read that finds it among those anyone may see, the
 //! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
 //! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
-//! **Image** hangs from one the reader sees, and its address on the site; the
-//! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
+//! **Image** hangs from one the reader sees, its address on the site, and the outcome codes of its
+//! page, where the forms about its **Images**, its **Reports** and its **Solutions** lead, and of its
+//! edit page, where a **Blocked** **Member** who sends an **Image** is led, that of a
+//! refused **Vote** and that of an edit of a **Hidden** post, which a **Solution's** page receives
+//! too, and the notices of the
+//! home page, where joining, leaving the site and removing a **Solution** lead too; the
+//! codes of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
 //! of the Tags a post of either kind carries, created and deleted, how a new **Problem** is judged,
 //! stored and logged, which one posted with a **Solution** is too, and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
@@ -39,10 +44,11 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, ListOrderParams, Narrowed, PillPressed, PostingStateResponse, SearchParams,
-    VoteAction, VoteForm, category_refusal_code, log_in_to_vote_first, log_posting_cap,
-    log_problem_posted, post_number, posting_cap_code, problem_number_path, problem_path,
-    problem_refusal_code, public_page_routes, routes, tag_cap_code, tag_refusal,
+    CategoriesCode, CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed,
+    PillPressed, PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode,
+    ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction, VoteCode, VoteForm,
+    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, problem_number_path,
+    problem_path, public_page_routes, routes, tag_in_query, tag_wait_in_query,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

@@ -16,6 +16,7 @@ use domain::members::application::{
 use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, Member, MemberId};
 use domain::problems::CapReached;
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -23,6 +24,10 @@ use uuid::Uuid;
 use super::avatar_outcome;
 use super::login_cookie::login_token;
 use super::login_outcome;
+use super::outcome_codes::{
+    ConsentPageError, LoginCodePageError, LoginCodePageNotice, LoginPageError, ProfilePageError,
+    ProfilePageNotice, UsernamePageError,
+};
 use super::requests::{ConsentForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
 use super::responses::{AvatarSettingResponse, CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
@@ -31,6 +36,7 @@ use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
 use crate::http::redirect::see_other;
+use crate::http::site_pages;
 use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 // Through the Images feature's surface: the cleaner and the cap's read are pictures' business.
 use crate::images::{Cleaning, MeasuredCleaner, avatar_change_cap_reached};
@@ -42,12 +48,26 @@ use crate::members::infrastructure::{
 use crate::members::{CONSENT_VERSION, CurrentMember};
 use crate::solutions;
 
+/// The outcome codes of the feature's pages, which no route returns: a `303` carries one in its
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(
+    ConsentPageError,
+    LoginCodePageError,
+    LoginCodePageNotice,
+    LoginPageError,
+    ProfilePageError,
+    ProfilePageNotice,
+    UsernamePageError
+)))]
+struct OutcomeCodes;
+
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 ///
 /// The upload's own body limit sits above the 10 MiB Next.js forwards, as the Image's does, so
 /// that Rust decides what is too heavy, not axum's 2 MB default.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(set_avatar))
         .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
         .routes(routes!(remove_avatar))
@@ -168,13 +188,13 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 /// it.
 ///
 /// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
-/// `303`. The answer is the same whether or not the address belongs to a Member. When no code
-/// is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
-/// address), `error=limite&minutos=N` (too many codes for the address or the client; another
-/// may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-/// now), then `&destino=` and the destination when the form gave one on the list, so the form
-/// passes it on again. A destination on the list is kept with the login attempt, and the
-/// person is returned to it once logged in; any other is ignored.
+/// `303`. The answer is the same whether or not the address belongs to a Member. The checks run in
+/// this order, and the first that fails answers: what was typed is an email address; the site-wide
+/// cap; the caps on the address and on the client; and the sending itself. When no code is sent,
+/// `Location` is `/entrar` with a code of `LoginPageError` as `error`, the wait as `minutos=<n>`
+/// when the address's or the client's cap refused, and `destino=<code>` when the form gave a
+/// destination on the list, so the form passes it on again. A destination on the list is kept with
+/// the login attempt, and the person is returned to it once logged in; any other is ignored.
 #[utoipa::path(
     post,
     path = "/login/codes",
@@ -185,9 +205,9 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
         (
             status = SEE_OTHER,
             description = "A Login code was sent and `Location` is `/entrar/codigo`, with \
-                           `aviso=reenviado` when it replaces the code this browser already \
-                           had for the address; or none was sent and `Location` is `/entrar` \
-                           with an `error`.",
+                           a code of `LoginCodePageNotice` as `aviso` when it replaces the \
+                           code this browser already had for the address; or none was sent and \
+                           `Location` is `/entrar` with an `error`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),
                 (
@@ -307,15 +327,13 @@ async fn login_attempt(
 ///
 /// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
 /// `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
-/// When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
-/// `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
-/// sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
-/// works, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the
-/// browser's login cookie names a login attempt that is gone, because it was used or cleaned
-/// up) or `error=navegador` (the browser carries no login cookie: the code was asked for from
-/// another one). A right code for an address that is no Member's Login starts no session: the
-/// login attempt becomes a Pending login, held for an hour, and `Location` is
-/// `/entrar/nombre`.
+/// The checks run in this order, and the first that fails answers: the browser carries a login
+/// cookie; what was typed is 6 digits; the login attempt the cookie names is there; its code still
+/// works; and the code is the one that was sent. When one fails, nobody is logged in and `Location`
+/// is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. An attempt that already is a
+/// live Pending login leads to `/entrar/nombre` before its code is judged. A right code for
+/// an address that is no Member's Login starts no session: the login attempt becomes a Pending
+/// login, held for an hour, and `Location` is `/entrar/nombre`.
 #[utoipa::path(
     post,
     path = "/login/attempt/code",
@@ -412,14 +430,16 @@ async fn check_login_code(
 ///
 /// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
 /// `303`. The Member, their Login, their consent to the Privacy notice in force and their
-/// session are stored together, and the Pending login is deleted with them. When nobody
-/// becomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in
-/// `nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the
-/// Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
-/// no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
-/// Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-/// logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
-/// keeps a destination, either one is logged in and `Location` is that destination instead.
+/// session are stored together, and the Pending login is deleted with them. The checks run in this
+/// order, and the first that fails answers. The browser has no live Pending login: `Location` is
+/// `/entrar` with a code of `LoginPageError` as `error`. The address became a Member's Login
+/// meanwhile, from another browser: what was typed is ignored, and the browser is logged in as that
+/// Member. The rest lead to `/entrar/nombre`, with a code of `UsernamePageError` as `error` and the
+/// start of what was typed in `nombre`: the Username breaks a rule, of its characters, of its
+/// length, then of its first and last character; it is reserved or offensive; a box is not ticked;
+/// it is taken or retired. Whoever is logged in, a new Member or that one, is sent to the home
+/// page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
+/// with none.
 #[utoipa::path(
     post,
     path = "/members",
@@ -431,8 +451,8 @@ async fn check_login_code(
         (
             status = SEE_OTHER,
             description = "The person is a Member, logged in, and `Location` is \
-                           `/?aviso=bienvenida`, or `/?aviso=existente` when they already were \
-                           one, or the page of the destination the Pending login keeps \
+                           the home page with an `aviso`, whether they became one now or already \
+                           were, or the page of the destination the Pending login keeps \
                            (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, \
                            `/problemas/<number>`, `/problemas/<number>#proponer`, \
                            `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); \
@@ -570,9 +590,9 @@ async fn cancel_pending_login(
 /// answer but a malformed or cross-site request is a `303`. The version in force and the
 /// moment are recorded in place of the consent the Member gave before, and `GET /me` then
 /// answers `consentIsCurrent: true`. A Member whose consent already is to the version in force
-/// keeps the date they consented. When the box is not ticked nothing is recorded and
-/// `Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes
-/// and `Location` is `/entrar`.
+/// keeps the date they consented. The checks run in this order, and nothing is recorded when one
+/// fails: nobody is logged in, and `Location` is `/entrar`; the box is not ticked, and it is
+/// `/privacidad/aceptar` with a code of `ConsentPageError` as `error`.
 #[utoipa::path(
     post,
     path = "/me/consent",
@@ -585,7 +605,7 @@ async fn cancel_pending_login(
             status = SEE_OTHER,
             description = "The Member's consent is to the Privacy notice in force and \
                            `Location` is `/`; or the box is not ticked, and `Location` is \
-                           `/privacidad/aceptar?error=casilla`; or nobody is logged in, and \
+                           `/privacidad/aceptar` with an `error`; or nobody is logged in, and \
                            `Location` is `/entrar`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
@@ -645,8 +665,8 @@ async fn accept_privacy_notice(
 /// on every device, and every login attempt, Pending login and record of a sent Login code
 /// for their address are deleted; their Username is retired, so nobody can take it again,
 /// and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-/// its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
-/// logged in nothing changes and `Location` is `/entrar`.
+/// its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
+/// `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
 #[utoipa::path(
     post,
     path = "/me/leave",
@@ -657,7 +677,7 @@ async fn accept_privacy_notice(
         (
             status = SEE_OTHER,
             description = "The Member left the site, both cookies are cleared and `Location` \
-                           is `/?aviso=despedida`; or nobody is logged in, and `Location` is \
+                           is the home page with an `aviso`; or nobody is logged in, and `Location` is \
                            `/entrar`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),
@@ -710,15 +730,13 @@ async fn leave_the_site(
 /// centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
 /// and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
 /// `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
-/// `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
-/// 8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
-/// it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
-/// `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
-/// `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
-/// `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
-/// counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
-/// and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
-/// outcome, the sizes in and out and the time the decode took, never the file's name.
+/// `/privacidad/aceptar`. The rest lead to `/perfil`, with a code of `ProfilePageError` as
+/// `error`: the Member is Blocked; the file is refused; the whole site's cap on uploads is
+/// reached; the Member's own cap on changes is, with the wait rounded up as `minutos=<n>` or
+/// `horas=<n>`. A refused file counts toward no cap. Set, the old Avatar's address answers `404`
+/// and its object is deleted, and `Location` is `/perfil` with a code of `ProfilePageNotice` as
+/// `aviso`. The log line of an upload holds its outcome, the sizes in and out and the time the
+/// decode took, never the file's name.
 #[utoipa::path(
     post,
     path = "/me/avatar",
@@ -729,9 +747,10 @@ async fn leave_the_site(
     responses(
         (
             status = SEE_OTHER,
-            description = "The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; \
-                           or it was refused and `Location` is the login page, the page that \
-                           asks to accept the Privacy notice, or `/perfil` with an `error`.",
+            description = "The Avatar was set, and `Location` is `/perfil` with an `aviso` of \
+                           `ProfilePageNotice`; or it was refused and `Location` is the login \
+                           page, the page that asks to accept the Privacy notice, or `/perfil` \
+                           with an `error` of `ProfilePageError`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
         (
@@ -767,7 +786,7 @@ async fn set_avatar(
     } = read_upload(multipart).await?;
     let Some(CurrentMember(member)) = member else {
         log_avatar_upload(None, "logged-out", file_bytes, None);
-        return Ok(avatar_outcome::log_in_first());
+        return Ok(site_pages::log_in_first(None));
     };
     let request = SetAvatarRequest {
         member: &member,
@@ -807,9 +826,9 @@ async fn set_avatar(
             }
             Ok(avatar_outcome::saved())
         }
-        Err(SetAvatarError::ConsentNotCurrent) => Ok(avatar_outcome::accept_privacy_notice_first()),
+        Err(SetAvatarError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
         Err(SetAvatarError::Blocked) => Ok(avatar_outcome::blocked()),
-        Err(SetAvatarError::NoMember) => Ok(avatar_outcome::log_in_first()),
+        Err(SetAvatarError::NoMember) => Ok(site_pages::log_in_first(None)),
         Err(SetAvatarError::CapReached(reached)) => Ok(avatar_outcome::cap_reached(reached)),
         Err(SetAvatarError::Refused(refusal)) => Ok(avatar_outcome::refused(refusal)),
         // The store logged why; to the browser it is the site's failure, as storage's is.
@@ -899,7 +918,7 @@ async fn remove_avatar(
     member: Option<CurrentMember>,
 ) -> Result<Response, AppError> {
     let Some(CurrentMember(member)) = member else {
-        return Ok(avatar_outcome::log_in_first());
+        return Ok(site_pages::log_in_first(None));
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let member_id = member.id();

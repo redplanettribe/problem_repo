@@ -1,4 +1,5 @@
 import type { components, paths } from "../api-types";
+import { ADDRESSING_SOLUTION } from "../outcome-parameters";
 import { api } from "./client";
 import {
   type Category,
@@ -36,6 +37,46 @@ export type ProblemSolution = components["schemas"]["ProblemSolution"];
 export type ProposingState = components["schemas"]["ProposingState"];
 /** Why the Member asking may propose no Solution now: a block or a limit. */
 export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
+/** The outcome codes that refuse a step of proposing a Solution at the block of a Problem's page. */
+export type ProposingCode = components["schemas"]["ProposingCode"];
+/** The outcome codes the API sends the browser to the second step with, as `error`. */
+export type ProposalPageError = components["schemas"]["ProposalPageError"];
+/** The same, to a Solution's edit page. */
+export type SolutionEditPageError =
+  components["schemas"]["SolutionEditPageError"];
+/** The same, to the first step of posting a Solution from its Repository. */
+export type SolutionPostingPageError =
+  components["schemas"]["SolutionPostingPageError"];
+/** The same, to the form it leads to. */
+export type SolutionPostingFormPageError =
+  components["schemas"]["SolutionPostingFormPageError"];
+/** Why what a form of a Solution holds was refused, a group of codes the set of every such form nests. */
+export type SolutionFieldsCode = components["schemas"]["SolutionFieldsCode"];
+/** Why the new Problem written in a Solution's form was refused, a group SolutionPostingFormPageError
+ * nests. */
+export type NewProblemCode = components["schemas"]["NewProblemCode"];
+/** Those of a rule a Solution's text breaks, a group SolutionFieldsCode nests. */
+export type SolutionTextCode = components["schemas"]["SolutionTextCode"];
+/** Why the check of a Repository was refused, a group the first steps nest. */
+export type RepositoryCheckCode = components["schemas"]["RepositoryCheckCode"];
+/** Why a Repository checked before cannot be posted, a group the first steps nest too. */
+export type UnusableRepositoryCode =
+  components["schemas"]["UnusableRepositoryCode"];
+/** Why the second step cannot go on, UnusableRepositoryCode included, which the step's read answers
+ * too. */
+export type ProposalRefusal = components["schemas"]["ProposalRefusal"];
+/** The caps on saying that a Solution addresses a Problem, another. */
+export type StatementCapCode = components["schemas"]["StatementCapCode"];
+/** The outcome codes that refuse "Quitar de este Problema". */
+export type WithdrawalCode = components["schemas"]["WithdrawalCode"];
+/** The outcome codes the API sends the browser to a Solution's page with, as `error` and `aviso`. */
+export type SolutionPageError = components["schemas"]["SolutionPageError"];
+export type SolutionPageNotice = components["schemas"]["SolutionPageNotice"];
+/** Those that refuse a Problem picked at the block of that page, a group of codes it nests. */
+export type AddressingCode = components["schemas"]["AddressingCode"];
+/** Why the Problem chosen on the site for a Solution was refused, another, which the form that
+ * starts from a Repository receives too. */
+export type ProblemChoiceCode = components["schemas"]["ProblemChoiceCode"];
 /** What the second step of proposing a Solution shows, or why it cannot go on. */
 export type Proposal = components["schemas"]["Proposal"];
 /** Whether the Member asking may post a Solution that starts from its Repository, the wait until
@@ -77,7 +118,9 @@ export const SOLUTION_POSTING_FORM_PATH = "/publicar/solucion/formulario";
 export const SOLUTION_POSTING_PATH = "/publicar/solucion";
 
 /** That page with the outcome code it is to tell of, as the API's own 303 writes it. */
-export function solutionPostingErrorPath(error: string): string {
+export function solutionPostingErrorPath(
+  error: SolutionPostingPageError,
+): string {
   return `${SOLUTION_POSTING_PATH}?${new URLSearchParams({ error }).toString()}`;
 }
 
@@ -122,14 +165,18 @@ export function withdrawStatementPath(
 
 /**
  * The block "Proponer una Solución" on a Problem's page, the first step, with the outcome code
- * it is to tell of, if any, as the API's own 303 writes it.
+ * it is to tell of, if any, and the number of the Solution that code is about, as the API's own 303
+ * writes them.
  */
 export function proposingBlockPath(
   problem: { number: number; slug: string },
-  outcome?: Record<string, string>,
+  outcome?: { error: ProposingCode; solution?: number },
 ): string {
-  const query = outcome ? `?${new URLSearchParams(outcome).toString()}` : "";
-  return `${problemPath(problem)}${query}#proponer`;
+  if (!outcome) return `${problemPath(problem)}#proponer`;
+  const { error, solution } = outcome;
+  const query = new URLSearchParams({ error });
+  if (solution !== undefined) query.set(ADDRESSING_SOLUTION, String(solution));
+  return `${problemPath(problem)}?${query.toString()}#proponer`;
 }
 
 /**

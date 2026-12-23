@@ -8,6 +8,7 @@
 //! adapters; nothing flows the other way.
 
 mod image_outcome;
+mod outcome_codes;
 mod requests;
 mod responses;
 mod routes;

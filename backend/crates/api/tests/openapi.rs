@@ -310,12 +310,12 @@ fn the_proposals_read_needs_a_member_and_carries_the_repository_or_why_there_is_
         json!(["number", "name", "slug", "excerpt"])
     );
     assert_eq!(
-        schemas["ProposalRefusal"]["enum"],
-        json!([
+        codes(&document, &schemas["ProposalRefusal"]),
+        [
             "repositorio-vencido",
-            "ya-atiende",
-            "solucion-no-disponible"
-        ])
+            "solucion-no-disponible",
+            "ya-atiende"
+        ]
     );
     assert_eq!(
         schemas["Repository"]["required"],
@@ -1617,5 +1617,389 @@ fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holdi
     assert_eq!(
         schemas["SolutionSitemapEntry"]["required"],
         json!(["number", "slug", "updatedAt"])
+    );
+}
+
+/// The codes `schema` can be, those of the enums nested in it included, each as often as it is
+/// stated.
+fn codes(document: &Value, schema: &Value) -> Vec<String> {
+    if let Some(reference) = schema["$ref"].as_str() {
+        let nested = document.pointer(reference.trim_start_matches('#'));
+        return codes(document, nested.expect("a $ref names a schema"));
+    }
+    if let Some(nested) = schema["oneOf"].as_array() {
+        return nested
+            .iter()
+            .flat_map(|schema| codes(document, schema))
+            .collect();
+    }
+    let stated = schema["enum"].as_array().expect("a set holds only enums");
+    stated
+        .iter()
+        .map(|code| code.as_str().expect("a code is a string").to_owned())
+        .collect()
+}
+
+/// Every set of outcome codes a page of the site can receive, by the name of its schema, which
+/// ends in `PageError` or `PageNotice` (ADR 0028).
+fn page_sets(document: &Value) -> Vec<(String, Vec<String>)> {
+    let schemas = document["components"]["schemas"].as_object().unwrap();
+    schemas
+        .iter()
+        .filter(|(name, _)| name.ends_with("PageError") || name.ends_with("PageNotice"))
+        .map(|(name, schema)| (name.clone(), codes(document, schema)))
+        .collect()
+}
+
+/// The codes `stated` holds more than once.
+fn repeated(mut stated: Vec<String>) -> Vec<String> {
+    stated.sort_unstable();
+    let mut repeated: Vec<String> = stated
+        .windows(2)
+        .filter(|pair| pair[0] == pair[1])
+        .map(|pair| pair[0].clone())
+        .collect();
+    repeated.dedup();
+    repeated
+}
+
+#[test]
+fn no_outcome_code_is_stated_twice_within_one_pages_set() {
+    let sets = page_sets(&document());
+
+    assert!(!sets.is_empty());
+    for (page, stated) in sets {
+        assert_eq!(repeated(stated), [""; 0], "{page}");
+    }
+}
+
+#[test]
+fn a_code_two_nested_enums_state_is_found_as_repeated() {
+    let document = json!({ "components": { "schemas": {
+        "SomePageError": { "oneOf": [
+            { "$ref": "#/components/schemas/TextCode" },
+            { "$ref": "#/components/schemas/CapCode" },
+        ] },
+        "TextCode": { "type": "string", "enum": ["titulo", "limite"] },
+        "CapCode": { "type": "string", "enum": ["limite"] },
+    } } });
+
+    let sets = page_sets(&document);
+
+    assert_eq!(sets.len(), 1);
+    assert_eq!(repeated(sets[0].1.clone()), ["limite"]);
+}
+
+#[test]
+fn the_profile_pages_outcome_codes_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("ProfilePageError"),
+        [
+            "pesada",
+            "ilegible",
+            "ocupado",
+            "bloqueado",
+            "limite-sitio",
+            "limite-diario"
+        ]
+    );
+    assert_eq!(set("ProfilePageNotice"), ["foto-guardada"]);
+}
+
+#[test]
+fn the_outcome_codes_of_logging_in_and_of_consent_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("LoginPageError"),
+        ["correo", "limite", "cerrado", "caducado"]
+    );
+    assert_eq!(
+        set("LoginCodePageError"),
+        ["navegador", "formato", "incorrecto", "caducado"]
+    );
+    assert_eq!(set("LoginCodePageNotice"), ["reenviado"]);
+    assert_eq!(
+        set("UsernamePageError"),
+        [
+            "corto",
+            "largo",
+            "espacios",
+            "caracteres",
+            "inicio",
+            "final",
+            "ocupado",
+            "casillas"
+        ]
+    );
+    assert_eq!(set("ConsentPageError"), ["casilla"]);
+}
+
+#[test]
+fn the_posting_and_edit_pages_share_their_codes_but_the_posting_caps() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let shared = [
+        "titulo",
+        "titulo-largo",
+        "descripcion",
+        "descripcion-larga",
+        "lugar-largo",
+        "categoria",
+        "categorias-demasiadas",
+        "categoria-otro",
+        "etiqueta-forma",
+        "etiqueta-no-disponible",
+        "etiquetas-demasiadas",
+        "limite-etiquetas",
+        "bloqueado",
+        "duplicado",
+    ];
+    let posting_caps = [
+        "limite-sitio",
+        "limite-minuto",
+        "limite-primer-dia",
+        "limite-diario",
+    ];
+
+    assert_eq!(set("ProblemEditPageError"), shared);
+    assert_eq!(
+        set("PostingPageError"),
+        [shared.as_slice(), &posting_caps].concat()
+    );
+}
+
+#[test]
+fn the_home_page_and_the_lists_are_told_of_a_refused_vote_and_the_home_page_of_what_was_done() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(set("HomePageError"), ["voto-bloqueado"]);
+    assert_eq!(set("PostListPageError"), ["voto-bloqueado"]);
+    assert_eq!(
+        set("HomePageNotice"),
+        [
+            "bienvenida",
+            "existente",
+            "despedida",
+            "problema-eliminado",
+            "solucion-eliminada"
+        ]
+    );
+}
+
+#[test]
+fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("ImagePageError"),
+        [
+            "descripcion-larga",
+            "pesada",
+            "ilegible",
+            "ocupado",
+            "limite-sitio",
+            "limite-primer-dia",
+            "limite-diario"
+        ]
+    );
+    assert_eq!(
+        set("ReportPageError"),
+        ["motivo", "largo", "correo", "limite"]
+    );
+}
+
+#[test]
+fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    let proposing = [
+        "bloqueado",
+        "repositorio-otro-sitio",
+        "limite-comprobaciones",
+        "repositorio-no-encontrado",
+        "repositorio-sin-respuesta",
+        "repositorio-vencido",
+        "solucion-no-disponible",
+        "ya-atiende",
+        "limite-enlazar-minuto",
+        "limite-enlazar-primer-dia",
+        "limite-enlazar-diario",
+        "limite-sitio",
+        "limite-minuto",
+        "limite-primer-dia",
+        "limite-diario",
+    ];
+    let other_blocks = [
+        "voto-bloqueado",
+        "desenlazar-no-disponible",
+        "desenlazar-ajena",
+        "desenlazar-ultima",
+        "edicion-oculto",
+    ];
+    assert_eq!(
+        set("ProblemPageError"),
+        [proposing.as_slice(), &other_blocks].concat()
+    );
+    assert_eq!(
+        set("ProblemPageNotice"),
+        [
+            "publicado",
+            "editado",
+            "reporte",
+            "foto-agregada",
+            "foto-eliminada",
+            "solucion-publicada",
+            "solucion-enlazada",
+            "solucion-desenlazada"
+        ]
+    );
+}
+
+#[test]
+fn a_solutions_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+
+    assert_eq!(
+        set("SolutionPageError"),
+        [
+            "problema",
+            "problema-no-disponible",
+            "bloqueado",
+            "ya-atiende",
+            "limite-enlazar-minuto",
+            "limite-enlazar-primer-dia",
+            "limite-enlazar-diario",
+            "voto-bloqueado",
+            "edicion-oculto",
+        ]
+    );
+    assert_eq!(
+        set("SolutionPageNotice"),
+        [
+            "reporte",
+            "editado",
+            "solucion-publicada",
+            "solucion-y-problema-publicados",
+            "imagen-agregada",
+            "imagen-eliminada",
+            "solucion-enlazada"
+        ]
+    );
+}
+
+#[test]
+fn proposing_a_solution_and_editing_one_share_the_codes_of_the_form_but_the_block() {
+    let sets = page_sets(&document());
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let shared = [
+        "nombre",
+        "nombre-largo",
+        "descripcion",
+        "descripcion-larga",
+        "uso-espacios",
+        "uso-https",
+        "uso-credenciales",
+        "uso-ip",
+        "uso-dominio",
+        "uso-largo",
+        "categoria",
+        "categorias-demasiadas",
+        "categoria-otro",
+        "etiqueta-forma",
+        "etiqueta-no-disponible",
+        "etiquetas-demasiadas",
+        "limite-etiquetas",
+    ];
+
+    assert_eq!(set("ProposalPageError"), shared);
+    assert_eq!(
+        set("SolutionEditPageError"),
+        [shared.as_slice(), &["bloqueado"]].concat()
+    );
+}
+
+#[test]
+fn posting_a_solution_from_its_repository_states_the_codes_of_a_new_problem_in_full() {
+    let document = document();
+    let sets = page_sets(&document);
+    let set = |name: &str| {
+        let (_, codes) = sets.iter().find(|(set, _)| set == name).unwrap();
+        codes.clone()
+    };
+    let new_problem = [
+        "problema-doble",
+        "problema-titulo",
+        "problema-titulo-largo",
+        "problema-descripcion",
+        "problema-descripcion-larga",
+        "problema-lugar-largo",
+        "problema-duplicado",
+        "problema-limite-sitio",
+        "problema-limite-minuto",
+        "problema-limite-primer-dia",
+        "problema-limite-diario",
+    ];
+
+    assert_eq!(
+        set("SolutionPostingPageError"),
+        [
+            "bloqueado",
+            "repositorio-otro-sitio",
+            "limite-comprobaciones",
+            "repositorio-no-encontrado",
+            "repositorio-sin-respuesta",
+            "repositorio-vencido",
+            "solucion-no-disponible",
+            "limite-sitio",
+            "limite-minuto",
+            "limite-primer-dia",
+            "limite-diario",
+        ]
+    );
+    let schemas = &document["components"]["schemas"];
+    assert_eq!(codes(&document, &schemas["NewProblemCode"]), new_problem);
+    assert_eq!(
+        set("SolutionPostingFormPageError"),
+        [
+            codes(&document, &schemas["SolutionFieldsCode"]),
+            ["problema", "problema-no-disponible"]
+                .map(str::to_owned)
+                .to_vec(),
+            new_problem.map(str::to_owned).to_vec(),
+        ]
+        .concat()
     );
 }

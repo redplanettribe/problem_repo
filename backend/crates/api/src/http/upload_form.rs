@@ -4,6 +4,8 @@
 use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
 use domain::images::application::CleaningRefusal;
+use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::http::error::AppError;
 
@@ -11,6 +13,30 @@ use crate::http::error::AppError;
 /// Next.js forwards at most, so that a file too heavy is refused by the cleaner, with its own
 /// sentence, rather than by axum's 2 MB default (spec #281, "What is accepted").
 pub const UPLOAD_BODY_MAX: usize = 12 * 1024 * 1024;
+
+/// Why the file of a form that uploads a picture was not kept.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum PictureCode {
+    /// It weighs over 8 MB, claims over 50 megapixels, or its part never ended: a body cut short.
+    #[serde(rename = "pesada")]
+    TooHeavy,
+    /// It is no picture the site reads.
+    #[serde(rename = "ilegible")]
+    Unreadable,
+    /// Too many files are being cleaned at once.
+    #[serde(rename = "ocupado")]
+    Busy,
+}
+
+impl From<CleaningRefusal> for PictureCode {
+    fn from(refusal: CleaningRefusal) -> Self {
+        match refusal {
+            CleaningRefusal::TooHeavy => Self::TooHeavy,
+            CleaningRefusal::Unreadable => Self::Unreadable,
+            CleaningRefusal::Busy => Self::Busy,
+        }
+    }
+}
 
 /// What the form sent, read to the end of the body.
 pub struct UploadForm {

@@ -21,6 +21,10 @@ use uuid::Uuid;
 use super::address::post_number;
 use super::edit_outcome;
 use super::narrowed::Narrowed;
+use super::outcome_codes::{
+    HomePageError, HomePageNotice, PostListPageError, PostingPageError, ProblemEditPageError,
+    ProblemPageError, ProblemPageNotice,
+};
 use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
@@ -29,11 +33,11 @@ use super::responses::{
     ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
     ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
-use super::vote_outcome;
 use super::voting::{PillPressed, VoteAction};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::http::site_pages;
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
@@ -52,9 +56,25 @@ const POPULAR_TAGS_MAX: i64 = 20;
 #[openapi(components(schemas(ProblemListItemResponse)))]
 struct NamedSchemas;
 
+/// The outcome codes the feature's pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028).
+#[derive(OpenApi)]
+#[openapi(components(schemas(
+    HomePageError,
+    HomePageNotice,
+    PostListPageError,
+    PostingPageError,
+    ProblemEditPageError,
+    ProblemPageError,
+    ProblemPageNotice
+)))]
+struct OutcomeCodes;
+
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::with_openapi(NamedSchemas::openapi())
+    let mut schemas = NamedSchemas::openapi();
+    schemas.merge(OutcomeCodes::openapi());
+    OpenApiRouter::with_openapi(schemas)
         .routes(routes!(list, post_problem))
         .routes(routes!(read))
         .routes(routes!(search))
@@ -537,39 +557,26 @@ async fn posting_state(
 /// The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or
 /// cross-site request is a `303`. The title and the Place are stored trimmed, with each run of
 /// whitespace made one space; the description trimmed, with its line endings made `\n` and runs of
-/// blank lines made one; a blank Place is no Place. The checks run in this order, and the first
-/// that fails answers. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's
-/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked:
-/// `/publicar?error=bloqueado`. What was typed breaks a rule: `/publicar?error=` `titulo` (blank
-/// title), `titulo-largo` (over 120 characters), `descripcion` (blank description),
-/// `descripcion-larga` (over 5,000 characters) or `lugar-largo` (Place over 80 characters). The
-/// Categories ticked break a rule, a slug the list does not hold counting as not ticked:
-/// `categoria` (none), `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with
-/// another). The Tags break a rule, once split on commas, cleaned as the title is, empty ones
-/// dropped and repeats that differ only in capitals or accents merged into the first:
-/// `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
-/// spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40
-/// characters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or
-/// merged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,
-/// once each Tag a maintainer merged into another is read as that one). No Tags at all is no
-/// refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
-/// whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
-/// another is stored as that one, silently, and creates nothing. The Member already posted a
-/// Problem with the same title and description, as stored, that is still on the site, a Hidden one
-/// included, and whatever its Place: within the last 10 minutes, the post is answered as a success
-/// that leads to that Problem; before that, `Location` is
-/// `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in
-/// a rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour
-/// or 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,
-/// `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
-/// `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries
-/// the wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`
-/// otherwise. Last, the Tags the post would create, those nobody has used, would take the Member
-/// past 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was
-/// removed: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a
-/// Tag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,
-/// `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed
-/// to the Operator as a warning, and a failed email changes nothing.
+/// blank lines made one; a blank Place is no Place. The Tags are split on commas and cleaned as the
+/// title is, empty ones dropped and repeats that differ only in capitals or accents merged into the
+/// first; no Tags at all is no refusal. A Tag nobody has used comes into being with the post; one
+/// that exists is reused, whatever spelling was typed, and keeps the display form it has; one a
+/// maintainer merged into another is stored as that one, silently, and creates nothing.
+///
+/// The checks run in this order, and the first that fails answers; nothing is stored on any
+/// refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's consent is
+/// to an older Privacy notice: it is `/privacidad/aceptar`. Every later one leads back to
+/// `/publicar` with an `error` of `PostingPageError`: the Member is Blocked; the text breaks a
+/// rule; the Categories do; the Tags do; the Member already posted the same Problem, whose number
+/// travels as `numero`, unless it was within the last 10 minutes, when the post is answered as a
+/// success that leads to that Problem; a posting cap is reached, the whole site's first; and last,
+/// the Tags the post would create pass the cap on new ones. The first Tag out of shape or refused
+/// travels as `etiqueta`, percent-encoded and cut to 40 characters, and the wait of a cap, rounded
+/// up, as `minutos` under an hour and `horas` otherwise, always `horas` for the one on new Tags.
+///
+/// A Problem posted is answered with its page, `/problemas/<number>-<slug>`, with an `aviso` of
+/// `ProblemPageNotice`; the one that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email
+/// changes nothing.
 #[utoipa::path(
     post,
     path = "",
@@ -581,7 +588,7 @@ async fn posting_state(
         (
             status = SEE_OTHER,
             description = "The Problem was posted, or the same one was moments before, and \
-                           `Location` is its page with `aviso=publicado`; or the post was \
+                           `Location` is its page with an `aviso`; or the post was \
                            refused and `Location` is the login page, the page that asks to \
                            accept the Privacy notice, or the form with an `error`.",
             headers(("Location" = String, description = "The page of the site to show next")),
@@ -695,7 +702,7 @@ pub fn log_posting_cap(member_id: MemberId, reached: CapReached) {
 /// Logs why a post was refused, where it helps, and sends the browser back.
 fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Response, AppError> {
     match refused {
-        PostProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        PostProblemError::ConsentNotCurrent => Ok(site_pages::accept_privacy_notice_first()),
         PostProblemError::Blocked => {
             tracing::info!(%member_id, "a Blocked Member's Problem was refused");
             Ok(posting_outcome::blocked())
@@ -728,26 +735,24 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
 /// the Problem edited and moves its last change; a change to the Categories or the Tags alone is an
 /// edit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the
 /// last Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock
-/// once it has Votes and no posting cap, and the last save wins. The checks run in this order, and
-/// the first that fails answers; nothing is written on any refusal. Nobody is logged in: `Location`
-/// is `/entrar?destino=problema-<number>`. The Member's consent is to an older Privacy notice: it
-/// is `/privacidad/aceptar`. The Member is Blocked: the edit page,
-/// `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
-/// Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
-/// anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-/// `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's
-/// `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
-/// `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
-/// `etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or
-/// `etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories
-/// existed is filed under none, so its edit is refused with `categoria` until one is ticked. The
-/// Member posted another Problem with the same title and description, as stored, that is still on
-/// the site, a Hidden one included, whatever its Place and however it is filed: the edit page with
-/// `error=duplicado&numero=<number>`. The Tags the edit would create take the Member past 20 new
-/// Tags in a day, as for posting: the edit page with `error=limite-etiquetas&horas=<n>`. Saved, or
-/// the form once cleaned is exactly what is stored, the Categories and Tags compared as sets and a
-/// Tag whatever its capitals or accents, which writes nothing and marks nothing: the Problem's
-/// page, its slug from the title now stored, with `aviso=editado`.
+/// once it has Votes and no posting cap, and the last save wins.
+///
+/// The checks run in this order, and the first that fails answers; nothing is written on any
+/// refusal. Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's
+/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
+/// edit page. No Problem this Member posted has the number: `/problemas/<number>`, which shows the
+/// Problem if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its
+/// page with an `error` of `ProblemPageError`. Every later one leads to the edit page: the text breaks a
+/// rule; the Categories do, as those of a Problem posted before Categories existed, filed under
+/// none, until one is ticked; the Tags do; the Member posted another Problem with the same title
+/// and description; and last, the Tags the edit would create pass the cap on new ones.
+///
+/// The edit page is `/problemas/<number>-<slug>/editar`, by the number and slug as stored, with an
+/// `error` of `ProblemEditPageError` and, beside it, what travels with the same code of a post.
+///
+/// Saved, or the form once cleaned is exactly what is stored, the Categories and Tags compared as
+/// sets and a Tag whatever its capitals or accents, which writes nothing and marks nothing: the
+/// Problem's page, its slug from the title now stored, with an `aviso` of `ProblemPageNotice`.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -760,7 +765,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         (
             status = SEE_OTHER,
             description = "The edit was saved, or changed nothing, and `Location` is the \
-                           Problem's page with `aviso=editado`; or it was refused and \
+                           Problem's page with an `aviso`; or it was refused and \
                            `Location` is the login page, the page that asks to accept the \
                            Privacy notice, the edit page with an `error`, the Problem's page \
                            with an `error`, or `/problemas/<number>`.",
@@ -847,7 +852,7 @@ async fn answer_edit_refused(
     refused: EditProblemError,
 ) -> Result<Response, AppError> {
     match refused {
-        EditProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        EditProblemError::ConsentNotCurrent => Ok(site_pages::accept_privacy_notice_first()),
         EditProblemError::Blocked => {
             // Their id alone, as for posting and voting.
             tracing::info!(%member_id, "a Blocked Member's edit was refused");
@@ -927,9 +932,10 @@ async fn at_stored_title(
 /// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
 /// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
 /// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
-/// pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
-/// has the number, as when it is Hidden, even to the Member who posted it: it is
-/// `/problemas/<number>`, which renders the `404` page.
+/// pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError`,
+/// `PostListPageError` and `ProblemPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
+/// to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page, and
+/// where a Blocked Member who pressed the pill on the Problem's own page is led too.
 #[utoipa::path(
     post,
     path = "/{number}/vote",
@@ -1056,7 +1062,7 @@ async fn vote(
     let post = PostNumber::problem(number);
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
-        return Ok(vote_outcome::log_in_first(post));
+        return Ok(site_pages::log_in_to_return_to(post));
     };
     let Form(form) = form?;
     let pressed = PillPressed::new(member, post, &form);
@@ -1088,11 +1094,12 @@ async fn vote(
 /// number is never given again; its address answers the `404` of a number never assigned from then
 /// on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
 /// Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-/// removed it a moment before, as when the button is pressed twice: `Location` is
-/// `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
-/// Problem this Member posted has the number, as when someone else posted it or it was removed long
-/// enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
-/// if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
+/// removed it a moment before, as when the button is pressed twice: `Location` is the home page,
+/// `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
+/// `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
+/// someone else posted it or it was removed long enough ago that its record no longer names them:
+/// `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
+/// otherwise. Nothing changes on any refusal.
 #[utoipa::path(
     post,
     path = "/{number}/remove",
@@ -1104,7 +1111,7 @@ async fn vote(
         (
             status = SEE_OTHER,
             description = "The Problem was removed, or already was by this Member, and \
-                           `Location` is the list with `aviso=problema-eliminado`; or nothing \
+                           `Location` is the home page with an `aviso`; or nothing \
                            changed and `Location` is the login page or `/problemas/<number>`.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),

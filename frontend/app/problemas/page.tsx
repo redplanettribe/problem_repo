@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/empty-state";
 import { ListFrame } from "@/components/list-frame";
+import { ListRefusal } from "@/components/list-refusal";
 import { ProblemList } from "@/components/problem-list";
-import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listCategories } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { isNarrowed, listOf, listPath, votedInList } from "@/lib/list-address";
@@ -70,9 +70,6 @@ export default async function ProblemListPage({
     currentMemberWithCurrentConsent(),
   ]);
   const narrowed = isNarrowed(view);
-  // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
-  // press of a pill. A Vote cast or withdrawn has no notice: the pill's new state and count say it.
-  const voteBlocked = member !== null && query.error === "voto-bloqueado";
   return (
     <ListFrame
       post="Problem"
@@ -83,7 +80,7 @@ export default async function ProblemListPage({
       categories={categories}
       heading={t("heading")}
       intro={t("intro")}
-      notices={voteBlocked && <VoteBlockedNotice />}
+      notices={<ListRefusal error={query.error} loggedIn={member !== null} />}
       empty={
         narrowed ? (
           <EmptyState title={t("narrowed.empty")} />

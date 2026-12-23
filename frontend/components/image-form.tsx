@@ -1,15 +1,22 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { UnknownRefusal } from "@/components/unknown-refusal";
 import {
   IMAGE_DESCRIPTION_CHARS_MAX,
   IMAGES_PER_POST_MAX,
   type ImageAdding,
+  type ImagePageError,
 } from "@/lib/api/images";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
 
-// The codes the API sends a refused upload back with, and the field each is shown above. Any
-// other code shows nothing: the caps and the three Images come from the page's own read.
-const REFUSALS = {
+// What refused an upload, and the field each is shown above. The caps come from the post's own
+// read, as the three Images do, which have no code.
+const ERRORS = {
   pesada: { copy: "refused.tooHeavy", field: "file" },
   ilegible: { copy: "refused.unreadable", field: "file" },
   ocupado: { copy: "refused.busy", field: "file" },
@@ -17,11 +24,13 @@ const REFUSALS = {
     copy: "refused.descriptionTooLong",
     field: "description",
   },
-} as const;
-
-function isKnownRefusal(value: unknown): value is keyof typeof REFUSALS {
-  return typeof value === "string" && Object.hasOwn(REFUSALS, value);
-}
+  "limite-sitio": SHOWN_FROM_STATE,
+  "limite-primer-dia": SHOWN_FROM_STATE,
+  "limite-diario": SHOWN_FROM_STATE,
+} as const satisfies OutcomeCopy<
+  ImagePageError,
+  { copy: string; field: "file" | "description" }
+>;
 
 // The sentence that replaces the form while the read says one more Image would be refused, so
 // the poster is not left to choose a file only to have it refused. A Hidden post never gets
@@ -69,7 +78,7 @@ export async function ImageForm({
   const refused = imageAdding?.refusal;
   const closed =
     refused && refused !== "hidden" ? t(CLOSED[refused]) : undefined;
-  const refusal = isKnownRefusal(error) ? REFUSALS[error] : undefined;
+  const { copy: refusal, unknown } = readOutcome(ERRORS, error);
   const refusalOn = (field: "file" | "description") =>
     refusal?.field === field ? t(refusal.copy) : undefined;
   const fileError = refusalOn("file");
@@ -77,6 +86,7 @@ export async function ImageForm({
 
   return (
     <main className="page">
+      {unknown && <UnknownRefusal />}
       <p className="back-link">
         <Link href={back}>{t("back")}</Link>
       </p>

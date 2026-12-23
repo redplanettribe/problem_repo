@@ -9,7 +9,9 @@
 mod address;
 mod addressing_outcome;
 mod edit_outcome;
+mod outcome_codes;
 mod proposing_outcome;
+mod refused_fields;
 mod removal_outcome;
 mod requests;
 mod responses;
@@ -20,5 +22,9 @@ mod typed_in_query;
 
 pub use address::{solution_number_path, solution_path};
 pub use addressing_outcome::addressing_block_path;
+pub use outcome_codes::{
+    ProposingCode, SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
+    WithdrawalCode,
+};
 pub use proposing_outcome::proposing_block_path;
 pub use routes::{public_page_routes, routes, solution_routes};

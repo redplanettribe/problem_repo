@@ -4,6 +4,7 @@
 //! This layer calls the `domain` crate's use case with `infrastructure`'s adapter; nothing
 //! flows the other way.
 
+mod outcome_codes;
 mod report_outcome;
 mod requests;
 mod routes;

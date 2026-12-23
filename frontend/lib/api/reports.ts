@@ -1,6 +1,9 @@
-import type { paths } from "../api-types";
+import type { components, paths } from "../api-types";
 import { problemPath } from "./problems";
 import { solutionPath } from "./solutions";
+
+/** Why the API refused a Report, as either form that sends one receives it. */
+export type ReportPageError = components["schemas"]["ReportPageError"];
 
 // Where each Report form posts. The browser itself makes that request, to a path of the site
 // which Next forwards to the API (ADR 0003), so it is not a call made from here; typing it as a

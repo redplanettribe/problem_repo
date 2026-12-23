@@ -12,6 +12,7 @@
 mod address;
 mod edit_outcome;
 mod narrowed;
+mod outcome_codes;
 mod posting_outcome;
 mod removal_outcome;
 mod requests;
@@ -22,12 +23,12 @@ mod voting;
 
 pub use address::{post_number, problem_number_path, problem_path};
 pub use narrowed::Narrowed;
-pub use posting_outcome::{
-    category_refusal_code, posting_cap_code, refusal_code as problem_refusal_code, tag_cap_code,
-    tag_refusal,
+pub use outcome_codes::{
+    CategoriesCode, HiddenPostCode, HomePageNotice, PostingCapCode, ProblemEditPageError,
+    ProblemFormCode, ProblemPageError, ProblemPageNotice, TagsCode, VoteCode,
 };
+pub use posting_outcome::{duplicate_in_query, tag_in_query, tag_wait_in_query};
 pub use requests::{ListOrderParams, SearchParams, VoteForm};
 pub use responses::{CategoryResponse, PostingStateResponse};
 pub use routes::{log_posting_cap, log_problem_posted, public_page_routes, routes};
-pub use vote_outcome::log_in_first as log_in_to_vote_first;
 pub use voting::{PillPressed, VoteAction};

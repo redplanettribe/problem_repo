@@ -1,20 +1,23 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { isFilingError } from "@/components/filing-fields";
+import { FILING_ERRORS } from "@/components/filing-fields";
+import type {
+  PostingCapCode,
+  PostingPageError,
+  ProblemEditPageError,
+  ProblemFormCode,
+  ProblemTextCode,
+} from "@/lib/api/problems";
+import type { OutcomeCopy } from "@/lib/outcome-code";
 
 // What the form of a Problem is for: posting a new one at /publicar, or editing one its Member
-// posted at its address followed by /editar. The two share the questions, the codes and the
-// summary; only the words around them differ. A Solution's form has the same two purposes, with
+// posted at its address followed by /editar. The two share the questions, the summary and the codes
+// but those of the posting caps; only the words around them differ. A Solution's form has the same two purposes, with
 // codes of its own (solution-form.tsx), and its edit page shows the same summary.
 export type FormPurpose = "post" | "edit";
 
-// The outcome codes the API sends the browser back to the form with when it refuses a post or
-// an edit: one for each rule a field breaks (with the field it is about), those of the
-// Categories and the Tags apart (filing-fields.tsx), the duplicate, and the block and the caps, which the posting state may still
-// name or may have lifted by now. An edit fills no posting cap, so it is only ever sent back with
-// the block; the cap on new Tags refuses an edit as it does a post, and is judged on the form
-// sent, never by the posting state, so it stays a refusal of what was typed.
-export const FIELD_ERRORS = {
+/** What a form shows for each rule the text of a Problem breaks, and the field it is about. */
+export const PROBLEM_TEXT_ERRORS = {
   titulo: { copy: "refused.blankTitle", field: "title" },
   "titulo-largo": { copy: "refused.titleTooLong", field: "title" },
   descripcion: { copy: "refused.blankDescription", field: "description" },
@@ -23,47 +26,50 @@ export const FIELD_ERRORS = {
     field: "description",
   },
   "lugar-largo": { copy: "refused.placeTooLong", field: "place" },
-} as const;
+} as const satisfies OutcomeCopy<
+  ProblemTextCode,
+  { copy: string; field: "title" | "description" | "place" }
+>;
 
-export const DUPLICATE = "duplicado";
-
-export const BLOCKED = "bloqueado";
-
-export const CLOSED_ERRORS = {
-  [BLOCKED]: "refused.blockLifted",
+/**
+ * What a form shows for each posting cap that refused it, once the posting state no longer names
+ * one: while it does, the page says so from there.
+ */
+export const POSTING_CAP_ERRORS = {
   "limite-sitio": "refused.siteWidePassed",
   "limite-minuto": "refused.capPassed",
   "limite-primer-dia": "refused.capPassed",
   "limite-diario": "refused.capPassed",
-} as const;
+} as const satisfies OutcomeCopy<PostingCapCode>;
 
-export function isFieldError(
-  value: unknown,
-): value is keyof typeof FIELD_ERRORS {
-  return typeof value === "string" && Object.hasOwn(FIELD_ERRORS, value);
-}
+const DUPLICATE = "duplicado" satisfies ProblemFormCode;
 
-// Whether the code names a block or a cap that refused the form; an edit is refused by the
-// block alone.
-export function isClosedError(
-  purpose: FormPurpose,
-  value: unknown,
-): value is keyof typeof CLOSED_ERRORS {
-  if (purpose === "edit") return value === BLOCKED;
-  return typeof value === "string" && Object.hasOwn(CLOSED_ERRORS, value);
-}
+const BLOCKED = "bloqueado" satisfies ProblemFormCode;
 
-// Whether the browser came back from a post or an edit the API refused, so the Member may have
-// lost a text: only then does the page say so, since a page merely requested had nothing
-// written.
-export function wasRefused(purpose: FormPurpose, value: unknown): boolean {
-  return (
-    isFieldError(value) ||
-    isFilingError(value) ||
-    isClosedError(purpose, value) ||
-    value === DUPLICATE
-  );
-}
+// The block, as a cap, is said here only once it was lifted.
+const PROBLEM_FORM_ERRORS = {
+  [DUPLICATE]: "refused.duplicate",
+  [BLOCKED]: "refused.blockLifted",
+} as const satisfies OutcomeCopy<ProblemFormCode>;
+
+/** What the edit page of a Problem shows for each code that refuses an edit. */
+export const EDIT_ERRORS = {
+  ...PROBLEM_TEXT_ERRORS,
+  ...FILING_ERRORS,
+  ...PROBLEM_FORM_ERRORS,
+} as const satisfies OutcomeCopy<ProblemEditPageError, unknown>;
+
+/** What /publicar shows for each code that refuses a post: an edit's, and the posting caps. */
+export const POSTING_ERRORS = {
+  ...PROBLEM_TEXT_ERRORS,
+  ...FILING_ERRORS,
+  ...PROBLEM_FORM_ERRORS,
+  ...POSTING_CAP_ERRORS,
+} as const satisfies OutcomeCopy<PostingPageError, unknown>;
+
+/** Why a post or an edit was refused, as the form's summary says it. */
+export type ProblemRefusal =
+  (typeof POSTING_ERRORS)[keyof typeof POSTING_ERRORS];
 
 /**
  * The words that differ between posting and editing: the button, the way out, and the

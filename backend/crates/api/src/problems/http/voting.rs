@@ -10,6 +10,7 @@ use domain::problems::application::{VoteError, VoteRequest};
 use super::requests::VoteForm;
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::http::error::AppError;
+use crate::http::site_pages;
 use crate::members::CONSENT_VERSION;
 
 /// Which of the pill's two forms was posted. Two actions, not a toggle, so a request sent
@@ -69,7 +70,7 @@ impl PillPressed {
                 };
                 Ok(vote_outcome::voted(&self.from, &on))
             }
-            Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
+            Err(VoteError::ConsentNotCurrent) => Ok(site_pages::accept_privacy_notice_first()),
             Err(VoteError::Blocked) => {
                 // Their id alone, as for posting: with the number it would say which post they
                 // tried to vote for.
@@ -77,7 +78,7 @@ impl PillPressed {
                 self.blocked(visible_title).await
             }
             Err(VoteError::NoPost) => Ok(vote_outcome::no_post(post)),
-            Err(VoteError::NoMember) => Ok(vote_outcome::log_in_first(post)),
+            Err(VoteError::NoMember) => Ok(site_pages::log_in_to_return_to(post)),
             Err(VoteError::Repository(error)) => Err(error.into()),
         }
     }

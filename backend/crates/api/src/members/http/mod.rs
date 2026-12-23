@@ -10,6 +10,7 @@ mod current_member;
 mod errors;
 mod login_cookie;
 mod login_outcome;
+mod outcome_codes;
 mod public_page;
 mod requests;
 mod responses;

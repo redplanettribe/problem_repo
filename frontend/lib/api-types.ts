@@ -167,15 +167,13 @@ export interface paths {
          *     the login attempt keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
-         *     When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
-         *     `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
-         *     sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
-         *     works, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the
-         *     browser's login cookie names a login attempt that is gone, because it was used or cleaned
-         *     up) or `error=navegador` (the browser carries no login cookie: the code was asked for from
-         *     another one). A right code for an address that is no Member's Login starts no session: the
-         *     login attempt becomes a Pending login, held for an hour, and `Location` is
-         *     `/entrar/nombre`.
+         *     The checks run in this order, and the first that fails answers: the browser carries a login
+         *     cookie; what was typed is 6 digits; the login attempt the cookie names is there; its code still
+         *     works; and the code is the one that was sent. When one fails, nobody is logged in and `Location`
+         *     is `/entrar/codigo` with a code of `LoginCodePageError` as `error`. An attempt that already is a
+         *     live Pending login leads to `/entrar/nombre` before its code is judged. A right code for
+         *     an address that is no Member's Login starts no session: the login attempt becomes a Pending
+         *     login, held for an hour, and `Location` is `/entrar/nombre`.
          */
         post: operations["checkLoginCode"];
         delete?: never;
@@ -197,13 +195,13 @@ export interface paths {
          * Sends a Login code to an email address, then sends the browser to the page that asks for
          *     it.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
-         *     `303`. The answer is the same whether or not the address belongs to a Member. When no code
-         *     is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
-         *     address), `error=limite&minutos=N` (too many codes for the address or the client; another
-         *     may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-         *     now), then `&destino=` and the destination when the form gave one on the list, so the form
-         *     passes it on again. A destination on the list is kept with the login attempt, and the
-         *     person is returned to it once logged in; any other is ignored.
+         *     `303`. The answer is the same whether or not the address belongs to a Member. The checks run in
+         *     this order, and the first that fails answers: what was typed is an email address; the site-wide
+         *     cap; the caps on the address and on the client; and the sending itself. When no code is sent,
+         *     `Location` is `/entrar` with a code of `LoginPageError` as `error`, the wait as `minutos=<n>`
+         *     when the address's or the client's cap refused, and `destino=<code>` when the form gave a
+         *     destination on the list, so the form passes it on again. A destination on the list is kept with
+         *     the login attempt, and the person is returned to it once logged in; any other is ignored.
          */
         post: operations["sendLoginCode"];
         delete?: never;
@@ -251,15 +249,13 @@ export interface paths {
          *     centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
          *     and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
          *     `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
-         *     `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
-         *     8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
-         *     it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
-         *     `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
-         *     `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
-         *     `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
-         *     counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
-         *     and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
-         *     outcome, the sizes in and out and the time the decode took, never the file's name.
+         *     `/privacidad/aceptar`. The rest lead to `/perfil`, with a code of `ProfilePageError` as
+         *     `error`: the Member is Blocked; the file is refused; the whole site's cap on uploads is
+         *     reached; the Member's own cap on changes is, with the wait rounded up as `minutos=<n>` or
+         *     `horas=<n>`. A refused file counts toward no cap. Set, the old Avatar's address answers `404`
+         *     and its object is deleted, and `Location` is `/perfil` with a code of `ProfilePageNotice` as
+         *     `aviso`. The log line of an upload holds its outcome, the sizes in and out and the time the
+         *     decode took, never the file's name.
          */
         post: operations["setAvatar"];
         delete?: never;
@@ -309,9 +305,9 @@ export interface paths {
          *     answer but a malformed or cross-site request is a `303`. The version in force and the
          *     moment are recorded in place of the consent the Member gave before, and `GET /me` then
          *     answers `consentIsCurrent: true`. A Member whose consent already is to the version in force
-         *     keeps the date they consented. When the box is not ticked nothing is recorded and
-         *     `Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes
-         *     and `Location` is `/entrar`.
+         *     keeps the date they consented. The checks run in this order, and nothing is recorded when one
+         *     fails: nobody is logged in, and `Location` is `/entrar`; the box is not ticked, and it is
+         *     `/privacidad/aceptar` with a code of `ConsentPageError` as `error`.
          */
         post: operations["acceptPrivacyNotice"];
         delete?: never;
@@ -337,8 +333,8 @@ export interface paths {
          *     on every device, and every login attempt, Pending login and record of a sent Login code
          *     for their address are deleted; their Username is retired, so nobody can take it again,
          *     and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-         *     its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
-         *     logged in nothing changes and `Location` is `/entrar`.
+         *     its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
+         *     `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
          */
         post: operations["leaveTheSite"];
         delete?: never;
@@ -362,14 +358,16 @@ export interface paths {
          *     login keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. The Member, their Login, their consent to the Privacy notice in force and their
-         *     session are stored together, and the Pending login is deleted with them. When nobody
-         *     becomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in
-         *     `nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the
-         *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
-         *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
-         *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-         *     logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
-         *     keeps a destination, either one is logged in and `Location` is that destination instead.
+         *     session are stored together, and the Pending login is deleted with them. The checks run in this
+         *     order, and the first that fails answers. The browser has no live Pending login: `Location` is
+         *     `/entrar` with a code of `LoginPageError` as `error`. The address became a Member's Login
+         *     meanwhile, from another browser: what was typed is ignored, and the browser is logged in as that
+         *     Member. The rest lead to `/entrar/nombre`, with a code of `UsernamePageError` as `error` and the
+         *     start of what was typed in `nombre`: the Username breaks a rule, of its characters, of its
+         *     length, then of its first and last character; it is reserved or offensive; a box is not ticked;
+         *     it is taken or retired. Whoever is logged in, a new Member or that one, is sent to the home
+         *     page, `/`, with an `aviso` of `HomePageNotice`, or to the destination the Pending login keeps,
+         *     with none.
          */
         post: operations["becomeMember"];
         delete?: never;
@@ -461,39 +459,26 @@ export interface paths {
          * @description The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or
          *     cross-site request is a `303`. The title and the Place are stored trimmed, with each run of
          *     whitespace made one space; the description trimmed, with its line endings made `\n` and runs of
-         *     blank lines made one; a blank Place is no Place. The checks run in this order, and the first
-         *     that fails answers. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's
-         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked:
-         *     `/publicar?error=bloqueado`. What was typed breaks a rule: `/publicar?error=` `titulo` (blank
-         *     title), `titulo-largo` (over 120 characters), `descripcion` (blank description),
-         *     `descripcion-larga` (over 5,000 characters) or `lugar-largo` (Place over 80 characters). The
-         *     Categories ticked break a rule, a slug the list does not hold counting as not ticked:
-         *     `categoria` (none), `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with
-         *     another). The Tags break a rule, once split on commas, cleaned as the title is, empty ones
-         *     dropped and repeats that differ only in capitals or accents merged into the first:
-         *     `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
-         *     spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40
-         *     characters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or
-         *     merged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,
-         *     once each Tag a maintainer merged into another is read as that one). No Tags at all is no
-         *     refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
-         *     whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
-         *     another is stored as that one, silently, and creates nothing. The Member already posted a
-         *     Problem with the same title and description, as stored, that is still on the site, a Hidden one
-         *     included, and whatever its Place: within the last 10 minutes, the post is answered as a success
-         *     that leads to that Problem; before that, `Location` is
-         *     `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in
-         *     a rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour
-         *     or 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,
-         *     `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
-         *     `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries
-         *     the wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`
-         *     otherwise. Last, the Tags the post would create, those nobody has used, would take the Member
-         *     past 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was
-         *     removed: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a
-         *     Tag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,
-         *     `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed
-         *     to the Operator as a warning, and a failed email changes nothing.
+         *     blank lines made one; a blank Place is no Place. The Tags are split on commas and cleaned as the
+         *     title is, empty ones dropped and repeats that differ only in capitals or accents merged into the
+         *     first; no Tags at all is no refusal. A Tag nobody has used comes into being with the post; one
+         *     that exists is reused, whatever spelling was typed, and keeps the display form it has; one a
+         *     maintainer merged into another is stored as that one, silently, and creates nothing.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on any
+         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's consent is
+         *     to an older Privacy notice: it is `/privacidad/aceptar`. Every later one leads back to
+         *     `/publicar` with an `error` of `PostingPageError`: the Member is Blocked; the text breaks a
+         *     rule; the Categories do; the Tags do; the Member already posted the same Problem, whose number
+         *     travels as `numero`, unless it was within the last 10 minutes, when the post is answered as a
+         *     success that leads to that Problem; a posting cap is reached, the whole site's first; and last,
+         *     the Tags the post would create pass the cap on new ones. The first Tag out of shape or refused
+         *     travels as `etiqueta`, percent-encoded and cut to 40 characters, and the wait of a cap, rounded
+         *     up, as `minutos` under an hour and `horas` otherwise, always `horas` for the one on new Tags.
+         *
+         *     A Problem posted is answered with its page, `/problemas/<number>-<slug>`, with an `aviso` of
+         *     `ProblemPageNotice`; the one that fills a site-wide cap is also emailed to the Operator as a warning, and a failed email
+         *     changes nothing.
          */
         post: operations["postProblem"];
         delete?: never;
@@ -674,26 +659,24 @@ export interface paths {
          *     the Problem edited and moves its last change; a change to the Categories or the Tags alone is an
          *     edit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the
          *     last Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock
-         *     once it has Votes and no posting cap, and the last save wins. The checks run in this order, and
-         *     the first that fails answers; nothing is written on any refusal. Nobody is logged in: `Location`
-         *     is `/entrar?destino=problema-<number>`. The Member's consent is to an older Privacy notice: it
-         *     is `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
-         *     Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
-         *     anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-         *     `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's
-         *     `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
-         *     `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
-         *     `etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or
-         *     `etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories
-         *     existed is filed under none, so its edit is refused with `categoria` until one is ticked. The
-         *     Member posted another Problem with the same title and description, as stored, that is still on
-         *     the site, a Hidden one included, whatever its Place and however it is filed: the edit page with
-         *     `error=duplicado&numero=<number>`. The Tags the edit would create take the Member past 20 new
-         *     Tags in a day, as for posting: the edit page with `error=limite-etiquetas&horas=<n>`. Saved, or
-         *     the form once cleaned is exactly what is stored, the Categories and Tags compared as sets and a
-         *     Tag whatever its capitals or accents, which writes nothing and marks nothing: the Problem's
-         *     page, its slug from the title now stored, with `aviso=editado`.
+         *     once it has Votes and no posting cap, and the last save wins.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is written on any
+         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
+         *     edit page. No Problem this Member posted has the number: `/problemas/<number>`, which shows the
+         *     Problem if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its
+         *     page with an `error` of `ProblemPageError`. Every later one leads to the edit page: the text breaks a
+         *     rule; the Categories do, as those of a Problem posted before Categories existed, filed under
+         *     none, until one is ticked; the Tags do; the Member posted another Problem with the same title
+         *     and description; and last, the Tags the edit would create pass the cap on new ones.
+         *
+         *     The edit page is `/problemas/<number>-<slug>/editar`, by the number and slug as stored, with an
+         *     `error` of `ProblemEditPageError` and, beside it, what travels with the same code of a post.
+         *
+         *     Saved, or the form once cleaned is exactly what is stored, the Categories and Tags compared as
+         *     sets and a Tag whatever its capitals or accents, which writes nothing and marks nothing: the
+         *     Problem's page, its slug from the title now stored, with an `aviso` of `ProblemPageNotice`.
          */
         post: operations["editProblem"];
         delete?: never;
@@ -722,19 +705,17 @@ export interface paths {
          *     run in this order, and the first that fails answers; nothing is stored on any refusal.
          *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
          *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
-         *     number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
-         *     It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
-         *     The description is over 200 characters: the form with `error=descripcion-larga`. The file
-         *     weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
-         *     `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
-         *     cleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added
-         *     to Problems and to Solutions together: the form with `error=limite-sitio`, or
-         *     `error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the
-         *     Problem edited and is answered with its page,
-         *     `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
-         *     outcome, the sizes in and out and the time the decode took, never the file's name nor the
-         *     description.
+         *     `/problemas/<number>-<slug>/editar`, with an `error` of `ProblemEditPageError`. No Problem this
+         *     Member posted has the number: `/problemas/<number>`. The Problem is Hidden: its page with an
+         *     `error` of `ProblemPageError`. It already holds three Images: the form,
+         *     `/problemas/<number>-<slug>/foto`, which says so. Then the form with an `error` of
+         *     `ImagePageError`: for the description; for the file, which is too heavy or cut short, is no
+         *     picture the site reads, or finds too many being cleaned at once; and for a cap on uploads, which
+         *     counts the Images added to Problems and to Solutions together and, when it is the Member's, is
+         *     followed by the wait. An Image added marks the Problem edited and is answered with its page,
+         *     `/problemas/<number>-<slug>`, with an `aviso` of `ProblemPageNotice`. The log line of an upload
+         *     holds its outcome, the sizes in and out and the time the decode took, never the file's name nor
+         *     the description.
          */
         post: operations["addImage"];
         delete?: never;
@@ -761,7 +742,7 @@ export interface paths {
          *     whether the Problem is Hidden or not; there is no undo. The Image is gone from the
          *     Problem's read and both its addresses answer `404` at once, its two objects are deleted from
          *     the store, and the Problem is marked edited; it still counts toward the Member's uploads of
-         *     the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+         *     the day. Answers `/problemas/<number>-<slug>` with an `aviso` of `ProblemPageNotice`. Nobody is logged in:
          *     `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
          *     posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
          *     route answers a Problem that is not theirs.
@@ -793,11 +774,12 @@ export interface paths {
          *     number is never given again; its address answers the `404` of a number never assigned from then
          *     on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
          *     Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-         *     removed it a moment before, as when the button is pressed twice: `Location` is
-         *     `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
-         *     Problem this Member posted has the number, as when someone else posted it or it was removed long
-         *     enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
-         *     if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
+         *     removed it a moment before, as when the button is pressed twice: `Location` is the home page,
+         *     `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
+         *     `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
+         *     someone else posted it or it was removed long enough ago that its record no longer names them:
+         *     `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
+         *     otherwise. Nothing changes on any refusal.
          */
         post: operations["removeProblem"];
         delete?: never;
@@ -825,14 +807,16 @@ export interface paths {
          *     changes nothing in the answer. Once the whole site has stored 30 Reports in an hour or 100 in a
          *     day, the next ones are stored and not emailed until the window rolls over; the one that filled
          *     the cap warned the Operator. A Report the site received is answered `303` to the Problem's page
-         *     with `aviso=reporte`, and so is one that fills the honeypot, which is discarded, and a second
+         *     with an `aviso` of `ProblemPageNotice`, and so is one that fills the honeypot, which is
+         *     discarded, and a second
          *     one of the same Problem from the same client within 24 hours, which is not stored twice.
-         *     Reports about Solutions count toward the same caps. A refusal is answered `303` to the form,
-         *     `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo` (no reason
-         *     picked), `error=largo` (the text is over 1,000 characters), `error=correo` (the reply address
-         *     is not an email address), or `error=limite` (the client already sent 3 Reports in the last hour
-         *     or 10 in the last day, and nothing was stored). A number no visible Problem has is answered
-         *     `303` to `/problemas/<number>`, which renders the `404` page.
+         *     Reports about Solutions count toward the same caps.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on any
+         *     refusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the
+         *     `404` page. The honeypot. Then the reason, the text, the reply address and the client's cap,
+         *     each answered `303` to the form, `/problemas/<number>-<slug>/reportar`, with an `error` of
+         *     `ReportPageError`. Last, the second Report of the same Problem.
          */
         post: operations["sendReport"];
         delete?: never;
@@ -878,40 +862,31 @@ export interface paths {
          *     Privacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it
          *     was hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders
          *     the `404` page. The Member has no check of the Repository from the last hour that found it
-         *     public: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No
-         *     host is asked, and the Repository's path, licence and numeric id are the check's, whatever
+         *     public: the block again, `/problemas/<number>-<slug>#proponer`, with an `error` of
+         *     `ProposingCode`, which `ProblemPageError` nests, before the fragment. No host is asked, and the Repository's path, licence and numeric id are the check's, whatever
          *     the form sent.
          *
          *     The Repository is a Solution already: if that one addresses this Problem, `Location` is the
-         *     block with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with
-         *     no `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told
-         *     the same. Of two posts of one Repository at once, one is stored and the other answered so.
+         *     block with an `error` and its number, as `solucion`; if it does not, the second step, with no
+         *     `error`; if it is Hidden, the block with an `error`, its poster told the same. Of two posts of one Repository at once, one is stored and the other answered so.
          *
-         *     What was typed breaks a rule: `Location` is the second step,
-         *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
-         *     their names here; when the address would pass 28 KiB, the longest texts are left out, no more of
-         *     them than needed, and it ends with `incompleto=1`. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
-         *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
-         *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
-         *     `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
-         *     list does not hold counting as not ticked), `categorias-demasiadas` (more than three) and
-         *     `categoria-otro` ("Otro" with another); and the Tags, split on commas, each one a maintainer
-         *     merged into another read as that one: `etiqueta-forma&etiqueta=<tag>` (out of shape),
-         *     `etiqueta-no-disponible&etiqueta=<tag>` (refused) and `etiquetas-demasiadas` (more than six).
-         *     They are the Solution's own, whatever the Problem's.
+         *     What was typed or ticked breaks a rule, the text's first, then the Categories', then the Tags':
+         *     `Location` is the second step, `/problemas/<number>-<slug>/proponer?repositorio=<address>`, with
+         *     an `error` of `ProposalPageError`, the first Tag out of shape or refused as `etiqueta`, and the
+         *     fields sent, by their names here. When the address would pass 28 KiB, the longest texts are left
+         *     out, no more of them than needed, and it ends with `incompleto=1`. The text is judged by its
+         *     name, its description and where to use it, in that order. A Category the list does not hold
+         *     counts as not ticked; the Tags are split on commas, each one a maintainer merged into another
+         *     read as that one. They are the Solution's own, whatever the Problem's.
          *
-         *     Then the caps, counted from every Solution stored in a rolling window, a Hidden one and the
-         *     record of a Removed one included, and never from the Problems: the whole site has taken 60
-         *     Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
-         *     last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
-         *     `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
-         *     that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
-         *     `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
+         *     Then the caps on posting, counted from the Solutions and never from the Problems, the whole
+         *     site's first: `Location` is the block with an `error` and the wait until one more fits, rounded
+         *     up, as `minutos` under an hour and `horas` otherwise. The Solution that fills a cap of the whole site emails the Operator. Last,
          *     the Tags it would create take the Member past 20 new Tags in the last 24 hours, on Problems and
-         *     Solutions together: the second step with `error=limite-etiquetas&horas=<n>`.
+         *     Solutions together: the second step again, the hours until they fit as `horas`.
          *
-         *     A Solution posted is answered with the Problem's page,
-         *     `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
+         *     A Solution posted is answered with the Problem's page, `/problemas/<number>-<slug>`, with an
+         *     `aviso` of `ProblemPageNotice`. So is the same Member posting the same
          *     Repository for the same Problem again within 10 minutes, which stores nothing more.
          */
         post: operations["postSolution"];
@@ -938,27 +913,22 @@ export interface paths {
          *     in this order, and the first that fails answers. Nobody is logged in: `Location` is
          *     `/entrar?destino=solucion-para-<number>`, and logging in lands on the block. The Member's
          *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from here
-         *     on but one returns to the block, `/problemas/<number>-<slug>?error=<code>#proponer`. The
-         *     Member is Blocked: `bloqueado`. No Problem anyone can see has the number, as when it is
-         *     Hidden, even to the Member who posted it: `Location` is `/problemas/<number>`, which renders
-         *     the `404` page. What was typed is no address of a Repository on GitHub, GitLab.com or
-         *     Codeberg, an SSH address included: `repositorio-otro-sitio`. The Member checked 20
-         *     Repositories in the last 24 hours: `limite-comprobaciones`, with the wait until one more
-         *     fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the
-         *     check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
-         *     a refusal before it counts for nothing, and so does a check that sends the host no request
-         *     because its limit is spent. There is no public Repository there, a missing one and a private
-         *     one alike: `repositorio-no-encontrado`. The host could not answer, or was sent no request:
-         *     `repositorio-sin-respuesta`.
+         *     on but one returns to the block, `/problemas/<number>-<slug>#proponer`, with an `error` of
+         *     `ProposingCode`, which `ProblemPageError` nests, before the fragment. The Member is Blocked. No
+         *     Problem anyone can see has the number, as when it is Hidden, even to the Member who posted it:
+         *     `Location` is `/problemas/<number>`, which renders the `404` page. What was typed is no address
+         *     of a Repository on a host the site asks. The Member used up the checks of the last 24 hours.
+         *     Then the check is counted and the host asked, so it counts whatever the host answers, or if it
+         *     cannot; a refusal before it counts for nothing, and so does a check that sends the host no
+         *     request because its limit is spent. There is no public Repository there. The host could not
+         *     answer, or was sent no request.
          *
          *     Then what the Repository is on the site, by its host and the host's numeric id, so a renamed one
-         *     is recognised by either name. It is a Hidden Solution: `solucion-no-disponible`, its poster told
-         *     the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
-         *     number. It is one that does not: the cap on saying that a Solution addresses a Problem,
-         *     `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
-         *     It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems
-         *     are from the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
-         *     `limite-diario`, each with its wait, so that the Member is told before writing the rest.
+         *     is recognised by either name. It is a Hidden Solution. It is a Solution that already addresses
+         *     this Problem, whose number travels as `solucion`. It is one that does not, and the cap on saying
+         *     that a Solution addresses a Problem is reached. It is no Solution yet, and a cap on posting one
+         *     is, the whole site's first, counted from the Solutions and apart from those on Problems, so that the Member is told before writing the rest. The wait of a cap, that of the checks
+         *     included, travels rounded up, as `minutos` under an hour and `horas` otherwise.
          *
          *     A public Repository is kept for the Member for an hour, and `Location` is the second step,
          *     `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
@@ -982,14 +952,14 @@ export interface paths {
          * What the second step of proposing a Solution for a Problem shows: the Repository, as its
          *     host described it to this Member in the first step.
          * @description It never asks a host. The check must be this Member's own, less than an hour old, and have
-         *     found the Repository public; otherwise `repository` is null and `refusal` is
-         *     `repositorio-vencido`, which sends the Member back to the first step. A renamed Repository is
-         *     found by either path.
+         *     found the Repository public; otherwise `repository` is null and `refusal` is a code of
+         *     `ProposalRefusal`, which sends the Member back to the first step. A renamed Repository is found
+         *     by either path.
          *
          *     When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
          *     that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
-         *     place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
-         *     `solucion-no-disponible`, with no `solution`.
+         *     place of the form. If it already does, `refusal` says so, and if it is Hidden, `refusal` says
+         *     that it is not available, with no `solution`.
          *
          *     A Hidden Problem is a `404`, to the Member who posted it too, since nobody may propose a
          *     Solution for it.
@@ -1021,17 +991,15 @@ export interface paths {
          *     three are those of checking a Repository: nobody is logged in, the Member's consent is to an
          *     older Privacy notice, the Member is Blocked. No Problem anyone can see has the number:
          *     `Location` is `/problemas/<number>`, which renders the `404` page. The rest return to the
-         *     block, `/problemas/<number>-<slug>?error=<code>#proponer`. No Solution anyone can see has the
-         *     number, as when it is Hidden, its poster told the same: `solucion-no-disponible`. It already
-         *     addresses the Problem: `ya-atiende&solucion=<n>`. Last, the Member's cap: they said it of one in
-         *     the last minute, `limite-enlazar-minuto`; within 24 hours of consenting, of 5 in the last day,
-         *     `limite-enlazar-primer-dia`; after that, of 10 in the last day, `limite-enlazar-diario`; each with
-         *     the wait until one more fits, as `minutos=<n>` or `horas=<n>`. One undone since still counts;
-         *     posting a Solution never does.
+         *     block, `/problemas/<number>-<slug>#proponer`, with an `error` of `ProposingCode`, which
+         *     `ProblemPageError` nests, before the fragment. No Solution anyone can see has the number, as
+         *     when it is Hidden, its poster told the same. It already addresses the Problem: its number
+         *     travels as `solucion`. Last, the Member's cap on saying it is reached: the wait until one more
+         *     fits travels as `minutos` or `horas`.
          *
          *     Who said it and when are stored, and who is never sent by any read. `Location` is the
-         *     Problem's page, `/problemas/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same
-         *     Member says the same again within 10 minutes, which stores nothing more.
+         *     Problem's page, `/problemas/<number>-<slug>`, with an `aviso` of `ProblemPageNotice`, and so it
+         *     is when the same Member says the same again within 10 minutes, which stores nothing more.
          */
         post: operations["sayItAddresses"];
         delete?: never;
@@ -1057,13 +1025,12 @@ export interface paths {
          *     takes something off the site. Nobody is logged in: `Location` is
          *     `/entrar?destino=solucion-para-<number>`. No Problem anyone can see has the number, as when it is
          *     Hidden, even to the Member who posted it: it is `/problemas/<number>`, which renders the `404`
-         *     page. The rest lead to the Problem's page, `/problemas/<number>-<slug>?error=<code>`. No
-         *     Solution anyone can see has the number, as when it was Hidden or Removed since:
-         *     `desenlazar-no-disponible`. Another Member said it, or one who left the site:
-         *     `desenlazar-ajena`. It is the last Problem the Solution is said to address, Hidden ones counted:
-         *     `desenlazar-ultima`.
+         *     page. The rest lead to the Problem's page, `/problemas/<number>-<slug>`, with an `error` of
+         *     `WithdrawalCode`, which `ProblemPageError` nests. No Solution anyone can see has the number, as
+         *     when it was Hidden or Removed since. Another Member said it, or one who left the site. It is the
+         *     last Problem the Solution is said to address.
          *
-         *     Undone, `Location` is `/problemas/<number>-<slug>?aviso=solucion-desenlazada`, and so it is when
+         *     Undone, `Location` is the same page with an `aviso` of `ProblemPageNotice`, and so it is when
          *     nobody says any more that the Solution addresses the Problem. The statement still counts toward
          *     the cap on saying it.
          */
@@ -1098,9 +1065,10 @@ export interface paths {
          *     in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
          *     logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
          *     older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
-         *     pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
-         *     has the number, as when it is Hidden, even to the Member who posted it: it is
-         *     `/problemas/<number>`, which renders the `404` page.
+         *     pill was pressed, with an `error` of `VoteCode` before the fragment, which `HomePageError`,
+         *     `PostListPageError` and `ProblemPageError` nest. No Problem anyone can see has the number, as when it is Hidden, even
+         *     to the Member who posted it: it is `/problemas/<number>`, which renders the `404` page, and
+         *     where a Blocked Member who pressed the pill on the Problem's own page is led too.
          */
         post: operations["castVote"];
         delete?: never;
@@ -1189,42 +1157,39 @@ export interface paths {
          * @description The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
          *     answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
          *     page: the same rules, caps and codes, checked in the same order but for what a missing check
-         *     says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
-         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
-         *     first step, `/publicar/solucion?error=bloqueado`.
+         *     says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is
+         *     `/entrar?destino=publicar-solucion`. The Member's consent is to an older Privacy notice: it is
+         *     `/privacidad/aceptar`. From here on, a refusal that no change to the form answers is the first step,
+         *     `/publicar/solucion`, with an `error` of `SolutionPostingPageError`, and any other the form,
+         *     `/publicar/solucion/formulario?repositorio=<address>`, with one of `SolutionPostingFormPageError`.
          *
-         *     `problem` names exactly one Problem. With none, `Location` is the form,
-         *     `/publicar/solucion/formulario?repositorio=<address>&error=problema`, at `#problema`; with one
-         *     that nobody can see, as when it is Hidden or Removed, the same with `problema-no-disponible`. The Member has no
-         *     check of the Repository from the last hour that found it public, whatever `problem` is: the
-         *     first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
-         *     the block where a Member says that it addresses another Problem,
-         *     `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
-         *     `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
-         *     posting cap is reached: the first step with its code and wait. The Tags it would create pass the
-         *     cap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form
-         *     carries the fields sent, by their names here, after its code. When the address would pass 28 KiB, the
-         *     longest texts are left out, no more of them than needed, and it ends with `incompleto=1`.
+         *     The Member is Blocked: the first step. `problem` names exactly one Problem: with none, or with
+         *     one that nobody can see, as when it is Hidden or Removed, `Location` is the form at `#problema`. The
+         *     Member has no check of the Repository from the last hour that found it public, whatever `problem`
+         *     is: the first step. The Repository is a Solution already: its page at the block where a Member
+         *     says that it addresses another Problem, `/soluciones/<number>-<slug>#otro-problema`, or, if it is
+         *     Hidden, the first step. What was typed or ticked breaks a rule: the form. A posting cap is reached:
+         *     the first step, with its wait. The Tags it would create pass the cap on new Tags: the form, with
+         *     the hours until they fit. Every refusal that leads to the form carries the fields sent, by their
+         *     names here, after its code. When the address would pass 28 KiB, the longest texts are left out,
+         *     no more of them than needed, and it ends with `incompleto=1`.
          *
          *     In place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new
          *     Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
          *     any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
-         *     included. The rules of posting a Problem hold beside those above, and each of these leads to the
-         *     form at `#problema` with everything typed. `problem` names one too: `problema-doble`, unless
-         *     `problem_section` says which of the two the form shows, `new` or `search`: the other is then
-         *     ignored and only travels back, and a `new` one left blank has no title. Once the
-         *     Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
-         *     `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
-         *     `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
-         *     with the same title and description, however long ago, a Hidden one included:
-         *     `problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting
-         *     Problems is reached: `problema-limite-sitio`, `problema-limite-minuto`,
-         *     `problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward
-         *     the caps of its own kind, and a new Tag counts once.
+         *     included. The rules of posting a Problem hold beside those above, and each leads to the form at
+         *     `#problema` with everything typed and a `NewProblemCode`. Once the check of the Repository is
+         *     found, `problem` names one too: refused, unless `problem_section` says which of the two the form
+         *     shows, `new` or `search`: the other is then ignored and only travels back, and a `new` one left
+         *     blank has no title. Once the Solution's own fields keep their rules, the Problem's text breaks
+         *     one. Once no cap on Solutions is reached, the Member already posted a Problem with the same title
+         *     and description, however long ago, a Hidden one included: its number travels as `numero`, the one
+         *     the Solution may address in its place, unless it is Hidden. Then a cap on posting Problems is
+         *     reached, with its wait. The cap on new Tags is judged last, and leads to the form as above.
+         *     Each post counts toward the caps of its own kind, and a new Tag counts once.
          *
-         *     A Solution posted is answered with its own page,
-         *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`, or, posted with a new Problem, with
-         *     `aviso=solucion-y-problema-publicados`. So is the same Member posting the same
+         *     A Solution posted, with a new Problem or not, is answered with its own page,
+         *     `/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice`. So is the same Member posting the same
          *     Repository for the same Problem again, new or not, within 10 minutes, which stores nothing more.
          */
         post: operations["postStandaloneSolution"];
@@ -1272,16 +1237,16 @@ export interface paths {
          *     the Problem: the same checks in the same order, with the same codes, and both count toward the
          *     same 20 a day. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The
          *     Member's consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from
-         *     here on is `/publicar/solucion?error=<code>`: `bloqueado`, `repositorio-otro-sitio`,
-         *     `limite-comprobaciones` with its wait, `repositorio-no-encontrado` or
-         *     `repositorio-sin-respuesta`.
+         *     here on is the first step, `/publicar/solucion`, with an `error` of `SolutionPostingPageError`,
+         *     that of a limit with its wait: the Member is Blocked, what they typed is no address of a
+         *     Repository, they used up their checks of the day, or its host has no public one there or could
+         *     not answer.
          *
          *     Then what the Repository is on the site, by its host and the host's numeric id. It is a Hidden
-         *     Solution: `solucion-no-disponible`, its poster told the same. It is a Solution anyone sees:
-         *     `Location` is its page at the block where a Member says that it addresses another Problem,
+         *     Solution, which is refused, its poster told the same. It is a Solution anyone sees: `Location` is
+         *     its page at the block where a Member says that it addresses another Problem,
          *     `/soluciones/<number>-<slug>#otro-problema`, whatever cap is reached. It is none yet: the caps
-         *     on posting one, `limite-sitio`, `limite-minuto`, `limite-primer-dia` or `limite-diario`, each
-         *     with its wait.
+         *     on posting one, the whole site's before the Member's.
          *
          *     A public Repository is kept for the Member for an hour, and `Location` is the form,
          *     `/publicar/solucion/formulario?repositorio=<address>`, the address the host gives the
@@ -1334,10 +1299,10 @@ export interface paths {
          *     described it to this Member in the first step.
          * @description It is the read of the second step on a Problem's page, without the Problem. It never asks a
          *     host. The check must be this Member's own, less than an hour old, and have found the Repository
-         *     public; otherwise `repository` is null and `refusal` is `repositorio-vencido`, which sends the
+         *     public; otherwise `repository` is null and `refusal`, an `UnusableRepositoryCode`, sends the
          *     Member back to the first step. When the Repository became a Solution since, `solution` is that
-         *     one, whose page is where to go on, and if it is Hidden, `refusal` is `solucion-no-disponible`,
-         *     with no `solution`. `ya-atiende` is never answered here.
+         *     one, whose page is where to go on, and if it is Hidden, `refusal` says that it is not available,
+         *     with no `solution`. An `AddressingSolutionCode` is never answered here.
          */
         get: operations["readStandaloneProposal"];
         put?: never;
@@ -1460,16 +1425,16 @@ export interface paths {
          *     has the number, as when it is Hidden: `/soluciones/<number>`, which renders the `404` page, or
          *     the Hidden Solution to its poster.
          *
-         *     Every other refusal returns to the block,
-         *     `/soluciones/<number>-<slug>?error=<code>#otro-problema`. `problem` names no Problem, which is
-         *     answered before the rules are asked: `problema`. The Member is Blocked: `bloqueado`. No Problem
-         *     anyone can see has the number, as when it is Hidden or Removed: `problema-no-disponible`. The
-         *     Solution already addresses it: `ya-atiende&problema=<n>`, its number. The Member's cap is
-         *     reached: `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, each
-         *     with the wait until one more fits, as `minutos=<n>` or `horas=<n>`.
+         *     Every other refusal returns to the block, `/soluciones/<number>-<slug>#otro-problema`, with an
+         *     `error` of `AddressingCode`, which `SolutionPageError` nests, before the fragment. `problem`
+         *     names no Problem, which is answered before the rules are asked, the consent included. The
+         *     Member is Blocked. No Problem anyone can see has the number, as when it is Hidden or Removed.
+         *     The Solution already addresses it: the Problem's number follows, as `problema`. The Member's cap is
+         *     reached, the one with the longest wait if more than one is: the wait until one more fits
+         *     follows, as `minutos=<n>` or `horas=<n>`.
          *
-         *     Once said, `Location` is the Solution's page,
-         *     `/soluciones/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same Member says
+         *     Once said, `Location` is the Solution's page, `/soluciones/<number>-<slug>`, with an `aviso` of
+         *     `SolutionPageNotice`, and so it is when the same Member says
          *     the same again within 10 minutes, which stores nothing more. It is undone on the Problem's page.
          */
         post: operations["sayItAddressesAnother"];
@@ -1499,22 +1464,21 @@ export interface paths {
          *     The checks run in this order, and the first that fails answers; nothing is stored on a refusal.
          *     Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is
          *     to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit
-         *     page, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has
+         *     page, `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`, as every
+         *     refusal that leads there names one. No Solution this Member posted has
          *     the number: it is `/soluciones/<number>`, which shows the Solution if they may see it and
-         *     renders the `404` page otherwise. The Solution is Hidden: it is its page, with
-         *     `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
-         *     code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
-         *     `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`, or one
-         *     of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
-         *     Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
-         *     Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
-         *     together: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or
-         *     ticked carries the fields sent back to the edit page, as posting does.
+         *     renders the `404` page otherwise. The Solution is Hidden: it is its page, with an
+         *     `error` of `SolutionPageError`. What was typed breaks a rule of posting: it is the edit page,
+         *     the rules judged in posting's order; a Solution posted before Solutions had Categories is filed
+         *     under none, so its edit is refused until one is ticked. Last, the Tags the edit would create take
+         *     the Member past 20 new Tags in the last 24 hours, on Problems and Solutions together: the edit
+         *     page too. A refusal of what was typed or ticked carries the fields sent back to the edit page,
+         *     and beside its code what travels with the same one of a post.
          *
          *     A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
          *     nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
-         *     Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
-         *     no posting cap.
+         *     Solution's page, its slug from the name now stored, with an `aviso` of
+         *     `SolutionPageNotice`. An edit counts toward no posting cap.
          */
         post: operations["editSolution"];
         delete?: never;
@@ -1541,12 +1505,13 @@ export interface paths {
          *     count the Images a Member adds to Problems and to Solutions together. Only the pages differ.
          *     Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent
          *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
-         *     number: `/soluciones/<number>`. The Solution is Hidden: its page with
-         *     `error=edicion-oculto`. It already holds three Images: the form,
-         *     `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the
-         *     `error` an Image added to a Problem is refused with. An Image added marks the Solution
-         *     edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
+         *     `/soluciones/<number>-<slug>/editar`, with an `error` of `SolutionEditPageError`. No Solution this Member posted has the
+         *     number: `/soluciones/<number>`. The Solution is Hidden: its page with an
+         *     `error` of `SolutionPageError`. It already holds three Images: the form,
+         *     `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with an
+         *     `error` of `ImagePageError`, as for a Problem. An Image added marks the Solution
+         *     edited and is answered with its page, `/soluciones/<number>-<slug>`, with an `aviso` of
+         *     `SolutionPageNotice`.
          */
         post: operations["addSolutionImage"];
         delete?: never;
@@ -1572,7 +1537,7 @@ export interface paths {
          *     Blocked or not, and whether the Solution is Hidden or not; the Image is gone from the
          *     Solution's read, both its addresses answer `404` at once, its two objects are deleted from
          *     the store, and the Solution is marked edited. Answers
-         *     `/soluciones/<number>-<slug>?aviso=imagen-eliminada`. Nobody is logged in:
+         *     `/soluciones/<number>-<slug>` with an `aviso` of `SolutionPageNotice`. Nobody is logged in:
          *     `/entrar?destino=solucion-<number>`. No Image of a Solution this Member posted has the key,
          *     as when the button is pressed twice, or when the key is an Image of a Problem:
          *     `/soluciones/<number>`.
@@ -1607,11 +1572,11 @@ export interface paths {
          *     an older consent remove too.
          *
          *     The Solution was removed, or this Member removed it a moment before, as when the button is
-         *     pressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:
-         *     `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when
-         *     someone else posted it or it was removed long enough ago that its record no longer names them:
-         *     `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page
-         *     otherwise. Nothing changes on any refusal.
+         *     pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is
+         *     logged in: `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number,
+         *     as when someone else posted it or it was removed long enough ago that its record no longer names
+         *     them: `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404`
+         *     page otherwise. Nothing changes on any refusal.
          */
         post: operations["removeSolution"];
         delete?: never;
@@ -1637,12 +1602,12 @@ export interface paths {
          *     and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
          *     emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
          *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
-         *     is answered to the Solution's page with `aviso=reporte`, and so is one that fills the
+         *     is answered to the Solution's page with an `aviso` of `SolutionPageNotice`, and so is one that fills the
          *     honeypot, which is discarded, and a second one of the same Solution from the same client
-         *     within 24 hours, which is not stored twice. A refusal is answered to the form,
-         *     `/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,
-         *     `error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered
-         *     to `/soluciones/<number>`, which renders the `404` page.
+         *     within 24 hours, which is not stored twice. The checks run in the order of a Report about a
+         *     Problem: a number no visible Solution has is answered to `/soluciones/<number>`, which renders
+         *     the `404` page, and a refusal to the form, `/soluciones/<number>-<slug>/reportar`, with an
+         *     `error` of `ReportPageError`.
          */
         post: operations["sendSolutionReport"];
         delete?: never;
@@ -1676,8 +1641,9 @@ export interface paths {
          *     nothing changes on any refusal. Nobody is logged in: `Location` is
          *     `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
          *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
-         *     where the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone
-         *     can see has the number, as when it is Hidden, even to the Member who posted it: it is
+         *     where the pill was pressed, with an `error` of `VoteCode` before the fragment, which
+         *     `HomePageError`, `PostListPageError` and `SolutionPageError` nest. No Solution anyone can see
+         *     has the number, as when it is Hidden, even to the Member who posted it: it is
          *     `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
          */
         post: operations["castVoteOnSolution"];
@@ -1739,6 +1705,20 @@ export interface components {
              */
             votes: number;
         };
+        /**
+         * @description Why the **Problem** picked at the block of a **Solution's** page needs no statement. Not
+         *     [`AddressingSolutionCode`], though spelled the same: there the **Problem** is the page's, and what
+         *     travels with the code is the **Solution's** number.
+         * @enum {string}
+         */
+        AddressedProblemCode: "ya-atiende";
+        /** @description Why the block "¿Atiende otro Problema?" of a **Solution's** page sent back the **Problem** picked. */
+        AddressingCode: components["schemas"]["ProblemChoiceCode"] | components["schemas"]["SolutionFormCode"] | components["schemas"]["AddressedProblemCode"] | components["schemas"]["StatementCapCode"];
+        /**
+         * @description Why a **Repository** proposed for a **Problem** needs no statement.
+         * @enum {string}
+         */
+        AddressingSolutionCode: "ya-atiende";
         /** @description The form on `/perfil` that sets the **Avatar**: a multipart body with one part. */
         AvatarForm: {
             /**
@@ -1753,11 +1733,22 @@ export interface components {
             wait: components["schemas"]["Wait"] | null;
         };
         /**
+         * @description Why the **Member** may not set an **Avatar** now, whatever the file.
+         * @enum {string}
+         */
+        AvatarSettingCode: "bloqueado" | "limite-sitio" | "limite-diario";
+        /**
          * @description Why setting an **Avatar** would be refused now. A block comes before the caps, and the
          *     whole site's cap before the Member's.
          * @enum {string}
          */
         AvatarSettingRefusal: "blocked" | "siteWide" | "perDay";
+        /**
+         * @description The rule the **Categories** ticked for a post of either kind break. A slug the list does not
+         *     hold counts as not ticked.
+         * @enum {string}
+         */
+        CategoriesCode: "categoria" | "categorias-demasiadas" | "categoria-otro";
         /**
          * @description A **Category**: one of the subjects maintainers define, which a Problem or a Solution is
          *     filed under.
@@ -1776,6 +1767,11 @@ export interface components {
              */
             accepts_privacy_notice?: string | null;
         };
+        /**
+         * @description Why the form at `/privacidad/aceptar` recorded no consent.
+         * @enum {string}
+         */
+        ConsentPageError: "casilla";
         /** @description The Member who is logged in, as only they may see themselves. */
         CurrentMember: {
             /**
@@ -1826,6 +1822,19 @@ export interface components {
             title: string;
         };
         /**
+         * @description Why a **Hidden** post was left as it was: a maintainer is reviewing it.
+         * @enum {string}
+         */
+        HiddenPostCode: "edicion-oculto";
+        /** @description Why a form sent from the home page was refused. */
+        HomePageError: components["schemas"]["VoteCode"];
+        /**
+         * @description What was done just before the browser was sent to the home page. The page has no form of its
+         *     own that a notice answers: the Members, the Problems and the Solutions features each send theirs.
+         * @enum {string}
+         */
+        HomePageNotice: "bienvenida" | "existente" | "despedida" | "problema-eliminado" | "solucion-eliminada";
+        /**
          * @description An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most
          *     1600 pixels on its longest side, and at most 400 for lists.
          */
@@ -1863,6 +1872,17 @@ export interface components {
          */
         ImageAddingRefusal: "hidden" | "three" | "siteWide" | "firstDay" | "perDay";
         /**
+         * @description The cap on uploads that refused an **Image**, counted from every upload in a rolling window, one
+         *     since deleted included (ADR 0019).
+         * @enum {string}
+         */
+        ImageCapCode: "limite-sitio" | "limite-primer-dia" | "limite-diario";
+        /**
+         * @description The rule the description of an **Image** breaks, read as one line.
+         * @enum {string}
+         */
+        ImageDescriptionCode: "descripcion-larga";
+        /**
          * @description The form that adds an **Image** to a post, of either kind: a multipart body whose parts come
          *     in this order, so that a body Next.js cut short loses nothing but the end of the file.
          */
@@ -1878,6 +1898,11 @@ export interface components {
              */
             file: string;
         };
+        /**
+         * @description Why an **Image** sent from the form that adds one was refused. A **Problem's** form and a
+         *     **Solution's** are one page over two kinds of post, so they have one set.
+         */
+        ImagePageError: components["schemas"]["ImageDescriptionCode"] | components["schemas"]["PictureCode"] | components["schemas"]["ImageCapCode"];
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
             version: string;
@@ -1923,6 +1948,21 @@ export interface components {
              */
             email?: string;
         };
+        /**
+         * @description Why the **Login code** typed at `/entrar/codigo` logged nobody in.
+         * @enum {string}
+         */
+        LoginCodePageError: "navegador" | "formato" | "incorrecto" | "caducado";
+        /**
+         * @description What asking for a **Login code** did, beyond sending it.
+         * @enum {string}
+         */
+        LoginCodePageNotice: "reenviado";
+        /**
+         * @description Why the browser is at `/entrar` with no **Login code** sent, or with none that still counts.
+         * @enum {string}
+         */
+        LoginPageError: "correo" | "limite" | "cerrado" | "caducado";
         /** @description What the form on `/entrar/nombre` posts to turn a Pending login into a Member. */
         MembershipForm: {
             /** @description The box that accepts the Privacy notice: present, with any value, when it is ticked. */
@@ -1938,6 +1978,13 @@ export interface components {
              */
             username?: string;
         };
+        /**
+         * @description Why the new **Problem** written in the form of a **Solution** may not be posted, and so neither may
+         *     be. Each code but the first is the one the form at `/publicar` has for the same refusal, after
+         *     `problema-`, since this form has a description and caps of the **Solution's** too.
+         * @enum {string}
+         */
+        NewProblemCode: "problema-doble" | "problema-titulo" | "problema-titulo-largo" | "problema-descripcion" | "problema-descripcion-larga" | "problema-lugar-largo" | "problema-duplicado" | "problema-limite-sitio" | "problema-limite-minuto" | "problema-limite-primer-dia" | "problema-limite-diario";
         Page_ProblemListItem: {
             items: (components["schemas"]["ProblemSummary"] & {
                 /**
@@ -2093,6 +2140,16 @@ export interface components {
          */
         PendingLogin: "none" | "live" | "expired";
         /**
+         * @description Why the file of a form that uploads a picture was not kept.
+         * @enum {string}
+         */
+        PictureCode: "pesada" | "ilegible" | "ocupado";
+        /**
+         * @description Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The
+         *     two are one page over two kinds of post, so they have one set.
+         */
+        PostListPageError: components["schemas"]["VoteCode"];
+        /**
          * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
          *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
          */
@@ -2102,6 +2159,15 @@ export interface components {
             /** @description The **Username's** folded form: lowercased, accents removed, ñ read as n. */
             usernameFolded: string;
         };
+        /**
+         * @description The posting cap that refused a post of either kind, counted from every post of the kind stored
+         *     in a rolling window, a **Hidden** or a **Removed** one included (ADR 0019). The wait until one more fits
+         *     travels with each.
+         * @enum {string}
+         */
+        PostingCapCode: "limite-sitio" | "limite-minuto" | "limite-primer-dia" | "limite-diario";
+        /** @description Why a post sent from `/publicar` was refused. */
+        PostingPageError: components["schemas"]["ProblemTextCode"] | components["schemas"]["CategoriesCode"] | components["schemas"]["TagsCode"] | components["schemas"]["ProblemFormCode"] | components["schemas"]["PostingCapCode"];
         /**
          * @description Why a post would be refused now. A block is answered before any cap, as the post checks
          *     it first, and the whole site's cap before the Member's.
@@ -2202,6 +2268,12 @@ export interface components {
              */
             votes: number;
         };
+        /**
+         * @description Why the **Problem** chosen on the site for a **Solution** was refused, at the block of a
+         *     **Solution's** page and in the form that posts one from its **Repository**.
+         * @enum {string}
+         */
+        ProblemChoiceCode: "problema" | "problema-no-disponible";
         /** @description An RFC 9457 problem with the `about:blank` type, so `title` is the HTTP status phrase. */
         ProblemDetails: {
             /** @description What went wrong, for the client. */
@@ -2213,6 +2285,11 @@ export interface components {
             /** @description Always `about:blank`. */
             type: string;
         };
+        /**
+         * @description Why an edit sent from the edit page of a **Problem** was refused. It nests what posting does
+         *     but the posting caps, since an edit counts toward none.
+         */
+        ProblemEditPageError: components["schemas"]["ProblemTextCode"] | components["schemas"]["CategoriesCode"] | components["schemas"]["TagsCode"] | components["schemas"]["ProblemFormCode"];
         /**
          * @description What the form at `/publicar` posts, and the edit form of a **Problem**. A field the form
          *     leaves out is read as empty, so it is answered by the rule it then breaks.
@@ -2239,6 +2316,12 @@ export interface components {
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
         };
+        /**
+         * @description Why the form of a **Problem**, posted or edited, was refused for who sent it or for what they
+         *     posted before, and not for a rule of its fields.
+         * @enum {string}
+         */
+        ProblemFormCode: "bloqueado" | "duplicado";
         /** @description One page of the list, and what narrowed it. */
         ProblemList: components["schemas"]["Page_ProblemListItem"] & {
             category: components["schemas"]["Category"] | null;
@@ -2259,6 +2342,17 @@ export interface components {
              */
             categories: components["schemas"]["Category"][];
         };
+        /**
+         * @description Why a form that leads to the page of a **Problem** was refused. The browser does not send the
+         *     fragment, so every block of the page reads the same `error`: each has an enum of its own here.
+         */
+        ProblemPageError: components["schemas"]["ProposingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["WithdrawalCode"] | components["schemas"]["HiddenPostCode"];
+        /**
+         * @description What was done just before the browser was sent to the page of a **Problem**. The Images, the
+         *     Reports and the Solutions features send theirs too.
+         * @enum {string}
+         */
+        ProblemPageNotice: "publicado" | "editado" | "reporte" | "foto-agregada" | "foto-eliminada" | "solucion-publicada" | "solucion-enlazada" | "solucion-desenlazada";
         /**
          * @description What a search found: one page of Problems as the list shows them, best match first, with the
          *     words searched.
@@ -2388,6 +2482,18 @@ export interface components {
             votes: number;
         };
         /**
+         * @description The rule the text of a **Problem** breaks, once cleaned.
+         * @enum {string}
+         */
+        ProblemTextCode: "titulo" | "titulo-largo" | "descripcion" | "descripcion-larga" | "lugar-largo";
+        /** @description Why a form sent from `/perfil` was refused. */
+        ProfilePageError: components["schemas"]["PictureCode"] | components["schemas"]["AvatarSettingCode"];
+        /**
+         * @description What a form sent from `/perfil` did.
+         * @enum {string}
+         */
+        ProfilePageNotice: "foto-guardada";
+        /**
          * @description What the second step of proposing a **Solution** shows: the **Repository** the **Member**
          *     checked, with the **Solution** it already is, if it is one; or why they must go back to the
          *     first step. Exactly one of `refusal` and `repository` is null.
@@ -2398,11 +2504,17 @@ export interface components {
             solution: components["schemas"]["ProposedSolution"] | null;
         };
         /**
-         * @description Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
-         *     `error`.
-         * @enum {string}
+         * @description Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.
+         *     One that no change to the form answers, such as a posting cap, leads to the **Problem's** page
+         *     instead, with a [`ProposingCode`]. A **Repository** that became a **Solution** since has no code:
+         *     the step then asks to confirm that one.
          */
-        ProposalRefusal: "repositorio-vencido" | "ya-atiende" | "solucion-no-disponible";
+        ProposalPageError: components["schemas"]["SolutionFieldsCode"];
+        /**
+         * @description Why the second step of posting a **Solution**, wherever it started, cannot go on: what its read
+         *     answers, and the code the page of the first step takes as its `error`.
+         */
+        ProposalRefusal: components["schemas"]["UnusableRepositoryCode"] | components["schemas"]["AddressingSolutionCode"];
         /**
          * @description The **Solution** a **Repository** already is, as the second step shows it before the
          *     **Member** confirms that it addresses the **Problem** too.
@@ -2419,6 +2531,12 @@ export interface components {
             /** @description The decorative part of its address, as `SolutionSummary` carries it. */
             slug: string;
         };
+        /**
+         * @description Why the block "Proponer una Solución" of a **Problem's** page sent back what a step of proposing
+         *     one sent: the check of its **Repository**, the post or the statement that one addresses the
+         *     **Problem**.
+         */
+        ProposingCode: components["schemas"]["SolutionFormCode"] | components["schemas"]["RepositoryCheckCode"] | components["schemas"]["ProposalRefusal"] | components["schemas"]["StatementCapCode"] | components["schemas"]["PostingCapCode"];
         /**
          * @description Why the **Member** asking may propose no **Solution** now. A block is answered first, then the
          *     checks, as the first step checks them. The rest are for a Member who can neither post a
@@ -2540,6 +2658,12 @@ export interface components {
             website?: string;
         };
         /**
+         * @description Why a **Report** sent from its form was refused. The form about a **Problem** and the one about
+         *     a **Solution** are one page over two kinds of post, so they have one set.
+         * @enum {string}
+         */
+        ReportPageError: "motivo" | "largo" | "correo" | "limite";
+        /**
          * @description A public **Repository**, as its host described it when a **Member** checked it. Nothing is
          *     asked again later, so it may have been renamed or deleted since (ADR 0025).
          */
@@ -2554,6 +2678,11 @@ export interface components {
             /** @description The path the host gives it, whatever path it was asked for by. */
             path: string;
         };
+        /**
+         * @description Why the check of a **Repository** was refused, or found none that can be posted.
+         * @enum {string}
+         */
+        RepositoryCheckCode: "repositorio-otro-sitio" | "limite-comprobaciones" | "repositorio-no-encontrado" | "repositorio-sin-respuesta";
         /**
          * @description What the first step posts: the block "Proponer una Solución" on a Problem's page, and the page
          *     that starts from the Repository.
@@ -2620,6 +2749,13 @@ export interface components {
              */
             where_to_use?: string;
         };
+        /**
+         * @description Why an edit sent from the edit page of a **Solution** was refused. The Images feature sends one
+         *     too. No cap on posting is here, since an edit counts toward none.
+         */
+        SolutionEditPageError: components["schemas"]["SolutionFieldsCode"] | components["schemas"]["SolutionFormCode"];
+        /** @description Why what a form of a **Solution** holds was refused, posting one or editing it. */
+        SolutionFieldsCode: components["schemas"]["SolutionTextCode"] | components["schemas"]["CategoriesCode"] | components["schemas"]["TagsCode"];
         /** @description What the form "Proponer una Solución", the second step, posts. */
         SolutionForm: {
             /**
@@ -2649,6 +2785,11 @@ export interface components {
              */
             where_to_use?: string;
         };
+        /**
+         * @description Why a form about a **Solution** was refused for who sent it, and not for what it holds.
+         * @enum {string}
+         */
+        SolutionFormCode: "bloqueado";
         /** @description One page of the list of every **Solution**, and what narrowed it. */
         SolutionList: components["schemas"]["Page_SolutionSummary"] & {
             category: components["schemas"]["Category"] | null;
@@ -2658,6 +2799,28 @@ export interface components {
              */
             tag: string | null;
         };
+        /**
+         * @description Why a form that leads to the page of a **Solution** was refused. The browser does not send the
+         *     fragment, so every block of the page reads the same `error`: each has an enum of its own here.
+         */
+        SolutionPageError: components["schemas"]["AddressingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["HiddenPostCode"];
+        /**
+         * @description What was done just before the browser was sent to the page of a **Solution**. The Images and the
+         *     Reports features send theirs too.
+         * @enum {string}
+         */
+        SolutionPageNotice: "reporte" | "editado" | "solucion-publicada" | "solucion-y-problema-publicados" | "imagen-agregada" | "imagen-eliminada" | "solucion-enlazada";
+        /**
+         * @description Why the form that posts a **Solution** from its **Repository** was sent back. One that no change to
+         *     the form answers leads to the first step instead, with a [`SolutionPostingPageError`].
+         */
+        SolutionPostingFormPageError: components["schemas"]["SolutionFieldsCode"] | components["schemas"]["ProblemChoiceCode"] | components["schemas"]["NewProblemCode"];
+        /**
+         * @description Why the first step of posting a **Solution** from its **Repository** was refused, or why the form
+         *     it leads to cannot go on, whatever it holds. A **Repository** that is a **Solution** anyone sees has
+         *     no code: it leads to that one's page, whether or not it addresses the **Problem**.
+         */
+        SolutionPostingPageError: components["schemas"]["SolutionFormCode"] | components["schemas"]["RepositoryCheckCode"] | components["schemas"]["UnusableRepositoryCode"] | components["schemas"]["PostingCapCode"];
         /**
          * @description Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and
          *     what its form needs before it has a **Problem**.
@@ -2792,6 +2955,11 @@ export interface components {
             whereToUse: string | null;
         };
         /**
+         * @description The rule the text of a **Solution** breaks, once cleaned.
+         * @enum {string}
+         */
+        SolutionTextCode: "nombre" | "nombre-largo" | "descripcion" | "descripcion-larga" | "uso-espacios" | "uso-https" | "uso-credenciales" | "uso-ip" | "uso-dominio" | "uso-largo";
+        /**
          * @description What the second step of posting a Solution that starts from its Repository posts: the form of
          *     the second step on a Problem's page, and the Problem: the number of one on the site, or the
          *     title, the description and the Place of a new one. `problem_section` says which when both are sent.
@@ -2850,6 +3018,18 @@ export interface components {
             /** @description Where to use it, as in `SolutionForm`. */
             where_to_use?: string;
         };
+        /**
+         * @description The cap that refused the statement that a **Solution** addresses a **Problem**, counted from
+         *     every one the **Member** made in a rolling window, one undone since included. Posting a
+         *     **Solution** never counts. The wait until one more fits travels with each.
+         * @enum {string}
+         */
+        StatementCapCode: "limite-enlazar-minuto" | "limite-enlazar-primer-dia" | "limite-enlazar-diario";
+        /**
+         * @description Why the **Tags** typed for a post of either kind were refused, its edit included.
+         * @enum {string}
+         */
+        TagsCode: "etiqueta-forma" | "etiqueta-no-disponible" | "etiquetas-demasiadas" | "limite-etiquetas";
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**
@@ -2858,6 +3038,22 @@ export interface components {
              */
             code?: string;
         };
+        /**
+         * @description Why a **Repository** checked before cannot be posted, wherever posting it started.
+         * @enum {string}
+         */
+        UnusableRepositoryCode: "repositorio-vencido" | "solucion-no-disponible";
+        /**
+         * @description Why the form at `/entrar/nombre` made nobody a **Member**. What was typed as the **Username**
+         *     travels with every one.
+         * @enum {string}
+         */
+        UsernamePageError: "corto" | "largo" | "espacios" | "caracteres" | "inicio" | "final" | "ocupado" | "casillas";
+        /**
+         * @description Why a press of the pill of a post of either kind was refused, on any page that shows one.
+         * @enum {string}
+         */
+        VoteCode: "voto-bloqueado";
         /**
          * @description What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw
          *     one.
@@ -2896,6 +3092,11 @@ export interface components {
              */
             hours: number;
         };
+        /**
+         * @description Why "Quitar de este Problema" left the **Solution** on the **Problem's** page.
+         * @enum {string}
+         */
+        WithdrawalCode: "desenlazar-no-disponible" | "desenlazar-ajena" | "desenlazar-ultima";
     };
     responses: never;
     parameters: never;
@@ -3326,7 +3527,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`. */
+            /** @description A Login code was sent and `Location` is `/entrar/codigo`, with a code of `LoginCodePageNotice` as `aviso` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3417,7 +3618,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or `/perfil` with an `error`. */
+            /** @description The Avatar was set, and `Location` is `/perfil` with an `aviso` of `ProfilePageNotice`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or `/perfil` with an `error` of `ProfilePageError`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3506,7 +3707,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`. */
+            /** @description The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar` with an `error`; or nobody is logged in, and `Location` is `/entrar`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3553,7 +3754,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`. */
+            /** @description The Member left the site, both cookies are cleared and `Location` is the home page with an `aviso`; or nobody is logged in, and `Location` is `/entrar`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3597,7 +3798,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is the home page with an `aviso`, whether they became one now or already were, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -3824,7 +4025,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Problem was posted, or the same one was moments before, and `Location` is its page with `aviso=publicado`; or the post was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`. */
+            /** @description The Problem was posted, or the same one was moments before, and `Location` is its page with an `aviso`; or the post was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4093,7 +4294,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The edit was saved, or changed nothing, and `Location` is the Problem's page with `aviso=editado`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Problem's page with an `error`, or `/problemas/<number>`. */
+            /** @description The edit was saved, or changed nothing, and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Problem's page with an `error`, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4156,7 +4357,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Image was added, and `Location` is the Problem's page with `aviso=foto-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Problem's page with an `error`, the form with or without an `error`, or `/problemas/<number>`. */
+            /** @description The Image was added, and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Problem's page with an `error`, the form with or without an `error`, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4217,7 +4418,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Image was deleted, and `Location` is the Problem's page with `aviso=foto-eliminada`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            /** @description The Image was deleted, and `Location` is the Problem's page with an `aviso`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4267,7 +4468,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            /** @description The Problem was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4321,7 +4522,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Report was received and `Location` is the Problem's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Problem has the number and `Location` is `/problemas/<number>`. */
+            /** @description The Report was received and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Problem has the number and `Location` is `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4425,7 +4626,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Solution was posted, or the same one was moments before, and `Location` is the Problem's page with `aviso=solucion-publicada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, the second step, or `/problemas/<number>`. */
+            /** @description The Solution was posted, or the same one was moments before, and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, the second step, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4615,7 +4816,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Problem's page with `aviso=solucion-enlazada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, or `/problemas/<number>`. */
+            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4667,7 +4868,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Solution is not said to address the Problem any more, and `Location` is the Problem's page with `aviso=solucion-desenlazada`; or it was refused and `Location` is the login page, the Problem's page with an `error`, or `/problemas/<number>`. */
+            /** @description The Solution is not said to address the Problem any more, and `Location` is the Problem's page with an `aviso`; or it was refused and `Location` is the login page, the Problem's page with an `error`, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4948,7 +5149,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`, or `aviso=solucion-y-problema-publicados` with a new Problem; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is. */
+            /** @description The Solution was posted, or the same one was moments before, and `Location` is its page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5293,7 +5494,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Solution's page with `aviso=solucion-enlazada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Solution's page with an `error`, or `/soluciones/<number>`. */
+            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Solution's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Solution's page with an `error`, or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5356,7 +5557,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The edit was saved, or changed nothing, and `Location` is the Solution's page with `aviso=editado`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Solution's page with an `error`, or `/soluciones/<number>`. */
+            /** @description The edit was saved, or changed nothing, and `Location` is the Solution's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Solution's page with an `error`, or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5419,7 +5620,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Image was added, and `Location` is the Solution's page with `aviso=imagen-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Solution's page with an `error`, the form with or without an `error`, or `/soluciones/<number>`. */
+            /** @description The Image was added, and `Location` is the Solution's page with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Solution's page with an `error`, the form with or without an `error`, or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5480,7 +5681,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Image was deleted, and `Location` is the Solution's page with `aviso=imagen-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
+            /** @description The Image was deleted, and `Location` is the Solution's page with an `aviso`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5530,7 +5731,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Solution was removed, or already was by this Member, and `Location` is the list with `aviso=solucion-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
+            /** @description The Solution was removed, or already was by this Member, and `Location` is the home page with an `aviso`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -5584,7 +5785,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Report was received and `Location` is the Solution's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Solution has the number and `Location` is `/soluciones/<number>`. */
+            /** @description The Report was received and `Location` is the Solution's page with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Solution has the number and `Location` is `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

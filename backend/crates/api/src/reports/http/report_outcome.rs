@@ -2,8 +2,9 @@
 //! **Solution** (spec #333).
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
-//! refusal names why with a short code in the query string. The page picks the Spanish copy for
-//! the code. Nothing the person typed travels in a URL, so the form comes back empty.
+//! refusal names why with a code of [`ReportPageError`] in the query string. The page picks the
+//! Spanish copy for the code. Nothing the person typed travels in a URL, so the form comes back
+//! empty.
 //!
 //! `page` is the path of the page of the post the **Report** is about.
 
@@ -11,30 +12,33 @@ use axum::response::Response;
 use domain::problems::PostKind;
 use domain::reports::ReportError;
 
-use crate::http::redirect::see_other;
-use crate::problems::problem_number_path;
-use crate::solutions::solution_number_path;
+use super::outcome_codes::ReportPageError;
+use crate::http::redirect::{see_other, see_other_with_code};
+use crate::problems::{ProblemPageNotice, problem_number_path};
+use crate::solutions::{SolutionPageNotice, solution_number_path};
 
 /// To the post's page, which thanks the person: the site received the **Report**, whether it
 /// was stored or not.
-pub fn received(page: &str) -> Response {
-    see_other(format!("{page}?aviso=reporte"))
+pub fn received(kind: PostKind, page: &str) -> Response {
+    match kind {
+        PostKind::Problem => see_other_with_code(page, ProblemPageNotice::Reported),
+        PostKind::Solution => see_other_with_code(page, SolutionPageNotice::Reported),
+    }
 }
 
 /// Back to the **Report** form, naming the rule what was typed breaks.
 pub fn refused(page: &str, error: ReportError) -> Response {
-    let outcome = match error {
-        ReportError::NoReason => "motivo",
-        ReportError::TextTooLong => "largo",
-        ReportError::InvalidReplyAddress => "correo",
-    };
-    see_other(format!("{page}/reportar?error={outcome}"))
+    back_to_form(page, error.into())
 }
 
 /// Back to the **Report** form: the client already sent as many **Reports** as its cap
 /// allows, so nothing was stored.
 pub fn too_many(page: &str) -> Response {
-    see_other(format!("{page}/reportar?error=limite"))
+    back_to_form(page, ReportPageError::TooMany)
+}
+
+fn back_to_form(page: &str, error: ReportPageError) -> Response {
+    see_other_with_code(&format!("{page}/reportar"), error)
 }
 
 /// To the page of the number the **Report** named, which renders the `404` page: no visible

@@ -6,29 +6,37 @@ import {
   solutionLimitInWords,
 } from "@/components/posting-limits";
 import {
+  REPOSITORY_ERRORS,
   RepositoryForm,
   RepositoryRefused,
   repositoryRefusalIn,
 } from "@/components/repository-form";
-import type { Wait } from "@/lib/api/problems";
+import type { PostingCapCode } from "@/lib/api/problems";
 import {
   checkRepositoryPath,
   logInToProposePath,
   type ProblemSolution,
+  type ProposalRefusal,
+  type ProposingCode,
   type ProposingRefusal,
   type ProposingState,
   solutionPath,
+  type StatementCapCode,
 } from "@/lib/api/solutions";
-import { isKeyOf } from "@/lib/is-key-of";
+import {
+  type OutcomeCopy,
+  readOutcome,
+  SHOWN_FROM_STATE,
+} from "@/lib/outcome-code";
+import { addressingSolutionIn, waitIn } from "@/lib/outcome-parameters";
 
 type Query = Record<string, string | string[] | undefined>;
 
-const ALREADY_ADDRESSES = "ya-atiende";
+const ALREADY_ADDRESSES = "ya-atiende" satisfies ProposalRefusal;
 
 // The codes of the limits that can refuse one address while another would be taken: a cap on
 // posting leaves saying that a Solution addresses the Problem, and the cap on that leaves
-// posting. `limite-comprobaciones` and `bloqueado` refuse every address, so the API's answer of
-// now names them for as long as they hold, and they are not read from the query string.
+// posting.
 const LIMIT_ERRORS = {
   "limite-sitio": "siteWide",
   "limite-minuto": "perMinute",
@@ -37,20 +45,23 @@ const LIMIT_ERRORS = {
   "limite-enlazar-minuto": "statementsPerMinute",
   "limite-enlazar-primer-dia": "statementsFirstDay",
   "limite-enlazar-diario": "statementsPerDay",
-} as const satisfies Record<string, Exclude<ProposingRefusal, "blocked">>;
+} as const satisfies OutcomeCopy<
+  PostingCapCode | StatementCapCode,
+  Exclude<ProposingRefusal, "blocked">
+>;
 
-// The wait a refusal carries as `minutos` or `horas`; null when the address names none, as one
-// written by hand may not.
-function waitIn(query: Query): Wait | null {
-  const count = (value: unknown) =>
-    typeof value === "string" && /^[1-9]\d?$/.test(value)
-      ? Number(value)
-      : null;
-  const minutes = count(query.minutos);
-  if (minutes !== null) return { minutes };
-  const hours = count(query.horas);
-  return hours === null ? null : { hours };
-}
+/**
+ * What the block shows for each code that refuses a step of proposing, which the page's map spreads.
+ * A block, as the checks used up, refuses every address, so the API's answer of now names it for as
+ * long as it holds. The copy of each group is a key of its own messages, so the block reads the code
+ * against the group, and against this map only to tell `ya-atiende`, which is in none.
+ */
+export const PROPOSING_ERRORS = {
+  ...REPOSITORY_ERRORS,
+  ...LIMIT_ERRORS,
+  [ALREADY_ADDRESSES]: "alreadyAddresses",
+  bloqueado: SHOWN_FROM_STATE,
+} as const satisfies OutcomeCopy<ProposingCode>;
 
 // Why the address just sent was refused, or null when none was, or when the query string names
 // nothing the page can say.
@@ -58,15 +69,16 @@ async function refusalIn(
   query: Query,
   solutions: ProblemSolution[],
 ): Promise<ReactNode> {
-  const { error } = query;
-  if (error !== ALREADY_ADDRESSES) return repositoryRefusalIn(error);
+  const { copy } = readOutcome(PROPOSING_ERRORS, query.error);
+  if (copy !== PROPOSING_ERRORS[ALREADY_ADDRESSES]) {
+    return repositoryRefusalIn(query.error);
+  }
   // One that no longer addresses it, or is Hidden by now, is not on the page to be named.
-  const already = solutions.find(
-    ({ number }) => String(number) === query.solucion,
-  );
+  const addressing = addressingSolutionIn(query);
+  const already = solutions.find(({ number }) => number === addressing);
   if (!already) return null;
   const t = await getTranslations("ProposingBlock");
-  return t.rich("alreadyAddresses", {
+  return t.rich(copy, {
     name: already.name,
     solution: (chunks: ReactNode) => (
       <Link href={solutionPath(already)}>{chunks}</Link>
@@ -76,10 +88,10 @@ async function refusalIn(
 
 // The limit that refused the address just sent, or null when none the query string names did.
 async function limitIn(query: Query): Promise<string | null> {
-  const { error } = query;
+  const { copy } = readOutcome(LIMIT_ERRORS, query.error);
   const wait = waitIn(query);
-  if (!isKeyOf(LIMIT_ERRORS, error) || wait === null) return null;
-  return solutionLimitInWords(LIMIT_ERRORS[error], wait);
+  if (copy === null || wait === null) return null;
+  return solutionLimitInWords(copy, wait);
 }
 
 const HEADING_ID = "proponer-titulo";

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { EmptyState } from "@/components/empty-state";
 import { ListFrame } from "@/components/list-frame";
+import { ListRefusal } from "@/components/list-refusal";
 import { SolutionList } from "@/components/solution-list";
-import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listSolutionCategories } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { isNarrowed, listPath, votedInList } from "@/lib/list-address";
@@ -75,8 +75,6 @@ export default async function SolutionListPage({
     getTranslations("SolutionList"),
     currentMemberWithCurrentConsent(),
   ]);
-  // The API sends a Blocked Member back here with `error=voto-bloqueado`, as to the list of Problems.
-  const voteBlocked = member !== null && query.error === "voto-bloqueado";
   return (
     <ListFrame
       post="Solution"
@@ -87,7 +85,7 @@ export default async function SolutionListPage({
       categories={categories}
       heading={t("heading")}
       intro={t("intro")}
-      notices={voteBlocked && <VoteBlockedNotice />}
+      notices={<ListRefusal error={query.error} loggedIn={member !== null} />}
       empty={
         isNarrowed(view) ? (
           <EmptyState title={t("narrowed.empty")} />

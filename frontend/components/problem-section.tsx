@@ -29,24 +29,25 @@ export type ProblemAsked = {
   limit: string | null;
   /** The Problem a new one repeats, when a refusal named one anyone can see. */
   duplicate: Problem | null;
+  /** The `error` of the page's address, which may be about the Problem. */
+  error: string | string[] | undefined;
 };
 
 /**
  * The part of a Solution's form that asks for the one Problem it addresses, when it starts from no
- * Problem's page: the search of those on the site or, once "No encuentro el Problema" opened them,
- * the fields of a new one. Each sends what the other holds along in hidden fields, so opening and
+ * Problem's page: the search of those on the site or, once "No encuentro el Problema" or a refusal of
+ * a new one opened them, its fields. Each sends what the other holds along in hidden fields, so opening and
  * closing keeps everything, and says which is shown, so the API posts that one alone.
  */
 export function ProblemSection({
   repositoryUrl,
   asked,
-  error,
 }: {
   repositoryUrl: string;
   asked: ProblemAsked;
-  error: string | string[] | undefined;
 }) {
-  const { words, picked, filledFrom, writing, typed, limit, duplicate } = asked;
+  const { words, picked, filledFrom, writing, typed, limit, duplicate, error } =
+    asked;
   const kept = writing
     ? { problem: picked?.number, [SEARCH_FIELD]: words }
     : Object.fromEntries(

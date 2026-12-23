@@ -13,15 +13,11 @@ use axum::response::Response;
 use domain::problems::{PostKind, PostNumber};
 
 use super::address::{problem_number_path, problem_path};
+use super::outcome_codes::{HomePageError, PostListPageError, ProblemPageError, VoteCode};
 use super::requests::VoteForm;
-use crate::http::redirect::{percent_encoded, see_other};
-use crate::solutions::{solution_number_path, solution_path};
-
-/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014).
-const RECONSENT_PAGE: &str = "/privacidad/aceptar";
-
-/// The code a refusal of a **Blocked** **Member** carries, for the page to say so.
-const BLOCKED: &str = "voto-bloqueado";
+use crate::http::redirect::{percent_encoded, see_other, with_code};
+use crate::http::site_pages::HOME_PAGE;
+use crate::solutions::{SolutionPageError, solution_number_path, solution_path};
 
 /// Where the pill was pressed, as its form names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,9 +66,9 @@ impl VotedFrom {
 }
 
 impl ListPage {
-    /// Its address for posts of `kind`, with `error` when there is one and without a fragment. The
-    /// parameters come in the order the frontend's `viewAddress()` writes them.
-    fn address(&self, kind: PostKind, error: Option<&str>) -> String {
+    /// Its address for posts of `kind`, without a fragment. The parameters come in the order the
+    /// frontend's `viewAddress()` writes them.
+    fn address(&self, kind: PostKind) -> String {
         let parameters = [
             self.category
                 .as_deref()
@@ -82,7 +78,6 @@ impl ListPage {
                 .map(|tag| format!("etiqueta={}", percent_encoded(tag))),
             self.by_votes.then(|| "orden=votos".to_owned()),
             self.page.map(|page| format!("pagina={page}")),
-            error.map(|error| format!("error={error}")),
         ];
         let query: Vec<String> = parameters.into_iter().flatten().collect();
         let path = list_path(kind);
@@ -112,17 +107,7 @@ pub fn voted(from: &VotedFrom, on: &VotedOn<'_>) -> Response {
 /// Back where the pill was pressed, which says the **Member** is **Blocked** and whom to write
 /// to.
 pub fn blocked(from: &VotedFrom, on: &VotedOn<'_>) -> Response {
-    see_other(back(from, on, Some(BLOCKED)))
-}
-
-/// To the login page, which then leads back to the post's page: nobody is logged in.
-pub fn log_in_first(post: PostNumber) -> Response {
-    see_other(format!("/entrar?destino={}", name_on_the_site(post)))
-}
-
-/// To the page that asks the **Member** to accept the **Privacy notice** in force first.
-pub fn accept_privacy_notice_first() -> Response {
-    see_other(RECONSENT_PAGE.to_owned())
+    see_other(back(from, on, Some(VoteCode::Blocked)))
 }
 
 /// To the page of the number the pill named, which renders the `404` page: no post of the kind
@@ -140,9 +125,8 @@ const fn list_path(kind: PostKind) -> &'static str {
     }
 }
 
-/// `problema-<number>` or `solucion-<number>`: the id of the post's card in a list, and the code
-/// of its page among the places a login returns to.
-fn name_on_the_site(post: PostNumber) -> String {
+/// `problema-<number>` or `solucion-<number>`: the id of the post's card in a list.
+fn card_id(post: PostNumber) -> String {
     let kind = match post.kind {
         PostKind::Problem => "problema",
         PostKind::Solution => "solucion",
@@ -164,22 +148,34 @@ fn page_path(post: PostNumber, title: &str) -> String {
     }
 }
 
-fn back(from: &VotedFrom, on: &VotedOn<'_>, error: Option<&str>) -> String {
+/// The address of the place `from` names, told why the press was `refused` when it was.
+fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String {
     let post = on.post;
     match from {
         VotedFrom::List(list) => {
-            let address = list.address(post.kind, error);
-            format!("{address}#{}", name_on_the_site(post))
+            let list = list.address(post.kind);
+            let address = match refused {
+                Some(code) => with_code(&list, PostListPageError::Vote(code)),
+                None => list,
+            };
+            format!("{address}#{}", card_id(post))
         }
         VotedFrom::HomePage => {
-            let query = error.map_or_else(String::new, |error| format!("?error={error}"));
-            format!("/{query}#{}", name_on_the_site(post))
+            let address = match refused {
+                Some(code) => with_code(HOME_PAGE, HomePageError::Vote(code)),
+                None => HOME_PAGE.to_owned(),
+            };
+            format!("{address}#{}", card_id(post))
         }
         VotedFrom::PostPage => {
             let page = on
                 .title
                 .map_or_else(|| number_path(post), |title| page_path(post, title));
-            error.map_or_else(|| page.clone(), |error| format!("{page}?error={error}"))
+            match (refused, post.kind) {
+                (Some(code), PostKind::Problem) => with_code(&page, ProblemPageError::Vote(code)),
+                (Some(code), PostKind::Solution) => with_code(&page, SolutionPageError::Vote(code)),
+                (None, _) => page,
+            }
         }
     }
 }

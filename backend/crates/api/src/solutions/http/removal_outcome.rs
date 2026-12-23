@@ -6,15 +6,14 @@
 
 use axum::response::Response;
 
-use crate::http::redirect::see_other;
+use crate::http::redirect::see_other_with_code;
+use crate::http::site_pages::HOME_PAGE;
+use crate::problems::HomePageNotice;
 
 // These two lead where an edit's do.
 pub use super::edit_outcome::{log_in_first, no_solution};
 
-/// The home page, which says "Tu Solución fue eliminada.".
-const REMOVED: &str = "/?aviso=solucion-eliminada";
-
 /// To the home page, which says the **Solution** was removed: it was, now or by an earlier press.
 pub fn removed() -> Response {
-    see_other(REMOVED.to_owned())
+    see_other_with_code(HOME_PAGE, HomePageNotice::SolutionRemoved)
 }

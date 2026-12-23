@@ -7,7 +7,11 @@ import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
-import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
+import { UnknownRefusal } from "@/components/unknown-refusal";
+import {
+  VOTE_ERRORS,
+  VoteRefusedNotice,
+} from "@/components/vote-refused-notice";
 import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_POST_MAX,
@@ -18,47 +22,63 @@ import {
 } from "@/lib/api/images";
 import {
   editFormPath,
+  type HiddenPostCode,
   logInToProblemPath,
+  type ProblemPageError,
+  type ProblemPageNotice,
   problemPath,
   removalFormPath,
 } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
-import { readProblemSolutions } from "@/lib/api/solutions";
+import { readProblemSolutions, type WithdrawalCode } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { listPath } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemSolutions } from "./_components/problem-solutions";
-import { ProposingBlock } from "./_components/proposing-block";
+import {
+  PROPOSING_ERRORS,
+  ProposingBlock,
+} from "./_components/proposing-block";
 
-// What the API's 303 says in `aviso` once something was done, and the line the page says it with.
-// `reporte` is sent once it received a Report, stored or not, so a script cannot tell which;
-// `editado` once its poster saved the edit form, changed or not; `foto-agregada` and
-// `foto-eliminada` once an Image was added or deleted; and `solucion-publicada`, `solucion-enlazada`
-// and `solucion-desenlazada` once a Member posted a Solution for the Problem, said that one
-// addresses it, or undid that. `publicado` is the page's
-// own to word.
+const POSTED = "publicado" satisfies ProblemPageNotice;
+
+// The line the page says each notice with. The one of a Problem just posted depends on whether its
+// poster may add Images.
 const NOTICES = {
-  reporte: "reported",
+  [POSTED]: "posted",
   editado: "edited",
+  reporte: "reported",
   "foto-agregada": "imageAdded",
   "foto-eliminada": "imageDeleted",
   "solucion-publicada": "solutionPosted",
   "solucion-enlazada": "solutionAddresses",
   "solucion-desenlazada": "solutionWithdrawn",
-} as const;
+} as const satisfies OutcomeCopy<ProblemPageNotice>;
 
 // Why "Quitar de este Problema" was refused, on a page left open since: the button is beside no
-// Solution the Member may not take off. One Hidden or Removed since has a code of its own, as
-// `solucion-no-disponible` is the block's, about an address just sent.
+// Solution the Member may not take off.
 const WITHDRAWAL_ERRORS = {
+  "desenlazar-no-disponible": "withdrawUnavailable",
   "desenlazar-ajena": "withdrawNotTheirs",
   "desenlazar-ultima": "withdrawLast",
-  "desenlazar-no-disponible": "withdrawUnavailable",
-} as const;
+} as const satisfies OutcomeCopy<WithdrawalCode>;
+
+const HIDDEN_ERRORS = {
+  "edicion-oculto": "editHidden",
+} as const satisfies OutcomeCopy<HiddenPostCode>;
+
+// The whole set, which tells an unknown code: every block reads the same `error`, each against its
+// own part, so only the page can say that none knows it.
+const ERRORS = {
+  ...PROPOSING_ERRORS,
+  ...VOTE_ERRORS,
+  ...WITHDRAWAL_ERRORS,
+  ...HIDDEN_ERRORS,
+} as const satisfies OutcomeCopy<ProblemPageError>;
 
 export async function generateMetadata({
   params,
@@ -135,17 +155,14 @@ export default async function ProblemPage({
   // Hidden or Removed since it was read a moment ago.
   if (!problemSolutions) notFound();
   const { solutions, proposing } = problemSolutions;
-  const { aviso, error } = query;
-  const notice = isKeyOf(NOTICES, aviso) ? t(NOTICES[aviso]) : null;
-  const withdrawalError = isKeyOf(WITHDRAWAL_ERRORS, error)
-    ? t(WITHDRAWAL_ERRORS[error])
+  const { error } = query;
+  const notice = readOutcome(NOTICES, query.aviso).copy;
+  const { unknown } = readOutcome(ERRORS, error);
+  const withdrawalError = readOutcome(WITHDRAWAL_ERRORS, error).copy;
+  // Not once it is shown again, when an old address would be wrong.
+  const hiddenError = problem.hidden
+    ? readOutcome(HIDDEN_ERRORS, error).copy
     : null;
-  // The API sends the browser here with `aviso=publicado` once the Member posted the Problem, or
-  // posted the same one moments before.
-  const posted = aviso === "publicado";
-  // And with `error=edicion-oculto` when the edit was refused because the Problem is Hidden,
-  // which only its poster reads.
-  const editHidden = problem.hidden && error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
   const editable = problem.postedByMe && !problem.hidden;
   // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
@@ -155,10 +172,10 @@ export default async function ProblemPage({
   const imagesDeletable = problem.postedByMe;
   const imageAddable = offersImageAdding(problem);
   const { editedAt, categories, tags } = problem;
-  // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
-  // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
-  // no notice: both pills and the line under the description say it.
-  const voteBlocked = member !== null && error === "voto-bloqueado";
+  // Only somebody logged in can have pressed a pill. A Vote cast or withdrawn has no notice: both
+  // pills and the line under the description say it.
+  const voteError =
+    member !== null ? readOutcome(VOTE_ERRORS, error).copy : null;
   // Pressed here, the pill sends no `desde`, so the API answers back on this page. Logged out, it
   // leads to the login page, which then lands on this Problem; logging in casts nothing.
   const pill = (
@@ -180,17 +197,18 @@ export default async function ProblemPage({
   }
   return (
     <main className="page">
-      {notice !== null && (
+      {unknown && <UnknownRefusal />}
+      {notice !== null && notice !== NOTICES[POSTED] && (
         <p className="form-status" role="status">
-          {notice}
+          {t(notice)}
         </p>
       )}
       {/* Its poster is asked straight away whether to add Images, at the moment they would
           want to. */}
-      {posted && (
+      {notice === NOTICES[POSTED] && (
         <p className="form-status" role="status">
           {imageAddable
-            ? t.rich("posted", {
+            ? t.rich(notice, {
                 images: (chunks: ReactNode) => (
                   <Link href={imageFormPath(problem)}>{chunks}</Link>
                 ),
@@ -200,12 +218,12 @@ export default async function ProblemPage({
       )}
       {withdrawalError !== null && (
         <p className="form-status" role="status">
-          {withdrawalError}
+          {t(withdrawalError)}
         </p>
       )}
-      {editHidden && (
+      {hiddenError !== null && (
         <p className="form-status" role="status">
-          {t("editHidden")}
+          {t(hiddenError)}
         </p>
       )}
       {problem.hidden && (
@@ -218,7 +236,7 @@ export default async function ProblemPage({
           })}
         </p>
       )}
-      {voteBlocked && <VoteBlockedNotice />}
+      {voteError !== null && <VoteRefusedNotice copy={voteError} />}
       <p className="back-link">
         <Link href={listPath()}>{t("back")}</Link>
       </p>

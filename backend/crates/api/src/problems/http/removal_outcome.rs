@@ -5,21 +5,21 @@
 //! site, built here from the **Problem's** number, never taken from the request.
 
 use axum::response::Response;
+use domain::problems::PostNumber;
 
 use super::address::problem_number_path;
-use crate::http::redirect::see_other;
-
-/// The home page, which says "Tu problema fue eliminado.".
-const REMOVED: &str = "/?aviso=problema-eliminado";
+use super::outcome_codes::HomePageNotice;
+use crate::http::redirect::{see_other, see_other_with_code};
+use crate::http::site_pages::{HOME_PAGE, log_in_to_return_to};
 
 /// To the home page, which says the **Problem** was removed: it was, now or by an earlier press.
 pub fn removed() -> Response {
-    see_other(REMOVED.to_owned())
+    see_other_with_code(HOME_PAGE, HomePageNotice::ProblemRemoved)
 }
 
 /// To the login page, which then leads back to the **Problem's** page: nobody is logged in.
 pub fn log_in_first(number: i64) -> Response {
-    see_other(format!("/entrar?destino=problema-{number}"))
+    log_in_to_return_to(PostNumber::problem(number))
 }
 
 /// To the page of the number, which shows the **Problem** if anyone may see it and renders
