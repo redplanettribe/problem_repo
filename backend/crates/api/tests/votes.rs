@@ -611,7 +611,7 @@ async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool
 
     let hidden_by_votes = numbers_listed(&pool, "?order=votes").await;
     let hidden_newest = numbers_listed(&pool, "").await;
-    unhide_problem(&pool, 3).await.unwrap();
+    unhide_problem(&pool, 3).await;
 
     assert_eq!(hidden_by_votes, [1, 4, 2]);
     assert_eq!(hidden_newest, [4, 2, 1]);
@@ -696,7 +696,7 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_on_both_kinds_hi
     let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
     expected.sort_unstable();
     assert_eq!(every_vote(&pool).await, expected);
-    unhide_problem(&pool, 3).await.unwrap();
+    unhide_problem(&pool, 3).await;
     assert_eq!(
         listed(&list_as(&pool, "?order=votes", Some(&jose.cookie)).await),
         [(4, 1, false), (3, 1, false), (1, 1, false), (2, 0, false)]

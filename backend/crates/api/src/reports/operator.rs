@@ -52,9 +52,10 @@ pub async fn list_reports(pool: &sqlx::PgPool, since: Date) -> Result<String, Li
 /// One **Report** as the list prints it.
 fn listed(report: &ReportReadModel) -> String {
     // A number names a post only beside its kind: the two are numbered apart.
-    let (kind, address) = match report.kind {
-        PostKind::Problem => ("Problem", problem_path(report.number, &report.title)),
-        PostKind::Solution => ("Solution", solution_path(report.number, &report.title)),
+    let kind = report.kind.term();
+    let address = match report.kind {
+        PostKind::Problem => problem_path(report.number, &report.title),
+        PostKind::Solution => solution_path(report.number, &report.title),
     };
     let mut listed = format!(
         "Received {} about {kind} {}\nAddress: {address}\nReason: {}\nReply address: {}\n",

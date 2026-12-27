@@ -33,6 +33,7 @@ Five rules are not negotiable:
    `just check` enforces what a machine can check; never silence it.
 3. Every write goes through a use case in the `domain` crate; a read may go straight to an `infrastructure` read query.
 4. A new feature copies the shape of `problems/` in both crates.
+   Behaviour that is the same for every kind of post is shared, taking a `PostKind`; copy the shape only for what differs.
 5. Names come from `GLOSSARY.md`; comments say why, never what.
 
 ## Commands

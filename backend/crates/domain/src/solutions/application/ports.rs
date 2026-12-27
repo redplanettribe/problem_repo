@@ -6,7 +6,7 @@ use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{
-    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
+    CapReached, CapsInForce, CategoryChoice, ListedRemoval, NewTagCap, PostingCap, Problem,
     Remover, TagCapReached, Tags,
 };
 use crate::solutions::{
@@ -321,15 +321,6 @@ pub enum SolutionEditing {
     NoMember,
 }
 
-/// Whether a stored **Solution** is in view or **Hidden**.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SolutionState {
-    /// Anyone may see it.
-    Shown,
-    /// A maintainer took it out of view, as recorded.
-    Hidden(Hiding),
-}
-
 /// What went with a **Solution** that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedSolution {
@@ -452,18 +443,6 @@ pub trait SolutionRepository {
         edited_at: OffsetDateTime,
         new_tags: &NewTagCap,
     ) -> Result<SolutionEditing, RepositoryError>;
-
-    /// The state of the **Solution** numbered `number`, or `None` when no **Solution** has it.
-    async fn state(&self, number: i64) -> Result<Option<SolutionState>, RepositoryError>;
-
-    /// Records `hiding` on the **Solution** numbered `number` unless it is already **Hidden**,
-    /// and answers whether it did. The check and the write are one step, so two hides at once
-    /// cannot both record. The statements that it addresses a **Problem** stay.
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError>;
-
-    /// Clears what was recorded when the **Solution** numbered `number` was hidden, if it is
-    /// **Hidden**, and answers whether it did.
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
     /// Erases the **Solution** numbered `number`, if `remover` may remove it, at `removed_at` (ADR
     /// 0022): its row, its **Votes**, every statement that it addresses a **Problem**, whoever made

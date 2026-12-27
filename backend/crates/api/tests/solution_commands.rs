@@ -16,7 +16,7 @@ use api::{
     AddressingToStop, ReapplyRemovalsError, ReapplySolutionRemovalsError, RemovalsReapplied,
     SolutionCommandError, SolutionToRemove, UnreadableSolutionCommand, list_removals,
     list_solution_removals, problem_removals_since, reapply_removals, reapply_solution_removals,
-    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_solution_by_number,
+    remove_solution_by_number, solution_removals_since, stop_addressing,
 };
 use axum::http::StatusCode;
 use domain::problems::PostNumber;
@@ -28,8 +28,8 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, count, date_solutions,
     hide_solution, hide_the_first, leave_by_the_form, logged_in_member, read, record_removed_at,
-    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unlocked,
-    until_a_statement_waits, vote_on_solution_as, with_problem, with_problem_by_nobody,
+    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unhide_solution,
+    unlocked, until_a_statement_waits, vote_on_solution_as, with_problem, with_problem_by_nobody,
     with_record, with_report, with_solution,
 };
 
@@ -461,8 +461,8 @@ async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
 
-    unhide_solution_by_number(&pool, 1).await.unwrap();
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_solution(&pool, 1).await;
+    unhide_problem(&pool, 1).await;
     assert_eq!(addressed_by(&pool, 1).await, [2]);
 }
 

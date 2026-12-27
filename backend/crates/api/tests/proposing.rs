@@ -162,7 +162,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
 
     consent_to_the_notice_in_force(&pool, &jose).await;
     // Only the page of a Problem the Member can see has the block that says they are Blocked.
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
     assert_refused(&check(&pool, &jose, "no").await, "bloqueado");
 
     api::unblock_by_username(&pool, &common::block_list_key(), "jose")
@@ -171,7 +171,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
     hide_the_first(&pool).await;
     assert_sent_to(&check(&pool, &jose, "no").await, "/problemas/1");
 
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
     assert_refused(&check(&pool, &jose, "no").await, "repositorio-otro-sitio");
 
     assert_refused(

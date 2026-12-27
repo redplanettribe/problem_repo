@@ -1,5 +1,7 @@
 use super::ports::SolutionRepository;
 use crate::members::application::RepositoryError;
+use crate::problems::PostNumber;
+use crate::problems::application::PostRepository;
 
 /// Why a **Solution** was not stopped from addressing a **Problem**. Nothing changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -28,7 +30,8 @@ pub enum StopAddressingError {
 ///
 /// [`StopAddressingError`]: no **Solution** has the number, nobody said that it addresses the
 /// **Problem**, or storage failed.
-pub async fn stop_addressing<S: SolutionRepository>(
+pub async fn stop_addressing<P: PostRepository, S: SolutionRepository>(
+    posts: &P,
     solutions: &S,
     number: i64,
     problem: i64,
@@ -36,7 +39,7 @@ pub async fn stop_addressing<S: SolutionRepository>(
     if solutions.delete_statement(number, problem).await? {
         return Ok(());
     }
-    match solutions.state(number).await? {
+    match posts.state(PostNumber::solution(number)).await? {
         None => Err(StopAddressingError::NoSolution),
         Some(_) => Err(StopAddressingError::NotSaid),
     }
@@ -49,6 +52,8 @@ mod tests {
     use super::super::fakes::{InMemorySolutions, a_solution_by};
     use super::*;
     use crate::members::application::fakes::{NOW, member};
+    use crate::problems::application::PostState;
+    use crate::problems::application::fakes::InMemoryPosts;
 
     /// Ana's **Solution** numbered 1, which she said addresses the **Problem** numbered 7, and a
     /// **Member** who left since said addresses the one numbered 8.
@@ -58,12 +63,20 @@ mod tests {
             .with_statement(8, None, NOW)
     }
 
+    /// The **Posts** on the site beside it: the **Solution** itself and, with a number no Solution
+    /// has, a **Problem**.
+    fn posts() -> InMemoryPosts {
+        InMemoryPosts::default()
+            .with_post(PostNumber::solution(1), PostState::Shown)
+            .with_post(PostNumber::problem(2), PostState::Shown)
+    }
+
     fn stop(
         solutions: &InMemorySolutions,
         number: i64,
         problem: i64,
     ) -> Result<(), StopAddressingError> {
-        block_on(stop_addressing(solutions, number, problem))
+        block_on(stop_addressing(&posts(), solutions, number, problem))
     }
 
     /// The numbers of the **Problems** the **Solution** still addresses.

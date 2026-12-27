@@ -9,7 +9,7 @@ use domain::problems::{
 use domain::solutions::application::{
     Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
     PostingWithNewProblem, PublicRepository, RemovedSolution, SolutionContent, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    SolutionPosting, SolutionRemoving, SolutionRepository, Withdrawal,
 };
 use domain::solutions::{AddressStatement, WhereToUse};
 use sqlx::{PgConnection, PgPool};
@@ -26,8 +26,7 @@ use crate::problems::{
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
 /// **Repository**, and so do an edit, whose poster is told that theirs is **Hidden**, a
-/// removal, which takes a **Hidden** one too, and a hide and an unhide; a statement is
-/// made and withdrawn only about one anyone can see, though a maintainer deletes any.
+/// removal, which takes a **Hidden** one too; a statement is made and withdrawn only about one anyone can see, though a maintainer deletes any.
 pub struct PgSolutionRepository<'a> {
     pool: &'a PgPool,
 }
@@ -286,51 +285,6 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             Ok(SolutionEditing::Edited)
         };
         edit.await.map_err(failed("edit the Solution"))
-    }
-
-    async fn state(&self, number: i64) -> Result<Option<SolutionState>, RepositoryError> {
-        let row = sqlx::query!(
-            "SELECT hidden_at, hidden_reason, hidden_note FROM solutions WHERE number = $1",
-            number,
-        )
-        .fetch_optional(self.pool)
-        .await
-        .map_err(failed("read whether the Solution is Hidden"))?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let hiding = problems::stored_hiding(row.hidden_at, row.hidden_reason, row.hidden_note)
-            .map_err(failed("read whether the Solution is Hidden"))?;
-        Ok(Some(
-            hiding.map_or(SolutionState::Shown, SolutionState::Hidden),
-        ))
-    }
-
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
-        let hidden = sqlx::query!(
-            "UPDATE solutions SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
-             WHERE number = $1 AND hidden_at IS NULL",
-            number,
-            hiding.hidden_at(),
-            hiding.reason().name(),
-            hiding.note(),
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("hide the Solution"))?;
-        Ok(hidden.rows_affected() == 1)
-    }
-
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
-        let shown = sqlx::query!(
-            "UPDATE solutions SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
-             WHERE number = $1 AND hidden_at IS NOT NULL",
-            number,
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("show the Solution again"))?;
-        Ok(shown.rows_affected() == 1)
     }
 
     async fn remove(

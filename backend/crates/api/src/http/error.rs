@@ -54,10 +54,7 @@ pub enum AppError {
     /// No visible post of a list's kind carries the **Tag** the list was narrowed by, or what was
     /// asked for could not be one. Said the same way for a Tag never used, refused, merged away
     /// or carried only by **Hidden** posts, so a Tag taken down looks as if it never existed.
-    #[error("no {} carries this Tag", match .0 {
-        PostKind::Problem => "Problem",
-        PostKind::Solution => "Solution",
-    })]
+    #[error("no {} carries this Tag", .0.term())]
     NoTag(PostKind),
     #[error("the method is not allowed on this route")]
     MethodNotAllowed,

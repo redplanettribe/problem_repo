@@ -12,8 +12,8 @@ use super::ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, PostingWithNewProblem, ProposalProblem, PublicCheck,
     PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent,
-    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState,
-    SolutionVoteRepository, Withdrawal,
+    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionVoteRepository,
+    Withdrawal,
 };
 use crate::images::ImageKey;
 use crate::members::MemberId;
@@ -295,11 +295,6 @@ struct KeptSolution {
 }
 
 impl KeptSolution {
-    fn state(&self) -> SolutionState {
-        let hiding = self.hiding.clone();
-        hiding.map_or(SolutionState::Shown, SolutionState::Hidden)
-    }
-
     fn named(&self) -> NamedSolution {
         NamedSolution {
             number: self.number,
@@ -506,13 +501,10 @@ impl InMemorySolutions {
             .collect()
     }
 
-    /// The number and the state of every **Solution** kept, in the order they were stored.
-    pub fn states(&self) -> Vec<(i64, SolutionState)> {
-        self.solutions
-            .borrow()
-            .iter()
-            .map(|kept| (kept.number, kept.state()))
-            .collect()
+    /// The number of every **Solution** kept, in the order they were stored.
+    pub fn numbers(&self) -> Vec<i64> {
+        let solutions = self.solutions.borrow();
+        solutions.iter().map(|kept| kept.number).collect()
     }
 
     /// The record of each **Removed** **Solution**, in the order they were stored.
@@ -843,34 +835,6 @@ impl SolutionRepository for InMemorySolutions {
         solution.content = content.clone();
         self.edited_at.borrow_mut().insert(number, edited_at);
         Ok(SolutionEditing::Edited)
-    }
-
-    async fn state(&self, number: i64) -> Result<Option<SolutionState>, RepositoryError> {
-        self.check()?;
-        Ok(self
-            .solutions
-            .borrow()
-            .iter()
-            .find(|kept| kept.number == number)
-            .map(KeptSolution::state))
-    }
-
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
-        self.check()?;
-        let mut solutions = self.solutions.borrow_mut();
-        let shown = solutions
-            .iter_mut()
-            .find(|kept| kept.number == number && kept.hiding.is_none());
-        Ok(shown
-            .map(|kept| kept.hiding = Some(hiding.clone()))
-            .is_some())
-    }
-
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
-        self.check()?;
-        let mut solutions = self.solutions.borrow_mut();
-        let kept = solutions.iter_mut().find(|kept| kept.number == number);
-        Ok(kept.and_then(|kept| kept.hiding.take()).is_some())
     }
 
     async fn remove(

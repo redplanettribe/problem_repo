@@ -2,12 +2,12 @@ use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{
-    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision,
+    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, RemovedProblem, Removing,
+    Revision,
 };
 use domain::problems::{
-    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind,
-    PostingCap, Problem, RemovalRecord, Remover, Tag, Tags,
+    CapReached, CapsInForce, CategoryChoice, ListedRemoval, NewTagCap, PostKind, PostingCap,
+    Problem, RemovalRecord, Remover, Tag, Tags,
 };
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -33,51 +33,6 @@ impl<'a> PgProblemRepository<'a> {
 }
 
 impl ProblemRepository for PgProblemRepository<'_> {
-    async fn state(&self, number: i64) -> Result<Option<ProblemState>, RepositoryError> {
-        let row = sqlx::query!(
-            "SELECT hidden_at, hidden_reason, hidden_note FROM problems WHERE number = $1",
-            number,
-        )
-        .fetch_optional(self.pool)
-        .await
-        .map_err(failed("read whether the Problem is Hidden"))?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let hiding = stored_hiding(row.hidden_at, row.hidden_reason, row.hidden_note)
-            .map_err(failed("read whether the Problem is Hidden"))?;
-        Ok(Some(
-            hiding.map_or(ProblemState::Shown, ProblemState::Hidden),
-        ))
-    }
-
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
-        let hidden = sqlx::query!(
-            "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
-             WHERE number = $1 AND hidden_at IS NULL",
-            number,
-            hiding.hidden_at(),
-            hiding.reason().name(),
-            hiding.note(),
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("hide the Problem"))?;
-        Ok(hidden.rows_affected() == 1)
-    }
-
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
-        let shown = sqlx::query!(
-            "UPDATE problems SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
-             WHERE number = $1 AND hidden_at IS NOT NULL",
-            number,
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("show the Problem again"))?;
-        Ok(shown.rows_affected() == 1)
-    }
-
     async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
         sqlx::query_scalar!("SELECT slug FROM categories ORDER BY position")
             .fetch_all(self.pool)

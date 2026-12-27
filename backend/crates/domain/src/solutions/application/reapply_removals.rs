@@ -86,11 +86,6 @@ mod tests {
         )
     }
 
-    fn numbers(solutions: &InMemorySolutions) -> Vec<i64> {
-        let states = solutions.states();
-        states.into_iter().map(|(number, _)| number).collect()
-    }
-
     /// The number the next **Solution** posted takes.
     fn next_number(solutions: &InMemorySolutions) -> i64 {
         let mut solution = a_solution_by(ana(), NOW + Duration::days(3));
@@ -110,7 +105,7 @@ mod tests {
         let removed_again = reapply(&solutions, &[listed(1, None), listed(2, Some(spam))]);
 
         assert_eq!(removed_again, 2);
-        assert_eq!(numbers(&solutions), [3]);
+        assert_eq!(solutions.numbers(), [3]);
         assert_eq!(
             solutions.records(),
             [
@@ -129,7 +124,7 @@ mod tests {
 
         assert_eq!(reapply(&solutions, &removals), 0);
         assert_eq!(solutions.records(), records);
-        assert_eq!(numbers(&solutions), [2]);
+        assert_eq!(solutions.numbers(), [2]);
     }
 
     #[test]
@@ -139,7 +134,7 @@ mod tests {
         assert_eq!(reapply(&solutions, &[listed(9, None), listed(5, None)]), 0);
 
         assert_eq!(solutions.records(), []);
-        assert_eq!(numbers(&solutions), [1, 2]);
+        assert_eq!(solutions.numbers(), [1, 2]);
         assert_eq!(next_number(&solutions), 10);
     }
 

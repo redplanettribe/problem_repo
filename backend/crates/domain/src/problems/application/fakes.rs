@@ -1,4 +1,4 @@
-//! A handwritten in-memory fake of the ports, for the use cases' unit tests, and the Members
+//! Handwritten in-memory fakes of the ports, for the use cases' unit tests, and the Members
 //! and the Problem the tests of a **Vote** share.
 
 // The shared fixtures set up what a test needs, and a failure there is the test's failure.
@@ -11,9 +11,8 @@ use pollster::block_on;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::hide_problem::hide_problem;
 use super::ports::{
-    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    CountedPosts, EarlierProblem, Editing, PostRepository, PostState, Posting, ProblemRepository,
     RemovedProblem, RemovedVotes, Removing, Revision, TagRepository, TaggedPosts, VoteRepository,
     VotedProblem, Voting,
 };
@@ -24,7 +23,7 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, PostNumber, Problem,
     RemovalRecord, Remover, Tag, TagCapReached, TagRulings, Tags,
 };
 use crate::reports::ReportReason;
@@ -101,12 +100,75 @@ impl TagRows {
     }
 }
 
+/// The state of each **Post**, of either kind, kept in memory. It can be told to fail.
+#[derive(Default)]
+pub struct InMemoryPosts {
+    states: RefCell<Vec<(PostNumber, PostState)>>,
+    failing: Cell<bool>,
+}
+
+impl InMemoryPosts {
+    /// Keeps `post` in `state`.
+    pub fn with_post(self, post: PostNumber, state: PostState) -> Self {
+        self.states.borrow_mut().push((post, state));
+        self
+    }
+
+    /// Every **Post** and its state, in the order they were kept.
+    pub fn states(&self) -> Vec<(PostNumber, PostState)> {
+        self.states.borrow().clone()
+    }
+
+    /// Makes every later call fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    fn check(&self) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            Err(RepositoryError)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Moves `post` from a state `from` accepts to `to`, and answers whether it did.
+    fn change(&self, post: PostNumber, from: impl Fn(&PostState) -> bool, to: PostState) -> bool {
+        let mut states = self.states.borrow_mut();
+        let stored = states
+            .iter_mut()
+            .find(|(kept, state)| *kept == post && from(state));
+        stored.map(|(_, state)| *state = to).is_some()
+    }
+}
+
+impl PostRepository for InMemoryPosts {
+    async fn state(&self, post: PostNumber) -> Result<Option<PostState>, RepositoryError> {
+        self.check()?;
+        let states = self.states.borrow();
+        let stored = states.iter().find(|(kept, _)| *kept == post);
+        Ok(stored.map(|(_, state)| state.clone()))
+    }
+
+    async fn hide(&self, post: PostNumber, hiding: &Hiding) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let shown = |state: &PostState| *state == PostState::Shown;
+        Ok(self.change(post, shown, PostState::Hidden(hiding.clone())))
+    }
+
+    async fn unhide(&self, post: PostNumber) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let hidden = |state: &PostState| matches!(state, PostState::Hidden(_));
+        Ok(self.change(post, hidden, PostState::Shown))
+    }
+}
+
 /// The state of each **Problem**, by number, the ones **Members** posted, the **Votes**,
 /// **Reports** and **Images** on them and the records of the **Removed** ones, kept in memory. It can be told
 /// to fail, and that a **Member** left the site.
 #[derive(Default)]
 pub struct InMemoryProblems {
-    states: RefCell<BTreeMap<i64, ProblemState>>,
+    states: RefCell<BTreeMap<i64, PostState>>,
     posts: RefCell<Vec<Post>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
     /// Held only for the removal of a **Member's**, which takes those of both kinds.
@@ -128,7 +190,7 @@ pub struct InMemoryProblems {
 
 impl InMemoryProblems {
     /// Keeps a **Problem** numbered `number` in `state`.
-    pub fn with_problem(self, number: i64, state: ProblemState) -> Self {
+    pub fn with_problem(self, number: i64, state: PostState) -> Self {
         self.states.borrow_mut().insert(number, state);
         self
     }
@@ -329,7 +391,7 @@ impl InMemoryProblems {
     }
 
     /// Every **Problem's** number and state, in order of number.
-    pub fn states(&self) -> Vec<(i64, ProblemState)> {
+    pub fn states(&self) -> Vec<(i64, PostState)> {
         self.states
             .borrow()
             .iter()
@@ -372,7 +434,7 @@ impl InMemoryProblems {
         if self.departed.borrow().contains(&member_id) {
             return Err(Voting::NoMember);
         }
-        if self.states.borrow().get(&number) != Some(&ProblemState::Shown) {
+        if self.states.borrow().get(&number) != Some(&PostState::Shown) {
             return Err(Voting::NoPost);
         }
         let title = self
@@ -392,38 +454,9 @@ impl InMemoryProblems {
             Ok(())
         }
     }
-
-    /// Moves the **Problem** numbered `number` from a state `from` accepts to `to`, and
-    /// answers whether it did.
-    fn change(&self, number: i64, from: impl Fn(&ProblemState) -> bool, to: ProblemState) -> bool {
-        match self.states.borrow_mut().get_mut(&number) {
-            Some(stored) if from(stored) => {
-                *stored = to;
-                true
-            }
-            _ => false,
-        }
-    }
 }
 
 impl ProblemRepository for InMemoryProblems {
-    async fn state(&self, number: i64) -> Result<Option<ProblemState>, RepositoryError> {
-        self.check()?;
-        Ok(self.states.borrow().get(&number).cloned())
-    }
-
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
-        self.check()?;
-        let shown = |state: &ProblemState| *state == ProblemState::Shown;
-        Ok(self.change(number, shown, ProblemState::Hidden(hiding.clone())))
-    }
-
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
-        self.check()?;
-        let hidden = |state: &ProblemState| matches!(state, ProblemState::Hidden(_));
-        Ok(self.change(number, hidden, ProblemState::Shown))
-    }
-
     async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
         self.check()?;
         Ok(CATEGORIES.map(str::to_owned).to_vec())
@@ -464,7 +497,7 @@ impl ProblemRepository for InMemoryProblems {
             return Ok(Posting::TagCapReached(reached));
         }
         let number = self.next_number();
-        self.states.borrow_mut().insert(number, ProblemState::Shown);
+        self.states.borrow_mut().insert(number, PostState::Shown);
         self.posts.borrow_mut().push(Post {
             number,
             problem: problem.clone(),
@@ -515,8 +548,8 @@ impl ProblemRepository for InMemoryProblems {
             return Ok(Removing::NoProblem);
         };
         let hiding = match &state {
-            ProblemState::Shown => None,
-            ProblemState::Hidden(hiding) => Some(hiding),
+            PostState::Shown => None,
+            PostState::Hidden(hiding) => Some(hiding),
         };
         // A Problem only `with_problem` stored was posted by nobody, at `NOW`.
         let posted_at = post.map_or(NOW, |post| post.problem.created_at());
@@ -553,7 +586,7 @@ impl ProblemRepository for InMemoryProblems {
         };
         if matches!(
             self.states.borrow().get(&number),
-            Some(ProblemState::Hidden(_))
+            Some(PostState::Hidden(_))
         ) {
             return Ok(Editing::Hidden);
         }
@@ -644,8 +677,8 @@ impl ProblemRepository for InMemoryProblems {
             return Ok(false);
         };
         let hiding = match &state {
-            ProblemState::Shown => None,
-            ProblemState::Hidden(hiding) => Some(hiding),
+            PostState::Shown => None,
+            PostState::Hidden(hiding) => Some(hiding),
         };
         let post = self.post(number);
         let posted_by = post.as_ref().map(|post| post.posted_by);
@@ -953,10 +986,11 @@ pub fn tags_by_number(problems: &InMemoryProblems) -> Vec<(i64, Vec<String>)> {
         .collect()
 }
 
-/// Hides the **Problem** numbered 1.
+/// Makes the **Problem** numbered 1 **Hidden**, as spam.
 pub fn hide_the_first(problems: &InMemoryProblems) {
     let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
-    block_on(hide_problem(problems, 1, &hiding)).unwrap();
+    let mut states = problems.states.borrow_mut();
+    *states.get_mut(&1).unwrap() = PostState::Hidden(hiding);
 }
 
 pub fn request(member: &Member, number: i64) -> VoteRequest<'_> {

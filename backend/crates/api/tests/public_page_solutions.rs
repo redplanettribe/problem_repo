@@ -8,7 +8,6 @@
 
 mod common;
 
-use api::{solution_number_given, unhide_solution_by_number};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -16,7 +15,7 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, hide_solution, hide_the_first, leave_by_command,
-    logged_in_member, read_as, send, with_problem, with_problems,
+    logged_in_member, read_as, send, unhide_solution, with_problem, with_problems,
     with_solution_addressing_no_problem,
 };
 
@@ -158,8 +157,7 @@ async fn a_hidden_solution_is_listed_marked_and_counted_to_its_poster_alone(pool
         assert_eq!(page["isMe"], false);
     }
 
-    let shown_again = solution_number_given("1").unwrap();
-    unhide_solution_by_number(&pool, shown_again).await.unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_listed_and_counted(&pool, None, &["Buses", "Mapa"]).await;
 }

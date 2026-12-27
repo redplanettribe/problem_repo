@@ -7,9 +7,7 @@
 
 mod common;
 
-use api::{
-    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
-};
+use api::{SolutionToRemove, remove_solution_by_number};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -18,7 +16,7 @@ use time::macros::datetime;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, hide_problem, hide_solution, logged_in_member, read_as,
-    remove_problem, said, unhide_problem, with_problem, with_solution,
+    remove_problem, said, unhide_problem, unhide_solution, with_problem, with_solution,
     with_solution_addressing_no_problem,
 };
 
@@ -101,7 +99,7 @@ async fn a_hidden_problem_is_neither_named_nor_counted_on_a_solutions_card_for_i
         assert_eq!((count, &first["number"]), (2, &json!(3)));
     }
 
-    unhide_problem(&pool, 2).await.unwrap();
+    unhide_problem(&pool, 2).await;
 
     let (count, first) = problems_on_the_card(&pool, None).await;
     assert_eq!((count, &first["number"]), (3, &json!(2)));
@@ -214,8 +212,7 @@ async fn a_problems_card_counts_its_solutions_but_a_hidden_or_a_removed_one(pool
         .unwrap();
     assert_eq!(solutions_on_the_card(&pool, None).await, 1);
 
-    let baches = solution_number_given("1").unwrap();
-    unhide_solution_by_number(&pool, baches).await.unwrap();
+    unhide_solution(&pool, 1).await;
     assert_eq!(solutions_on_the_card(&pool, None).await, 2);
 }
 

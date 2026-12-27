@@ -1,10 +1,11 @@
 //! The Postgres adapter: the read queries and the read models they fill, where the Operator's
-//! commands write, the records of **Removed** posts, the pool of **Tags**, and where a
+//! commands write, where a post of either kind is hidden and shown again, the records of **Removed** posts, the pool of **Tags**, and where a
 //! **Member's** **Vote** is cast and withdrawn.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits: how a Problem looks on the wire is `http`'s business.
 
+mod post_repository;
 mod problem_repository;
 mod queries;
 mod read_models;
@@ -15,6 +16,7 @@ mod tags_of_a_post;
 mod vote_found;
 mod vote_repository;
 
+pub use post_repository::PgPostRepository;
 pub use problem_repository::{
     NotPostable, PgProblemRepository, earlier_post, judge_new_problem, store_problem,
 };

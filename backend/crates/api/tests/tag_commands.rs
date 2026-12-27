@@ -596,7 +596,7 @@ async fn a_merge_moves_both_kinds_once_and_the_target_finds_both(pool: PgPool) {
     }
     assert_eq!(found(&pool, "solutions", "residuos").await, [2, 1]);
     // The Problem is Hidden, so search finds it for nobody; it is shown again.
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
     assert_eq!(found(&pool, "problems", "residuos").await, [1]);
 }
 

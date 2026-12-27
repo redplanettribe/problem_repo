@@ -20,6 +20,15 @@ impl PostKind {
             Self::Solution => "solution",
         }
     }
+
+    /// The kind's name as the glossary writes it, for what a maintainer reads.
+    #[must_use]
+    pub const fn term(self) -> &'static str {
+        match self {
+            Self::Problem => "Problem",
+            Self::Solution => "Solution",
+        }
+    }
 }
 
 /// Which post something is about, of whichever kind: what a feature that hangs from a post, as a
@@ -89,5 +98,11 @@ mod tests {
     fn each_kind_is_stored_by_the_name_the_schema_knows() {
         assert_eq!(PostKind::Problem.name(), "problem");
         assert_eq!(PostKind::Solution.name(), "solution");
+    }
+
+    #[test]
+    fn each_kind_is_said_by_the_term_the_glossary_gives_it() {
+        assert_eq!(PostKind::Problem.term(), "Problem");
+        assert_eq!(PostKind::Solution.term(), "Solution");
     }
 }

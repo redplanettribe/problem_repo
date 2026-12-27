@@ -81,7 +81,7 @@ mod tests {
     use time::Duration;
 
     use super::super::fakes::{InMemoryProblems, ana, beto, betos_problem, hide_the_first};
-    use super::super::ports::ProblemState;
+    use super::super::ports::PostState;
     use super::*;
     use crate::images::ImageKey;
     use crate::images::application::fakes::InMemoryStore;
@@ -115,7 +115,7 @@ mod tests {
     /// 2 with the one keyed 3; and a store holding the two objects of each.
     fn problems_with_images() -> (InMemoryProblems, InMemoryStore) {
         let problems = betos_problem()
-            .with_problem(2, ProblemState::Shown)
+            .with_problem(2, PostState::Shown)
             .with_image(1, key(1))
             .with_image(1, key(2))
             .with_image(2, key(3));
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn only_the_votes_and_reports_of_the_removed_problem_go() {
         let problems = betos_problem()
-            .with_problem(2, ProblemState::Shown)
+            .with_problem(2, PostState::Shown)
             .with_vote(1, ana().id())
             .with_vote(2, ana().id())
             .with_report(2);
@@ -204,19 +204,19 @@ mod tests {
         let removal = remove(&problems, 1, Remover::Poster(ana().id()));
 
         assert_eq!(removal, Err(RemoveProblemError::NoProblem));
-        assert_eq!(problems.states(), [(1, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(1, PostState::Shown)]);
         assert_eq!(problems.votes(), [(1, ana().id())]);
         assert_eq!(problems.records(), []);
     }
 
     #[test]
     fn a_problem_posted_by_nobody_is_no_problem_to_a_member() {
-        let problems = InMemoryProblems::default().with_problem(1, ProblemState::Shown);
+        let problems = InMemoryProblems::default().with_problem(1, PostState::Shown);
 
         let removal = remove(&problems, 1, by_beto());
 
         assert_eq!(removal, Err(RemoveProblemError::NoProblem));
-        assert_eq!(problems.states(), [(1, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(1, PostState::Shown)]);
     }
 
     #[test]
@@ -234,7 +234,7 @@ mod tests {
         let problems = betos_problem();
         let hidden_at = NOW - Duration::hours(1);
         let hiding = Hiding::new(ReportReason::PersonalData, "Names a neighbour", hidden_at);
-        let problems = problems.with_problem(1, ProblemState::Hidden(hiding));
+        let problems = problems.with_problem(1, PostState::Hidden(hiding));
 
         let removal = remove(&problems, 1, by_beto());
 
@@ -302,7 +302,7 @@ mod tests {
         let removal = remove(&problems, 1, by_beto());
 
         assert_eq!(removal, Err(RemoveProblemError::NoMember));
-        assert_eq!(problems.states(), [(1, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(1, PostState::Shown)]);
     }
 
     #[test]
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn a_maintainer_removes_a_hidden_problem_and_one_posted_by_nobody() {
-        let problems = betos_problem().with_problem(2, ProblemState::Shown);
+        let problems = betos_problem().with_problem(2, PostState::Shown);
         hide_the_first(&problems);
         let maintainer = Remover::Maintainer(ReportReason::Other);
 
@@ -405,7 +405,7 @@ mod tests {
             matches!(removal, Ok(ProblemRemoved::Removed(_))),
             "{removal:?}"
         );
-        assert_eq!(problems.states(), [(2, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(2, PostState::Shown)]);
         assert_eq!(problems.images(), [(2, key(3))]);
     }
 

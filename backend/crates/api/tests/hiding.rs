@@ -1,25 +1,21 @@
-//! Hiding a **Problem** and showing it again, on a freshly migrated Postgres per test: the
-//! Operator's commands, called as the `backend` binary calls them, what the reads then show,
-//! to its poster and to everyone else, and what the schema holds of a hide.
+//! What hiding a **Problem** and showing it again does to the site, on a freshly migrated Postgres
+//! per test: what the reads then show, to its poster and to everyone else, its **Tags**, and what
+//! the schema holds of a hide. The commands' rules, the same for both kinds, are in
+//! `hiding_posts.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{
-    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
-    problem_number_given,
-};
 use axum::http::{StatusCode, header};
-use domain::problems::PostNumber;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, constraint_broken, hide_of, leave_the_site_as, logged_in_member,
-    numbers, post_problem_as, press_from, read, read_the_first, set_hide_note_without_a_hide,
-    set_hide_reason, set_hide_reason_without_a_time, set_hide_time_without_a_reason,
-    unhide_problem, with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, Site, constraint_broken, hide_problem, leave_the_site_as,
+    logged_in_member, numbers, post_problem_as, press_from, read, read_the_first,
+    set_hide_note_without_a_hide, set_hide_reason, set_hide_reason_without_a_time,
+    set_hide_time_without_a_reason, unhide_problem, with_problem, with_problem_by_nobody,
 };
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
@@ -29,17 +25,6 @@ async fn three_problems(pool: &PgPool) {
             NewProblem::titled(&format!("Problema {n}")).posted_ago(Duration::days(4 - n));
         with_problem_by_nobody(pool, problem).await;
     }
-}
-
-/// What `backend problem hide --number <number> --reason <reason> [--note <note>]` runs.
-async fn hide(
-    pool: &PgPool,
-    number: &str,
-    reason: &str,
-    note: Option<&str>,
-) -> Result<(), ProblemCommandError> {
-    let problem = ProblemToHide::read(number, reason, note).unwrap();
-    hide_problem_by_number(pool, &problem).await.map(|_| ())
 }
 
 /// The numbers the list shows, newest first, and the total it gives.
@@ -65,185 +50,12 @@ async fn read_status(pool: &PgPool, number: i64) -> StatusCode {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_records_when_why_and_the_note_on_that_problem_alone(pool: PgPool) {
-    three_problems(&pool).await;
-    let before = OffsetDateTime::now_utc();
-
-    hide(&pool, "2", "personal-data", Some("Names a neighbour"))
-        .await
-        .unwrap();
-
-    let (hidden_at, reason, note) = hide_of(&pool, PostNumber::problem(2)).await;
-    let hidden_at = hidden_at.unwrap();
-    assert!(hidden_at >= before && hidden_at <= OffsetDateTime::now_utc());
-    assert_eq!(reason.as_deref(), Some("personal-data"));
-    assert_eq!(note.as_deref(), Some("Names a neighbour"));
-    assert_eq!(
-        hide_of(&pool, PostNumber::problem(1)).await,
-        (None, None, None)
-    );
-    assert_eq!(
-        hide_of(&pool, PostNumber::problem(3)).await,
-        (None, None, None)
-    );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_without_a_note_records_none(pool: PgPool) {
-    three_problems(&pool).await;
-
-    hide(&pool, "1", "spam", None).await.unwrap();
-    hide(&pool, "2", "other", Some("  ")).await.unwrap();
-
-    let (_, reason, note) = hide_of(&pool, PostNumber::problem(1)).await;
-    assert_eq!((reason.as_deref(), note), (Some("spam"), None));
-    assert_eq!(hide_of(&pool, PostNumber::problem(2)).await.2, None);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_takes_each_of_the_four_reasons(pool: PgPool) {
-    three_problems(&pool).await;
-    for (number, reason) in [
-        ("1", "personal-data"),
-        ("2", "spam"),
-        ("3", "offensive-or-illegal"),
-    ] {
-        hide(&pool, number, reason, None).await.unwrap();
-    }
-    unhide_problem(&pool, 1).await.unwrap();
-
-    hide(&pool, "1", "other", None).await.unwrap();
-
-    let reasons: Vec<String> =
-        sqlx::query_scalar("SELECT hidden_reason FROM problems ORDER BY number")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    assert_eq!(reasons, ["other", "spam", "offensive-or-illegal"]);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn unhiding_clears_when_why_and_the_note_and_says_what_it_had_been_hidden_for(pool: PgPool) {
-    three_problems(&pool).await;
-    hide(&pool, "2", "offensive-or-illegal", Some("Insults"))
-        .await
-        .unwrap();
-
-    let shown = unhide_problem(&pool, 2).await;
-
-    assert_eq!(shown, Ok("offensive-or-illegal"));
-    assert_eq!(
-        hide_of(&pool, PostNumber::problem(2)).await,
-        (None, None, None)
-    );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_a_number_no_problem_has_says_so_and_changes_nothing(pool: PgPool) {
-    three_problems(&pool).await;
-
-    let hidden = hide(&pool, "7", "spam", None).await;
-
-    assert_eq!(hidden, Err(ProblemCommandError::NoProblem(7)));
-    assert_eq!(
-        hidden.unwrap_err().to_string(),
-        "no Problem has the number 7; nothing changed"
-    );
-    assert_eq!(listed(&pool).await.1, 3);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_a_hidden_problem_says_so_and_keeps_what_was_recorded_first(pool: PgPool) {
-    three_problems(&pool).await;
-    hide(&pool, "2", "spam", Some("An ad")).await.unwrap();
-    let first = hide_of(&pool, PostNumber::problem(2)).await;
-
-    let again = hide(&pool, "2", "other", Some("Something else")).await;
-
-    assert_eq!(again, Err(ProblemCommandError::AlreadyHidden(2)));
-    assert_eq!(
-        again.unwrap_err().to_string(),
-        "Problem 2 is already Hidden; nothing changed"
-    );
-    assert_eq!(hide_of(&pool, PostNumber::problem(2)).await, first);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn unhiding_a_number_no_problem_has_says_so(pool: PgPool) {
-    three_problems(&pool).await;
-
-    let shown = unhide_problem(&pool, 7).await;
-
-    assert_eq!(shown, Err(ProblemCommandError::NoProblem(7)));
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn unhiding_a_problem_that_is_not_hidden_says_so(pool: PgPool) {
-    three_problems(&pool).await;
-
-    let shown = unhide_problem(&pool, 2).await;
-
-    assert_eq!(shown, Err(ProblemCommandError::NotHidden(2)));
-    assert_eq!(
-        shown.unwrap_err().to_string(),
-        "Problem 2 is not Hidden; nothing changed"
-    );
-}
-
-#[test]
-fn hiding_for_a_reason_that_is_not_one_of_the_four_is_refused() {
-    for reason in ["", "abuse", "Spam", "personal_data", " spam"] {
-        let read = ProblemToHide::read("1", reason, None);
-
-        assert_eq!(
-            read,
-            Err(UnreadableProblemCommand::UnknownReason(reason.to_owned())),
-            "{reason:?}"
-        );
-    }
-    assert_eq!(
-        UnreadableProblemCommand::UnknownReason("abuse".to_owned()).to_string(),
-        "`abuse` is not a reason to hide a Problem; give one of personal-data, spam, \
-         offensive-or-illegal or other"
-    );
-}
-
-#[test]
-fn a_number_not_written_as_an_address_writes_it_is_refused() {
-    for number in [
-        "",
-        "0",
-        "01",
-        "-1",
-        "+1",
-        "1.5",
-        "abc",
-        "99999999999999999999",
-    ] {
-        assert_eq!(
-            problem_number_given(number),
-            Err(UnreadableProblemCommand::NotANumber(number.to_owned())),
-            "{number:?}"
-        );
-        assert_eq!(
-            ProblemToHide::read(number, "spam", None),
-            Err(UnreadableProblemCommand::NotANumber(number.to_owned())),
-            "{number:?}"
-        );
-    }
-    assert_eq!(
-        UnreadableProblemCommand::NotANumber("01".to_owned()).to_string(),
-        "`01` is not a Problem's number; write it as its address does, such as 12"
-    );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_is_absent_from_the_list_its_count_and_the_sitemap_and_is_not_found(
     pool: PgPool,
 ) {
     three_problems(&pool).await;
 
-    hide(&pool, "2", "personal-data", None).await.unwrap();
+    hide_problem(&pool, 2, "personal-data", None).await;
 
     assert_eq!(listed(&pool).await, (vec![3, 1], 2));
     assert_eq!(in_the_sitemap(&pool).await, [1, 3]);
@@ -254,7 +66,7 @@ async fn a_hidden_problem_is_absent_from_the_list_its_count_and_the_sitemap_and_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_answers_the_same_not_found_as_a_number_never_given(pool: PgPool) {
     three_problems(&pool).await;
-    hide(&pool, "2", "spam", None).await.unwrap();
+    hide_problem(&pool, 2, "spam", None).await;
 
     let hidden = read(&pool, "/api/v1/problems/2", None).await;
     let never_given = read(&pool, "/api/v1/problems/9", None).await;
@@ -270,9 +82,9 @@ async fn a_hidden_problem_answers_the_same_not_found_as_a_number_never_given(poo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn unhiding_brings_the_problem_back_everywhere(pool: PgPool) {
     three_problems(&pool).await;
-    hide(&pool, "2", "personal-data", None).await.unwrap();
+    hide_problem(&pool, 2, "personal-data", None).await;
 
-    unhide_problem(&pool, 2).await.unwrap();
+    unhide_problem(&pool, 2).await;
 
     assert_eq!(listed(&pool).await, (vec![3, 2, 1], 3));
     assert_eq!(in_the_sitemap(&pool).await, [1, 2, 3]);
@@ -289,12 +101,12 @@ async fn a_hidden_problem_keeps_its_tags_and_carries_them_again_once_unhidden(po
     )
     .await;
 
-    hide(&pool, "1", "personal-data", None).await.unwrap();
+    hide_problem(&pool, 1, "personal-data", None).await;
     let tag_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM tags")
         .fetch_one(&pool)
         .await
         .unwrap();
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     assert_eq!(tag_rows, 1);
     let read = read(&pool, "/api/v1/problems/1", None).await;
@@ -343,18 +155,6 @@ async fn a_problem_is_hidden_with_a_reason_and_noted_only_when_hidden(pool: PgPo
     );
 }
 
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_says_whether_a_note_was_recorded_for_the_log(pool: PgPool) {
-    three_problems(&pool).await;
-    let noted = |number, note| ProblemToHide::read(number, "spam", note).unwrap();
-
-    let blank = hide_problem_by_number(&pool, &noted("1", Some("  "))).await;
-    let written = hide_problem_by_number(&pool, &noted("2", Some("An ad"))).await;
-    let none = hide_problem_by_number(&pool, &noted("3", None)).await;
-
-    assert_eq!((blank, written, none), (Ok(false), Ok(true), Ok(false)));
-}
-
 /// Stores the **Problem** numbered 1, **posted by** `poster`, and hides it for personal data
 /// with a note.
 async fn a_hidden_problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
@@ -362,9 +162,7 @@ async fn a_hidden_problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
         .described("Desde el lunes.")
         .at_place("Quito");
     with_problem(pool, poster, problem).await;
-    hide(pool, "1", "personal-data", Some("Names a neighbour"))
-        .await
-        .unwrap();
+    hide_problem(pool, 1, "personal-data", Some("Names a neighbour")).await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -446,7 +244,7 @@ async fn a_visible_problem_is_read_as_not_hidden_by_anyone(pool: PgPool) {
     let poster = logged_in_member(&pool, "vecina").await;
     let neighbour = logged_in_member(&pool, "vecino").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     for cookie in [Some(poster.cookie.as_str()), Some(&neighbour.cookie), None] {
         let response = read_the_first(&pool, cookie).await;

@@ -8,7 +8,6 @@
 
 mod common;
 
-use api::{solution_number_given, unhide_solution_by_number};
 use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -18,9 +17,9 @@ use uuid::Uuid;
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, block, consent_to_the_older_notice, count,
     found_problem, hide_problem, hide_solution, leave_by_command, leave_the_site_as,
-    logged_in_member, numbers, press, press_from_another_site, read_as, said_by_nobody, vote_as,
-    vote_on_solution_as, with_problem, with_solution, with_solution_by_nobody,
-    withdraw_vote_on_solution_as,
+    logged_in_member, numbers, press, press_from_another_site, read_as, said_by_nobody,
+    unhide_solution, vote_as, vote_on_solution_as, with_problem, with_solution,
+    with_solution_by_nobody, withdraw_vote_on_solution_as,
 };
 
 /// The page of the **Solution** each test votes on, numbered 1.
@@ -346,9 +345,7 @@ async fn a_hidden_solution_takes_no_vote_from_its_poster_either_and_keeps_those_
     let to_its_poster = read_as(&pool, "/api/v1/solutions/1", Some(&ana)).await;
     assert_eq!(votes_of(&to_its_poster.body), (1, false));
 
-    unhide_solution_by_number(&pool, solution_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_eq!(every_read(&pool, Some(&jose)).await, [(1, true); 6]);
 }
