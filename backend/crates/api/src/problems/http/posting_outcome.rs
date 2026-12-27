@@ -4,7 +4,7 @@
 //! refusal names why with a code of [`PostingPageError`] in the query string, for a duplicate the
 //! number of the **Problem** already posted, for a cap the wait, and for a **Tag** out of shape or
 //! refused that Tag. The page picks the Spanish copy for the code. Nothing else the Member typed
-//! travels in a URL, so the form comes back empty.
+//! travels in a URL: the browser fills the form in from the draft it keeps (ADR 0019).
 
 use axum::response::Response;
 use domain::members::LoginDestination;

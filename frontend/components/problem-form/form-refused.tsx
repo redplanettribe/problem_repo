@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { FILING_ERRORS } from "@/components/filing-fields";
+import { DraftKept } from "@/components/form-draft/draft-kept";
 import type {
   PostingCapCode,
   PostingPageError,
@@ -73,9 +74,10 @@ export type ProblemRefusal =
 
 /**
  * The words that differ between posting and editing: the button, the way out, and the
- * summary's heading, its line on recovering the text, and its line when a block was lifted.
- * An edit's summary also says when the form below it holds the text as stored; a post's form
- * comes back empty, which needs no saying.
+ * summary's heading, its lines on what was typed, and its line when a block was lifted. `kept` and
+ * `keptForLater` are said when the tab holds a draft, in the form or until there is one, and
+ * `recover` when it holds none. An edit's summary then also says that the form below it holds the
+ * text as stored; a post's form comes back empty, which needs no saying.
  * Each purpose reads its own namespace, so a missing key is a type error in either.
  */
 export async function formCopy(purpose: FormPurpose) {
@@ -86,6 +88,8 @@ export async function formCopy(purpose: FormPurpose) {
       cancel: t("cancel"),
       heading: t("refused.heading"),
       stored: null,
+      kept: t("refused.kept"),
+      keptForLater: t("refused.keptForLater"),
       recover: t("refused.recover"),
       blockLifted: t("refused.blockLifted"),
     };
@@ -96,23 +100,27 @@ export async function formCopy(purpose: FormPurpose) {
     cancel: t("cancel"),
     heading: t("refused.heading"),
     stored: t("refused.stored"),
+    kept: t("refused.kept"),
+    keptForLater: t("refused.keptForLater"),
     recover: t("refused.recover"),
     blockLifted: t("refused.blockLifted"),
   };
 }
 
 // The one summary of a refused post or edit: it was not saved, why when there is a reason to
-// give here, and that the browser's Back recovers what was written, since nothing typed in a
-// Problem's form travels in the URL and no draft is kept. A refused edit's form shows the text as
-// stored, not the one refused, so Back is the only way to what was typed there too. `formBelow` says that
-// the form is under the summary, rather than a block in its place, and what it holds: `typed`, as a
-// Solution's does, leaves nothing to recover, and `typed-in-part` lacks a text too long to travel.
+// give here, and where what was written is: in the draft the tab keeps (ADR 0019) or, without one, as
+// without JavaScript, perhaps a step Back in the browser, which not every browser recovers it with.
+// `formBelow` says that the form is under the summary, rather than a block in its place, and what the
+// server filled it with: `typed`, as a Solution's, leaves nothing to say, and `typed-in-part` lacks a
+// text too long to travel.
 export async function FormRefused({
   purpose,
+  draftKey,
   reason,
   formBelow,
 }: {
   purpose: FormPurpose;
+  draftKey: string;
   reason?: ReactNode;
   formBelow?: "stored" | "typed" | "typed-in-part";
 }) {
@@ -123,8 +131,15 @@ export async function FormRefused({
       {reason && <p>{reason}</p>}
       {formBelow !== "typed" && (
         <p>
-          {formBelow === "stored" && copy.stored !== null && `${copy.stored} `}
-          {copy.recover}
+          <DraftKept
+            draftKey={draftKey}
+            kept={formBelow === undefined ? copy.keptForLater : copy.kept}
+          >
+            {formBelow === "stored" &&
+              copy.stored !== null &&
+              `${copy.stored} `}
+            {copy.recover}
+          </DraftKept>
         </p>
       )}
     </div>

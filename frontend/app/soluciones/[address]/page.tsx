@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { OutsideLink } from "@/components/outside-link";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
@@ -34,6 +35,7 @@ import {
 } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { siteOpenGraph } from "@/lib/open-graph";
+import { DRAFT_FORMS } from "@/lib/form-draft";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { solutionAt } from "@/lib/solution-address";
@@ -44,12 +46,17 @@ import {
   AddressingBlock,
 } from "./_components/addressing-block";
 
+const EDITED = "editado" satisfies SolutionPageNotice;
+const POSTED = "solucion-publicada" satisfies SolutionPageNotice;
+const POSTED_WITH_PROBLEM =
+  "solucion-y-problema-publicados" satisfies SolutionPageNotice;
+
 // The line the page says each notice with.
 const NOTICES = {
   reporte: "reported",
-  editado: "edited",
-  "solucion-publicada": "posted",
-  "solucion-y-problema-publicados": "postedWithProblem",
+  [EDITED]: "edited",
+  [POSTED]: "posted",
+  [POSTED_WITH_PROBLEM]: "postedWithProblem",
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",
@@ -145,6 +152,13 @@ export default async function SolutionPage({
   return (
     <main className="page">
       {unknown && <UnknownRefusal />}
+      {notice === NOTICES[EDITED] && (
+        <ClearStoredDraft form={DRAFT_FORMS.solutionEdit(solution.number)} />
+      )}
+      {(notice === NOTICES[POSTED] ||
+        notice === NOTICES[POSTED_WITH_PROBLEM]) && (
+        <ClearStoredDraft form={DRAFT_FORMS.newSolutionOfAnyRepository(null)} />
+      )}
       {notice !== null && (
         <p className="form-status" role="status">
           {t(notice)}

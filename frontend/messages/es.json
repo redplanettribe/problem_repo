@@ -345,7 +345,9 @@
     "cancel": "Cancelar",
     "refused": {
       "heading": "No se publicó",
-      "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "kept": "Lo que escribiste sigue en el formulario.",
+      "keptForLater": "Guardamos lo que escribiste en esta pestaña: lo verás en el formulario cuando puedas volver a publicar.",
+      "recover": "Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.",
       "blankTitle": "Escribe un título.",
       "titleTooLong": "El título tiene más de 120 caracteres.",
       "blankDescription": "Cuenta el Problema con detalle.",
@@ -399,7 +401,9 @@
     "refused": {
       "heading": "No se guardaron tus cambios",
       "stored": "El formulario muestra el texto guardado.",
-      "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "kept": "Lo que escribiste sigue en el formulario.",
+      "keptForLater": "Guardamos lo que escribiste en esta pestaña: recarga esta página cuando puedas volver a editar.",
+      "recover": "Si perdiste lo que escribiste, prueba a volver atrás en tu navegador: algunos lo recuperan.",
       "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
   },

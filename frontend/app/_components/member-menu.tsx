@@ -10,6 +10,7 @@ import {
 import { publicPagePath } from "@/lib/api/problems";
 import { SOLUTION_POSTING_PATH } from "@/lib/api/solutions";
 import { AVATAR_SIDE_PX } from "@/components/avatar";
+import { ClearDraftsOnSubmit } from "@/components/form-draft/clear-drafts";
 
 /**
  * The Member menu at the right end of the site header (spec #383): the logged-in Member's own
@@ -17,7 +18,7 @@ import { AVATAR_SIDE_PX } from "@/components/avatar";
  * used to hold about them. The same for every Member, Blocked or not, on any consent.
  *
  * A <details> rather than a Client Component or `popover`: it opens with Enter or Space and with
- * JavaScript off, and the header stays free of script (ADR 0001). It does not close on a press
+ * JavaScript off. The header's one script clears the drafts of the tab on "Salir" (ADR 0019). It does not close on a press
  * outside it, which the spec accepts: every entry leaves the page, and each load renders it shut.
  */
 export async function MemberMenu({ member }: { member: CurrentMember }) {
@@ -57,6 +58,7 @@ export async function MemberMenu({ member }: { member: CurrentMember }) {
         {/* A plain form the browser itself posts to the Rust API, which clears the cookie and
             answers 303 to the home page; it works without JavaScript (ADR 0011). */}
         <form method="post" action={LOG_OUT_PATH}>
+          <ClearDraftsOnSubmit />
           <button type="submit">{t("logOut")}</button>
         </form>
       </div>

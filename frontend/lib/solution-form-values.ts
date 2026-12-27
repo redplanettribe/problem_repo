@@ -77,6 +77,12 @@ export const PROBLEM_SECTION_FIELD = "problem_section";
 export const NEW_PROBLEM = "new";
 export const PROBLEM_SEARCH = "search";
 
+/** The field that holds the number of the Problem picked. */
+export const PICKED_PROBLEM_FIELD = "problem";
+
+/** The field that holds the number of the one the Categories and the Tags were last filled in from. */
+export const FILLED_FROM_FIELD = "filled_from";
+
 /** The field of the button that takes the Problem a new one repeats, by its number. */
 export const TAKEN_PROBLEM_FIELD = "problem_taken";
 
@@ -101,7 +107,7 @@ export function problemAskedIn(
     writing:
       section === NEW_PROBLEM ||
       (section !== PROBLEM_SEARCH && newProblemRefused),
-    picked: postNumberIn(fieldIn(query, "problem")),
+    picked: postNumberIn(fieldIn(query, PICKED_PROBLEM_FIELD)),
   };
 }
 
