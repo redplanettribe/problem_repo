@@ -94,7 +94,8 @@ pub enum PostCommandError {
 
 /// Takes a **Post** out of view now, for a maintainer acting on a **Report** (spec #202, spec
 /// #333): it records when, why and the note, and from then on the **Post** answers like one that
-/// never existed (ADR 0018) to everyone but its poster, and is in no list.
+/// never existed (ADR 0018) to everyone but its poster, and is in no list but their own **Public
+/// page**.
 ///
 /// It logs the number, the reason and only whether a note was recorded, which a blank one is
 /// not: the note is for maintainers, and may quote what the **Post** said. A refusal is logged by

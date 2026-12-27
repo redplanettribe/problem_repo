@@ -14,7 +14,8 @@ use crate::problems::{
     read_removals, removals_since, removed, write_removals,
 };
 
-/// What `backend solution remove` or `backend solution stop-addressing` was given cannot be read. The command reads it before it connects to anything, so nothing changed.
+/// What `backend solution remove` or `backend solution stop-addressing` was given cannot be read.
+/// The command reads it before it connects to anything, so nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UnreadableSolutionCommand {
     /// `--number` was not a **Solution's** number as the site writes it.

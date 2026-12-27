@@ -18,9 +18,9 @@ pub enum HidePostError {
 
 /// A maintainer takes `post`, of either kind, out of view, recording `hiding` on it (spec #202,
 /// spec #333). Until it is shown again, its address answers like one that never existed to
-/// everyone but the **Member** it is **posted by** (ADR 0018), and no list shows it. What hangs
-/// from it stays, the statements that a **Solution** addresses a **Problem** included, so showing
-/// it again brings everything back.
+/// everyone but the **Member** it is **posted by** (ADR 0018), and no list but their own **Public
+/// page** shows it. What hangs from it stays, the statements that a **Solution** addresses a
+/// **Problem** included, so showing it again brings everything back.
 ///
 /// # Errors
 ///

@@ -25,8 +25,9 @@ use crate::problems::{
 
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
-/// **Repository**, and so do an edit, whose poster is told that theirs is **Hidden**, a
-/// removal, which takes a **Hidden** one too; a statement is made and withdrawn only about one anyone can see, though a maintainer deletes any.
+/// **Repository**, and so do an edit, whose poster is told that theirs is **Hidden**, a removal,
+/// which takes a **Hidden** one too; a statement is made and withdrawn only about one anyone can
+/// see, though a maintainer deletes any.
 pub struct PgSolutionRepository<'a> {
     pool: &'a PgPool,
 }
