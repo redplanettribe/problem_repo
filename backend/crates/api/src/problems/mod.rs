@@ -29,7 +29,8 @@
 //! time limit, what it compares when nothing matches and how similar that must be, its list the
 //! **Category** one is narrowed by, and its **Votes** what reads the pill, answers it and says
 //! what a statement about a **Vote** found; `PgPostRepository`, by which the Solutions feature
-//! reads whether a **Solution** is there, **Hidden** or not; and `PgVoteRepository`, for the
+//! reads whether a **Solution** is there, **Hidden** or not, and its cleanup has the records of
+//! **Removed** ones forget their posters; and `PgVoteRepository`, for the
 //! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code
 //! outside the crate's routes to call: its part of the hourly cleanup; the commands of `operator`
 //! and `tag_operator`, and those of `post_operator`, which hide a post of either kind and show it
