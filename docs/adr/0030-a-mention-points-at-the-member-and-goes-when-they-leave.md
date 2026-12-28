@@ -10,7 +10,7 @@ The design is resolved in [issue #467](https://github.com/redplanettribe/problem
 ## Considered Options
 
 - **Text only, with the link worked out on each read**: nothing to store and the text stays exactly as typed, but the retired **Username** stays readable in other people's **Comments**, and a rename breaks the link.
-- **Text, with a reference kept only to tell the Member**: survives a rename for the notice, but leaves the same name behind.
+- **Text, with a reference kept only to tell the Member**: survives a rename for the **Notification**, but leaves the same name behind.
 - **Text, rewritten in every Comment when a Member leaves or is renamed**: ends in the same place, but has to find the name again in text it did not mark, and changes other **Members'** words by a search.
 - **Refusing a Comment that names nobody**: catches a mistyped name, but people write `@` for accounts on other sites too.
 - **A switch to refuse being mentioned**: the law allows it and does not require it; it stops nobody from typing the name, and leaves it as plain text that outlives the **Member** leaving.
