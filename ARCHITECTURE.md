@@ -1814,10 +1814,11 @@ frontend/
                            whose link it marks (request-context.ts), where the box searches and
                            how its words travel from proxy.ts (searched-words.ts), which list an
                            address is, for that mark (current-list.ts), the site and API URLs,
-                           the address the Operator is written to (operator.ts), the Problem
-                           an address segment names, or its 308 or 404 (problem-address.ts),
-                           the Solution one does, by the same rules (solution-address.ts), the
-                           number both read in it (post-number.ts),
+                           the address the Operator is written to (operator.ts), the rules that
+                           turn an address segment into a post of either kind, its 308 or its
+                           404 (post-address.ts), the Problem one names by them
+                           (problem-address.ts) and the Solution (solution-address.ts), the
+                           number they read in it (post-number.ts),
                            the list of a Public page an address segment and a `pagina` name, or
                            its 308 or 404 (public-page-address.ts), the page a `pagina` names and a
                            list's last page (page-number.ts), a search's address and its page,
@@ -2004,6 +2005,7 @@ A failed call throws, so the error page renders rather than an empty list.
 `/perfil` and the leave confirmation count the **Member's** **Problems** through `countOwnProblems()`, the total of the same read asked as its own **Member**, **Hidden** ones included, so the three numbers cannot disagree; any failure throws.
 Their **Solutions** they count from the `solutionCount` of `currentMember()`, which the API counts as that page does.
 `readSolution()` and `solutionAt()` of `lib/solution-address.ts` do the same for a **Solution's** page, its Report form, its edit page and its removal confirmation.
+`problemAt()` and `solutionAt()` are each built by `postAddressResolver()` of `lib/post-address.ts`, where the rules are written once, from how a post of that kind is read and what its path is; each is built once, when its module loads, since React's per-request cache belongs to the function built and is what lets a page and its metadata share one read.
 `app/sitemap.ts` lists every visible **Problem's** address through `readProblemSitemap()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`, every visible **Solution's** through `readSolutionSitemap()`, which reads `GET /api/v1/solutions/sitemap`, and `solutionPath()`, the list of each **Category** that holds a **Problem** through `listPath()`, `/`, `/problemas`, `/soluciones`, and the list of **Solutions** of each **Category** that holds one, from the same read's `categories`, through `solutionListPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
