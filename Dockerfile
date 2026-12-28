@@ -3,7 +3,7 @@
 # Every toolchain is pinned here and in its native pin file (ADR 0005, layout decision #19).
 # Images are digest-pinned; Renovate refreshes the digests.
 
-FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-base
+FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS rust-base
 
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-slim
 # Every Node of the site, dev and production, takes requests and answers whose headers are up to
