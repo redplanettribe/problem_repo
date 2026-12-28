@@ -65,6 +65,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
+         *     that Post's thread that holds it for the person asking, and its text split into plain text and
+         *     links.
+         * @description A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers
+         *     the same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to
+         *     anyone but the logged-in Member who posted the Post.
+         */
+        get: operations["readComment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images/{key}/1600.jpg": {
         parameters: {
             query?: never;
@@ -1844,6 +1868,17 @@ export interface components {
              */
             writtenAt: string;
         };
+        /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
+        CommentedPost: {
+            kind: components["schemas"]["PostKind"];
+            /**
+             * Format: int64
+             * @description Its public number among the **Posts** of its kind, from 1 (ADR 0018).
+             */
+            number: number;
+            /** @description The decorative part of its address, as `Problem` and `Solution` carry it. */
+            slug: string;
+        };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
             /**
@@ -2229,6 +2264,11 @@ export interface components {
          * @enum {string}
          */
         PictureCode: "pesada" | "ilegible" | "ocupado";
+        /**
+         * @description Which kind of **Post** a **Comment** is under.
+         * @enum {string}
+         */
+        PostKind: "problem" | "solution";
         /**
          * @description Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The
          *     two are one page over two kinds of post, so they have one set.
@@ -2779,6 +2819,19 @@ export interface components {
              *     form without the field is answered as one whose text is no address.
              */
             repository?: string;
+        };
+        /** @description One **Comment**, a **Reply** or not, read by its number: where it is read, and its text. */
+        SingleComment: {
+            /**
+             * Format: int64
+             * @description The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
+             *     that of the **Comment** it hangs under. It can change, so it is worked out each time.
+             */
+            page: number;
+            /** @description The **Post** it is under. */
+            post: components["schemas"]["CommentedPost"];
+            /** @description Its text split into pieces, as `Comment` carries it. */
+            text: components["schemas"]["TextPiece"][];
         };
         /**
          * @description An open-source project that addresses one or more **Problems**, in full, as its own page
@@ -3353,6 +3406,47 @@ export interface operations {
             };
             /** @description The store of pictures failed or lacks the Avatar */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleComment"];
+                };
+            };
+            /** @description No Comment the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

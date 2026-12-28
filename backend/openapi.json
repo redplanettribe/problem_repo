@@ -192,6 +192,66 @@
         }
       }
     },
+    "/api/v1/comments/{number}": {
+      "get": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread that holds it for the person asking, and its text split into plain text and\nlinks.",
+        "description": "A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers\nthe same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to\nanyone but the logged-in Member who posted the Post.",
+        "operationId": "readComment",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SingleComment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Comment the person asking may see has this number, or it is not a number at all",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/images/{key}/1600.jpg": {
       "get": {
         "tags": [
@@ -4523,6 +4583,30 @@
           }
         }
       },
+      "CommentedPost": {
+        "type": "object",
+        "description": "The **Post** a **Comment** is under: its kind, and what its address is built from.",
+        "required": [
+          "kind",
+          "number",
+          "slug"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PostKind"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its public number among the **Posts** of its kind, from 1 (ADR 0018).",
+            "minimum": 1
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, as `Problem` and `Solution` carry it."
+          }
+        }
+      },
       "ConsentForm": {
         "type": "object",
         "description": "What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.",
@@ -5223,6 +5307,14 @@
           "pesada",
           "ilegible",
           "ocupado"
+        ]
+      },
+      "PostKind": {
+        "type": "string",
+        "description": "Which kind of **Post** a **Comment** is under.",
+        "enum": [
+          "problem",
+          "solution"
         ]
       },
       "PostListPageError": {
@@ -6257,6 +6349,34 @@
           "repository": {
             "type": "string",
             "description": "The address of the Repository as the Member pasted it, with or without its scheme. A\nform without the field is answered as one whose text is no address."
+          }
+        }
+      },
+      "SingleComment": {
+        "type": "object",
+        "description": "One **Comment**, a **Reply** or not, read by its number: where it is read, and its text.",
+        "required": [
+          "post",
+          "page",
+          "text"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is\nthat of the **Comment** it hangs under. It can change, so it is worked out each time.",
+            "minimum": 1
+          },
+          "post": {
+            "$ref": "#/components/schemas/CommentedPost",
+            "description": "The **Post** it is under."
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextPiece"
+            },
+            "description": "Its text split into pieces, as `Comment` carries it."
           }
         }
       },

@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 
-use domain::problems::PostId;
+use domain::problems::{PostId, PostNumber};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::comment_repository::post_columns;
-use super::read_models::{CommentReadModel, ThreadCommentReadModel, ThreadCountReadModel};
+use super::read_models::{
+    CommentReadModel, SingleCommentReadModel, ThreadCommentReadModel, ThreadCountReadModel,
+};
 
 /// Runs a sqlx macro over the **Comments** a thread shows: the one place that decides which those
-/// are, so its pages and its counts agree on it.
+/// are, so its pages, its counts and the read of one **Comment** agree on it.
 ///
 /// A **Hidden** one, a placeholder and every **Reply** under either are left out, for every reader.
 /// That is less than ADR 0022 shows, and stands only until **Comments** can be **Removed** and
@@ -86,6 +88,49 @@ pub async fn count_thread(
         "AND (comments.problem_id = $1 OR comments.solution_id = $2)",
         problem_id,
         solution_id,
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// The **Comment** numbered `number`, or `None` when the thread of its **Post** does not show it.
+/// Whether the reader may see that **Post** is still to be asked.
+pub async fn single_comment(
+    pool: &PgPool,
+    number: i64,
+) -> Result<Option<SingleCommentReadModel>, sqlx::Error> {
+    let found = visible_comments!(query!(
+        r#"SELECT comments.text AS "text!",
+            COALESCE(above.number, comments.number) AS "directly_under_the_post!",
+            (SELECT number FROM problems WHERE id = comments.problem_id) AS "problem?",
+            (SELECT number FROM solutions WHERE id = comments.solution_id) AS "solution?""#,
+        "AND comments.number = $1",
+        number,
+    ))
+    .fetch_optional(pool)
+    .await?;
+    // Exactly one of the two is there, as the table's check asks.
+    Ok(found.and_then(|row| {
+        let problem = row.problem.map(PostNumber::problem);
+        Some(SingleCommentReadModel {
+            post: problem.or(row.solution.map(PostNumber::solution))?,
+            directly_under_the_post: row.directly_under_the_post,
+            text: row.text,
+        })
+    }))
+}
+
+/// How many **Comments** the thread of `post` shows directly under it before the one numbered
+/// `number`, in the order of [`thread_page`].
+pub async fn count_before(pool: &PgPool, post: PostId, number: i64) -> Result<i64, sqlx::Error> {
+    let (problem_id, solution_id) = post_columns(post);
+    visible_comments!(query_scalar!(
+        r#"SELECT count(*) AS "before!""#,
+        "AND (comments.problem_id = $1 OR comments.solution_id = $2)
+         AND comments.replies_to IS NULL AND comments.number < $3",
+        problem_id,
+        solution_id,
+        number,
     ))
     .fetch_one(pool)
     .await

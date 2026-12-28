@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT comments.text AS \"text!\",\n            COALESCE(above.number, comments.number) AS \"directly_under_the_post!\",\n            (SELECT number FROM problems WHERE id = comments.problem_id) AS \"problem?\",\n            (SELECT number FROM solutions WHERE id = comments.solution_id) AS \"solution?\" FROM comments LEFT JOIN comments AS above ON above.id = comments.replies_to\n                    WHERE comments.text IS NOT NULL AND comments.hidden_at IS NULL\n                      AND (above.id IS NULL\n                           OR (above.text IS NOT NULL AND above.hidden_at IS NULL)) AND comments.number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "directly_under_the_post!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "problem?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "solution?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d28c0c9656eac93e510c23a83d25e6adc23af726ca40d92d7c10b68a332e9f49"
+}

@@ -2,7 +2,8 @@
 //! to read (GLOSSARY.md). Everything about a **Post** takes its `PostKind`, so there is one way to
 //! write a **Comment** and not one for each kind.
 //!
-//! Anyone reads a page of a **Post's** thread: a read query with its read model, and no use case.
+//! Anyone reads a page of a **Post's** thread, and one **Comment** by its number: read queries
+//! with their read models, and no use case.
 //!
 //! Writing one is the adapter of the `domain` crate's `CommentRepository` port. No route calls
 //! it yet: writing opens to **Members** once the **Privacy notice** they consent to covers
@@ -12,5 +13,5 @@
 mod http;
 mod infrastructure;
 
-pub use http::{routes, solution_routes};
+pub use http::{comment_routes, routes, solution_routes};
 pub use infrastructure::PgCommentRepository;

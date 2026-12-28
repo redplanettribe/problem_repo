@@ -6,7 +6,7 @@ use domain::text::slug;
 /// The number of a post, a **Problem** or a **Solution**, as the site writes it (ADR 0018): digits
 /// only, no sign, no leading zero, and small enough for the column. Anything else names no post,
 /// so it is a 404 like a number never assigned, never a 400, and one post never answers at two
-/// spellings of its number.
+/// spellings of its number. A **Comment's** number is written the same way (ADR 0029).
 pub fn post_number(text: &str) -> Option<i64> {
     let written_as_the_site_writes_it = text.bytes().all(|byte| byte.is_ascii_digit())
         && !text.starts_with('0')

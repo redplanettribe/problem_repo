@@ -1,10 +1,11 @@
 use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
+use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::comments::infrastructure::{
-    CommentReadModel, ThreadCommentReadModel, ThreadCountReadModel,
+    CommentReadModel, SingleCommentReadModel, ThreadCommentReadModel, ThreadCountReadModel,
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
@@ -138,12 +139,88 @@ impl CommentResponse {
             avatar_key: comment.avatar_key,
             written_at: comment.written_at,
             edited_at: comment.edited_at,
-            text: text_pieces(&comment.text)
-                .into_iter()
-                .map(TextPieceResponse::from)
-                .collect(),
+            text: pieces_of(&comment.text),
         }
     }
+}
+
+/// One **Comment**, a **Reply** or not, read by its number: where it is read, and its text.
+// Named `SingleComment` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SingleComment)]
+pub struct SingleCommentResponse {
+    /// The **Post** it is under.
+    pub post: CommentedPostResponse,
+    /// The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
+    /// that of the **Comment** it hangs under. It can change, so it is worked out each time.
+    #[schema(minimum = 1)]
+    pub page: i64,
+    /// Its text split into pieces, as `Comment` carries it.
+    pub text: Vec<TextPieceResponse>,
+}
+
+impl SingleCommentResponse {
+    /// `comment`, on the page `page` of the thread of `post`.
+    pub fn new(comment: &SingleCommentReadModel, post: CommentedPostResponse, page: i64) -> Self {
+        Self {
+            post,
+            page,
+            text: pieces_of(&comment.text),
+        }
+    }
+}
+
+/// The **Post** a **Comment** is under: its kind, and what its address is built from.
+// Named `CommentedPost` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CommentedPost)]
+pub struct CommentedPostResponse {
+    pub kind: PostKindResponse,
+    /// Its public number among the **Posts** of its kind, from 1 (ADR 0018).
+    #[schema(minimum = 1)]
+    pub number: i64,
+    /// The decorative part of its address, as `Problem` and `Solution` carry it.
+    pub slug: String,
+}
+
+impl CommentedPostResponse {
+    /// The **Problem** numbered `number` and titled `title`.
+    pub fn problem(number: i64, title: &str) -> Self {
+        Self {
+            kind: PostKindResponse::Problem,
+            number,
+            slug: text::slug(title),
+        }
+    }
+
+    /// The **Solution** numbered `number` and named `name`.
+    pub fn solution(number: i64, name: &str) -> Self {
+        Self {
+            kind: PostKindResponse::Solution,
+            number,
+            slug: text::slug(name),
+        }
+    }
+}
+
+/// Which kind of **Post** a **Comment** is under.
+// Named `PostKind` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PostKind)]
+pub enum PostKindResponse {
+    Problem,
+    Solution,
+}
+
+/// The stored text of a **Comment** as the site shows it, split by the `domain` crate's rule.
+fn pieces_of(text: &str) -> Vec<TextPieceResponse> {
+    text_pieces(text)
+        .into_iter()
+        .map(TextPieceResponse::from)
+        .collect()
 }
 
 /// A stretch of the text of a **Comment**, by how the site shows it.

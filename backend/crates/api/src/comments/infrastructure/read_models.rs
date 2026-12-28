@@ -1,3 +1,4 @@
+use domain::problems::PostNumber;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -31,6 +32,17 @@ pub struct ThreadCommentReadModel {
     pub comment: CommentReadModel,
     /// Every one of them, oldest first.
     pub replies: Vec<CommentReadModel>,
+}
+
+/// One **Comment**, a **Reply** or not, read by its number, with what finds its page.
+#[derive(Debug)]
+pub struct SingleCommentReadModel {
+    /// The **Post** it is under.
+    pub post: PostNumber,
+    /// The number of the **Comment** whose place decides the page: itself, or the one a
+    /// **Reply** hangs under.
+    pub directly_under_the_post: i64,
+    pub text: String,
 }
 
 /// What a thread holds across every page.

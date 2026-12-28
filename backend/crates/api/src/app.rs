@@ -106,6 +106,8 @@ fn documented_routes() -> OpenApiRouter<AppState> {
                 .merge(images::solution_routes())
                 .merge(comments::solution_routes()),
         )
+        // A Comment is read by its number alone, whichever Post it is under.
+        .nest("/api/v1/comments", comments::comment_routes())
         // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
         // by its key alone, whichever Member holds it.
         .nest("/api/v1/images", images::serving_routes())

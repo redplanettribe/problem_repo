@@ -1,13 +1,14 @@
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use domain::problems::PostId;
+use domain::members::MemberId;
+use domain::problems::{PostId, PostKind, PostNumber};
 use sqlx::PgPool;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::requests::ThreadPageParams;
-use super::responses::ThreadPageResponse;
+use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
 use crate::app::AppState;
 use crate::comments::infrastructure;
 use crate::http::error::{AppError, ProblemDetails};
@@ -30,6 +31,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// routes.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread))
+}
+
+/// The route of one **Comment**, relative to where `app` nests the Comments' own routes: its
+/// number is unique across the site, so it names no **Post** (ADR 0029).
+pub fn comment_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(read_comment))
 }
 
 /// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
@@ -151,6 +158,83 @@ async fn solution_thread(
         .ok_or(AppError::NoSolution)?;
     let post = PostId::solution(solution.id);
     thread(&state.pool, post, solution.posted_by.as_deref(), page).await
+}
+
+/// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
+/// that Post's thread that holds it for the person asking, and its text split into plain text and
+/// links.
+///
+/// A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers
+/// the same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to
+/// anyone but the logged-in Member who posted the Post.
+#[utoipa::path(
+    get,
+    path = "/{number}",
+    tag = "comments",
+    operation_id = "readComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    responses(
+        (status = OK, description = "The Comment", body = SingleCommentResponse),
+        (
+            status = NOT_FOUND,
+            description = "No Comment the person asking may see has this number, or it is not a \
+                           number at all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Json<SingleCommentResponse>, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let comment = infrastructure::single_comment(&state.pool, number)
+        .await?
+        .ok_or(AppError::NoComment)?;
+    let (post, commented) = post_seen_by(&state.pool, comment.post, reader)
+        .await?
+        .ok_or(AppError::NoComment)?;
+    let before =
+        infrastructure::count_before(&state.pool, post, comment.directly_under_the_post).await?;
+    let page = before / i64::from(COMMENTS_PER_PAGE) + 1;
+    Ok(Json(SingleCommentResponse::new(&comment, commented, page)))
+}
+
+/// The id of `post` and what names it in the answer, or `None` when `reader` does not see it.
+async fn post_seen_by(
+    pool: &PgPool,
+    post: PostNumber,
+    reader: Option<MemberId>,
+) -> Result<Option<(PostId, CommentedPostResponse)>, sqlx::Error> {
+    Ok(match post.kind {
+        PostKind::Problem => problems::by_number(pool, post.number, reader)
+            .await?
+            .map(|problem| {
+                let named = CommentedPostResponse::problem(problem.number, &problem.title);
+                (PostId::problem(problem.id), named)
+            }),
+        PostKind::Solution => {
+            solutions::by_number(pool, post.number, reader)
+                .await?
+                .map(|solution| {
+                    let named = CommentedPostResponse::solution(solution.number, &solution.name);
+                    (PostId::solution(solution.id), named)
+                })
+        }
+    })
 }
 
 fn page_asked_for(
