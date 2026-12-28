@@ -281,6 +281,18 @@ pub async fn let_comments_age(pool: &PgPool, by: Duration) {
     execute(pool, "UPDATE comments SET written_at = written_at - $1", by).await;
 }
 
+/// Sets when the **Comment** numbered `number` was last edited to `at`, as no use case edits one
+/// yet.
+pub async fn comment_edited_at(pool: &PgPool, number: i64, at: OffsetDateTime) {
+    let edited = sqlx::query("UPDATE comments SET edited_at = $2 WHERE number = $1")
+        .bind(number)
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(edited.rows_affected(), 1, "no Comment {number}");
+}
+
 // Hidden and Removed Posts.
 
 /// Sets when `post`, which must be **Hidden**, was hidden to `at`.

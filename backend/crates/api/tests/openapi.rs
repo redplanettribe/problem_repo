@@ -75,6 +75,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/sitemap",
             "/api/v1/problems/tags/popular",
             "/api/v1/problems/{number}",
+            "/api/v1/problems/{number}/comments",
             "/api/v1/problems/{number}/edit",
             "/api/v1/problems/{number}/images",
             "/api/v1/problems/{number}/images/{key}/delete",
@@ -97,6 +98,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/address",
+            "/api/v1/solutions/{number}/comments",
             "/api/v1/solutions/{number}/edit",
             "/api/v1/solutions/{number}/images",
             "/api/v1/solutions/{number}/images/{key}/delete",
@@ -1617,6 +1619,44 @@ fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holdi
     assert_eq!(
         schemas["SolutionSitemapEntry"]["required"],
         json!(["number", "slug", "updatedAt"])
+    );
+}
+
+#[test]
+fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    for (posts, operation) in [
+        ("problems", "readProblemThread"),
+        ("solutions", "readSolutionThread"),
+    ] {
+        let read = &document["paths"][format!("/api/v1/{posts}/{{number}}/comments")]["get"];
+        assert_eq!(read["operationId"], operation);
+        assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters = read["parameters"].as_array().unwrap().iter();
+        let names: Vec<_> = parameters.map(|parameter| &parameter["name"]).collect();
+        assert_eq!(names, ["number", "page"]);
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ThreadPage"
+        );
+    }
+    assert_eq!(
+        schemas["ThreadPage"]["required"],
+        json!(["comments", "page", "totalPages", "commentCount"])
+    );
+    assert_eq!(
+        schemas["Comment"]["required"],
+        json!([
+            "number",
+            "postedBy",
+            "avatarKey",
+            "byThePoster",
+            "writtenAt",
+            "editedAt",
+            "text"
+        ])
     );
 }
 

@@ -640,6 +640,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
+         *     Comments directly under it, each with every one of its Replies, oldest first too, with how many
+         *     pages there are and how many Comments, Replies included.
+         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
+         *     are who posted the Problem, when it was written and last edited, and its text split into plain
+         *     text and links. A Hidden Comment, what a removed one leaves behind and every Reply under
+         *     either are left out and not counted.
+         *
+         *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
+         *     one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
+         *     Problem; to anyone else it answers the same `404` as a number no Problem has.
+         */
+        get: operations["readProblemThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/edit": {
         parameters: {
             query?: never;
@@ -1444,6 +1473,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
+         * @description What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
+         *     The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
+         *     to anyone else it answers the same `404` as a number no Solution has.
+         */
+        get: operations["readSolutionThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/{number}/edit": {
         parameters: {
             query?: never;
@@ -1758,6 +1809,40 @@ export interface components {
             name: string;
             /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
             slug: string;
+        };
+        /** @description A **Comment**, a **Reply** or not, as anyone reads it. */
+        Comment: {
+            /**
+             * @description The key of that **Member's** **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+             *     lowercase hexadecimal digits; null when they have none, and once they left the site.
+             */
+            avatarKey: string | null;
+            /**
+             * @description Whether that **Member** is the one the **Post** was **posted by**; false once they left
+             *     the site.
+             */
+            byThePoster: boolean;
+            /**
+             * Format: date-time
+             * @description When its **Member** last edited it, or null when they never did. RFC 3339.
+             */
+            editedAt: string | null;
+            /**
+             * Format: int64
+             * @description Its public number, from 1, never given to another **Comment** of the site.
+             */
+            number: number;
+            postedBy: components["schemas"]["PostedBy"] | null;
+            /**
+             * @description Its text split into pieces, in order: put together they are the text exactly, its line
+             *     breaks included.
+             */
+            text: components["schemas"]["TextPiece"][];
+            /**
+             * Format: date-time
+             * @description When it was written. RFC 3339.
+             */
+            writtenAt: string;
         };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
@@ -2150,8 +2235,9 @@ export interface components {
          */
         PostListPageError: components["schemas"]["VoteCode"];
         /**
-         * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
-         *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+         * @description The **Member** a **Problem**, a **Solution** or a **Comment** is **posted by**, as the site
+         *     names them and as the address of their **Public page** spells them, so no page folds a
+         *     **Username** itself (ADR 0013, ADR 0021).
          */
         PostedBy: {
             /** @description The **Username**, exactly as the Member typed it, which is how the site shows it. */
@@ -3030,6 +3116,51 @@ export interface components {
          * @enum {string}
          */
         TagsCode: "etiqueta-forma" | "etiqueta-no-disponible" | "etiquetas-demasiadas" | "limite-etiquetas";
+        /** @description A stretch of the text of a **Comment**, by how the site shows it. */
+        TextPiece: {
+            /** @enum {string} */
+            kind: "plain";
+            text: string;
+        } | {
+            /** @enum {string} */
+            kind: "link";
+            text: string;
+        };
+        /** @description A **Comment** directly under a **Post**, with its **Replies**. */
+        ThreadComment: components["schemas"]["Comment"] & {
+            /** @description Every one of its **Replies**, oldest first. */
+            replies: components["schemas"]["Comment"][];
+            /**
+             * @description Whether one more **Reply** fits under it, sent to it or to one of its **Replies**: false
+             *     once it has 100, those the thread leaves out counted too. It says nothing of the reader,
+             *     nor of a **Hidden** **Post**, under which nobody writes.
+             */
+            takesReplies: boolean;
+        };
+        /** @description One page of the thread of a **Post**: the **Comments** under it, oldest first. */
+        ThreadPage: {
+            /**
+             * Format: int64
+             * @description How many **Comments** the thread holds across every page, **Replies** included.
+             */
+            commentCount: number;
+            /**
+             * @description The **Comments** directly under the **Post** that this page holds, at most 20, oldest
+             *     first; empty when the thread is, and past its last page.
+             */
+            comments: components["schemas"]["ThreadComment"][];
+            /**
+             * Format: int32
+             * @description The page asked for, which may be past the last.
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description How many pages the thread has, and so which one is the last. A thread with no
+             *     **Comments** has one, which is empty.
+             */
+            totalPages: number;
+        };
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**
@@ -4256,6 +4387,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readProblemThread: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of the thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
@@ -5522,6 +5706,59 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readSolutionThread: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of the thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Solution the person asking may see has this number, or it is not a number at all */
             404: {
                 headers: {
                     [name: string]: unknown;

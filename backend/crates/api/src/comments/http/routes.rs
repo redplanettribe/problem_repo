@@ -1,0 +1,178 @@
+use axum::Json;
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use domain::problems::PostId;
+use sqlx::PgPool;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use super::requests::ThreadPageParams;
+use super::responses::ThreadPageResponse;
+use crate::app::AppState;
+use crate::comments::infrastructure;
+use crate::http::error::{AppError, ProblemDetails};
+use crate::http::pagination::PageRequest;
+use crate::members::CurrentMember;
+use crate::problems::{self, post_number};
+use crate::solutions;
+
+/// How many **Comments** directly under a **Post** a page of its thread holds, each with every
+/// one of its **Replies** (spec #480, "The thread").
+const COMMENTS_PER_PAGE: u32 = 20;
+
+/// The route of the thread of a **Problem**, relative to where `app` nests the Problems' routes,
+/// with its OpenAPI path: a **Comment** hangs from the **Post** it is under.
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(problem_thread))
+}
+
+/// The route of the thread of a **Solution**, relative to where `app` nests the Solutions' own
+/// routes.
+pub fn solution_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(solution_thread))
+}
+
+/// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
+/// Comments directly under it, each with every one of its Replies, oldest first too, with how many
+/// pages there are and how many Comments, Replies included.
+///
+/// Each says who posted it, with their Avatar, or nobody once they left the site, whether they
+/// are who posted the Problem, when it was written and last edited, and its text split into plain
+/// text and links. A Hidden Comment, what a removed one leaves behind and every Reply under
+/// either are left out and not counted.
+///
+/// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
+/// one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
+/// Problem; to anyone else it answers the same `404` as a number no Problem has.
+#[utoipa::path(
+    get,
+    path = "/{number}/comments",
+    tag = "comments",
+    operation_id = "readProblemThread",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("number" = i64, Path, description = "The Problem's public number, from 1"),
+        ThreadPageParams,
+    ),
+    responses(
+        (status = OK, description = "The page of the thread", body = ThreadPageResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Problem the person asking may see has this number, or it is not a \
+                           number at all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn problem_thread(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    params: Result<Query<ThreadPageParams>, QueryRejection>,
+) -> Result<Json<ThreadPageResponse>, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoProblem)?;
+    let page = page_asked_for(params)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let problem = problems::by_number(&state.pool, number, reader)
+        .await?
+        .ok_or(AppError::NoProblem)?;
+    let post = PostId::problem(problem.id);
+    thread(&state.pool, post, problem.posted_by.as_deref(), page).await
+}
+
+/// One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
+///
+/// What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
+/// The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
+/// to anyone else it answers the same `404` as a number no Solution has.
+#[utoipa::path(
+    get,
+    path = "/{number}/comments",
+    tag = "comments",
+    operation_id = "readSolutionThread",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("number" = i64, Path, description = "The Solution's public number, from 1"),
+        ThreadPageParams,
+    ),
+    responses(
+        (status = OK, description = "The page of the thread", body = ThreadPageResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Solution the person asking may see has this number, or it is not a \
+                           number at all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn solution_thread(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    params: Result<Query<ThreadPageParams>, QueryRejection>,
+) -> Result<Json<ThreadPageResponse>, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoSolution)?;
+    let page = page_asked_for(params)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let solution = solutions::by_number(&state.pool, number, reader)
+        .await?
+        .ok_or(AppError::NoSolution)?;
+    let post = PostId::solution(solution.id);
+    thread(&state.pool, post, solution.posted_by.as_deref(), page).await
+}
+
+fn page_asked_for(
+    params: Result<Query<ThreadPageParams>, QueryRejection>,
+) -> Result<PageRequest, AppError> {
+    let Query(params) = params?;
+    PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
+}
+
+/// The page `page` of the thread of `post`, which the reader sees and `post_posted_by` posted.
+async fn thread(
+    pool: &PgPool,
+    post: PostId,
+    post_posted_by: Option<&str>,
+    page: PageRequest,
+) -> Result<Json<ThreadPageResponse>, AppError> {
+    let comments = infrastructure::thread_page(pool, post, page.limit(), page.offset()).await?;
+    let count = infrastructure::count_thread(pool, post).await?;
+    Ok(Json(ThreadPageResponse::new(
+        page,
+        comments,
+        &count,
+        post_posted_by,
+    )))
+}

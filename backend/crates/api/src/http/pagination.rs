@@ -33,24 +33,28 @@ impl TryFrom<PageParams> for PageRequest {
     type Error = AppError;
 
     fn try_from(params: PageParams) -> Result<Self, AppError> {
-        let page = params.page.unwrap_or(1);
         let per_page = params.per_page.unwrap_or(DEFAULT_PER_PAGE);
-        if page == 0 {
-            return Err(AppError::BadRequest("page must be at least 1".to_owned()));
-        }
+        let request = Self::of_size(params.page, per_page.min(MAX_PER_PAGE))?;
         if per_page == 0 {
             return Err(AppError::BadRequest(
                 "perPage must be at least 1".to_owned(),
             ));
         }
-        Ok(Self {
-            page,
-            per_page: per_page.min(MAX_PER_PAGE),
-        })
+        Ok(request)
     }
 }
 
 impl PageRequest {
+    /// The page numbered `page`, the first when none is asked for, of a list whose pages hold
+    /// `per_page` items whatever the request says.
+    pub fn of_size(page: Option<u32>, per_page: u32) -> Result<Self, AppError> {
+        let page = page.unwrap_or(1);
+        if page == 0 {
+            return Err(AppError::BadRequest("page must be at least 1".to_owned()));
+        }
+        Ok(Self { page, per_page })
+    }
+
     pub fn limit(self) -> i64 {
         i64::from(self.per_page)
     }

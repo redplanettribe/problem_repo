@@ -1722,6 +1722,87 @@
         ]
       }
     },
+    "/api/v1/problems/{number}/comments": {
+      "get": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20\nComments directly under it, each with every one of its Replies, oldest first too, with how many\npages there are and how many Comments, Replies included.",
+        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they\nare who posted the Problem, when it was written and last edited, and its text split into plain\ntext and links. A Hidden Comment, what a removed one leaves behind and every Reply under\neither are left out and not counted.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. The thread of a Hidden Problem is read only by the logged-in Member who posted the\nProblem; to anyone else it answers the same `404` as a number no Problem has.",
+        "operationId": "readProblemThread",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of the thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Problem the person asking may see has this number, or it is not a number at all",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems/{number}/edit": {
       "post": {
         "tags": [
@@ -3529,6 +3610,87 @@
         ]
       }
     },
+    "/api/v1/solutions/{number}/comments": {
+      "get": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "One page of the Comments under a Solution, oldest first, for anyone, logged in or not.",
+        "description": "What it answers, how it is paged and what it leaves out are those of the thread of a Problem.\nThe thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;\nto anyone else it answers the same `404` as a number no Solution has.",
+        "operationId": "readSolutionThread",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of the thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Solution the person asking may see has this number, or it is not a number at all",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/solutions/{number}/edit": {
       "post": {
         "tags": [
@@ -4298,6 +4460,69 @@
           }
         }
       },
+      "Comment": {
+        "type": "object",
+        "description": "A **Comment**, a **Reply** or not, as anyone reads it.",
+        "required": [
+          "number",
+          "postedBy",
+          "avatarKey",
+          "byThePoster",
+          "writtenAt",
+          "editedAt",
+          "text"
+        ],
+        "properties": {
+          "avatarKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key of that **Member's** **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32\nlowercase hexadecimal digits; null when they have none, and once they left the site."
+          },
+          "byThePoster": {
+            "type": "boolean",
+            "description": "Whether that **Member** is the one the **Post** was **posted by**; false once they left\nthe site."
+          },
+          "editedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its **Member** last edited it, or null when they never did. RFC 3339."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its public number, from 1, never given to another **Comment** of the site.",
+            "minimum": 1
+          },
+          "postedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostedBy",
+                "description": "The **Member** it was **posted by**; null once they left the site."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TextPiece"
+            },
+            "description": "Its text split into pieces, in order: put together they are the text exactly, its line\nbreaks included."
+          },
+          "writtenAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written. RFC 3339."
+          }
+        }
+      },
       "ConsentForm": {
         "type": "object",
         "description": "What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.",
@@ -5011,7 +5236,7 @@
       },
       "PostedBy": {
         "type": "object",
-        "description": "The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their\n**Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).",
+        "description": "The **Member** a **Problem**, a **Solution** or a **Comment** is **posted by**, as the site\nnames them and as the address of their **Public page** spells them, so no page folds a\n**Username** itself (ADR 0013, ADR 0021).",
         "required": [
           "username",
           "usernameFolded"
@@ -6637,6 +6862,114 @@
           "etiquetas-demasiadas",
           "limite-etiquetas"
         ]
+      },
+      "TextPiece": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Text shown as it is.",
+            "required": [
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "plain"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An `http://` or `https://` address, shown as it is and leading to itself.",
+            "required": [
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "link"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A stretch of the text of a **Comment**, by how the site shows it."
+      },
+      "ThreadComment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Comment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "takesReplies",
+              "replies"
+            ],
+            "properties": {
+              "replies": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Comment"
+                },
+                "description": "Every one of its **Replies**, oldest first."
+              },
+              "takesReplies": {
+                "type": "boolean",
+                "description": "Whether one more **Reply** fits under it, sent to it or to one of its **Replies**: false\nonce it has 100, those the thread leaves out counted too. It says nothing of the reader,\nnor of a **Hidden** **Post**, under which nobody writes."
+              }
+            }
+          }
+        ],
+        "description": "A **Comment** directly under a **Post**, with its **Replies**."
+      },
+      "ThreadPage": {
+        "type": "object",
+        "description": "One page of the thread of a **Post**: the **Comments** under it, oldest first.",
+        "required": [
+          "comments",
+          "page",
+          "totalPages",
+          "commentCount"
+        ],
+        "properties": {
+          "commentCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Comments** the thread holds across every page, **Replies** included.",
+            "minimum": 0
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadComment"
+            },
+            "description": "The **Comments** directly under the **Post** that this page holds, at most 20, oldest\nfirst; empty when the thread is, and past its last page."
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The page asked for, which may be past the last.",
+            "minimum": 1
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many pages the thread has, and so which one is the last. A thread with no\n**Comments** has one, which is empty.",
+            "minimum": 1
+          }
+        }
       },
       "TypedLoginCodeForm": {
         "type": "object",
