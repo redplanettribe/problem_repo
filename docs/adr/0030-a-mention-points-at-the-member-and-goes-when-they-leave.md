@@ -31,3 +31,6 @@ The design is resolved in [issue #467](https://github.com/redplanettribe/problem
 - A **Username** typed without an `@`, or one that was plain text when saved, is not a reference: it stays after its **Member** leaves until someone asks the **Operator** to act.
 - Applying a leave again after a restored backup clears its **Mentions** again.
 - Amended 2026-12-28, by [issue #468](https://github.com/redplanettribe/problem_repo/issues/468): the time a **Mention** was made is kept beside its reference, so that one added by an edit is a new **Notification** ([ADR 0031](0031-notifications-are-read-from-what-is-there-and-seen-by-pressing-the-number.md)).
+- Amended 2026-12-28, by [issue #470](https://github.com/redplanettribe/problem_repo/issues/470): a **Member** who has not yet accepted the consent version that names **Mentions** can be mentioned too.
+  Their **Username** and **Public page** are already public; leaving the name as plain text would show who has not come back, and would outlive their leaving.
+  They see no **Notification** until they accept, because the consent screen comes first ([ADR 0014](0014-a-person-becomes-a-member-by-consenting-at-first-login-from-age-15.md)).
