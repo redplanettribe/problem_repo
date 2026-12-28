@@ -3205,6 +3205,13 @@ async fn a_removed_comment_leaves_one_record_under_a_known_kind_of_post(pool: Pg
         broken_rule(unknown).as_deref(),
         Some("removed_comments_post_kind_is_known")
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_record_of_a_removed_comment_holds_known_reasons_and_a_whole_hide(pool: PgPool) {
+    insert_member(&pool).await;
+    record_comment_removal(&pool, 1, "problem").await.unwrap();
+
     for (kept, rule) in [
         ("hidden_at = now()", "removed_comments_hidden_with_a_reason"),
         (
@@ -3226,9 +3233,45 @@ async fn a_removed_comment_leaves_one_record_under_a_known_kind_of_post(pool: Pg
     }
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_list_of_reports_skips_those_about_a_comment(pool: PgPool) {
+    // The code's own list, not a copied statement. That of the release at d937ebc does not skip
+    // them: it reads a number no post gives and fails, so the release that skips them must be
+    // deployed before one that stores a Report about a Comment.
+    a_problem_and_a_solution_with_comments(&pool).await;
+    add_report(&pool, Some(PROBLEM), None).await.unwrap();
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+
+    let since = api::report_list_since("2026-12-01").unwrap();
+    let list = api::list_reports(&pool, since).await.unwrap();
+
+    let listed = list.matches("Received ").count();
+    assert_eq!(listed, 2, "{list}");
+}
+
 // The release before Comments on their schema, after a rollback and while the migration runs
-// (ADR 0007, spec #480 "Rollback"). The statements are those of that release, copied here, so
-// none of them changes when the code does.
+// (ADR 0007, spec #480 "Rollback"). The statements are those of that release that write or read
+// what the migration touches, copied here, so none of them changes when the code does.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_reports_a_post_of_either_kind_as_before(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+
+    for (problem, solution) in [(Some(PROBLEM), None), (None, Some(SOLUTION))] {
+        sqlx::query(
+            "INSERT INTO reports (problem_id, solution_id, reason, text, reply_address, client,
+                                  received_at)
+             VALUES ($1::uuid, $2::uuid, 'other', 'Ya se arregló', NULL, '192.0.2.1', now())",
+        )
+        .bind(problem)
+        .bind(solution)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(count(&pool, "reports").await, 2);
+}
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_comments_removes_a_problem_and_its_comments_go_with_it(pool: PgPool) {
@@ -3251,7 +3294,15 @@ async fn the_release_before_comments_removes_a_problem_and_its_comments_go_with_
     ] {
         run(&mut transaction, older_write, PROBLEM).await;
     }
-    run(&mut transaction, OLDER_RECORD_OF_A_PROBLEM, MEMBER).await;
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
     transaction.commit().await.unwrap();
 
     assert_eq!(count(&pool, "problems").await, 0);
@@ -3259,12 +3310,6 @@ async fn the_release_before_comments_removes_a_problem_and_its_comments_go_with_
     assert_eq!(reported_comments(&pool).await, [SOLUTION_COMMENT]);
     assert_eq!(count(&pool, "reports").await, 1);
 }
-
-/// The record the release before **Comments** leaves of the **Problem** above.
-const OLDER_RECORD_OF_A_PROBLEM: &str = "INSERT INTO removed_posts
-         (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
-          hidden_reason)
-     VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)";
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_comments_removes_a_solution_and_its_comments_go_with_it(pool: PgPool) {
@@ -3351,22 +3396,6 @@ async fn a_member_erased_by_the_release_before_comments_leaves_theirs_posted_by_
         .await
         .unwrap();
     assert_eq!(removed, [false], "that release never removes them");
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_list_of_reports_skips_those_about_a_comment(pool: PgPool) {
-    // The code's own list, not a copied statement. That of the release at d937ebc does not skip
-    // them: it reads a number no post gives and fails, so the release that skips them must be
-    // deployed before one that stores a Report about a Comment.
-    a_problem_and_a_solution_with_comments(&pool).await;
-    add_report(&pool, Some(PROBLEM), None).await.unwrap();
-    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
-
-    let since = api::report_list_since("2026-12-01").unwrap();
-    let list = api::list_reports(&pool, since).await.unwrap();
-
-    let listed = list.matches("Received ").count();
-    assert_eq!(listed, 2, "{list}");
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search"; spec #402, "Commands,

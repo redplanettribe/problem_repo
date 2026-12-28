@@ -128,9 +128,10 @@ ALTER TABLE reports
     -- write is held to it.
     ADD CONSTRAINT reports_comment_id_fkey
         FOREIGN KEY (comment_id) REFERENCES comments (id) ON DELETE CASCADE NOT VALID,
-    -- A wider check replaces it in this statement, over a handful of rows, so its scan is instant.
+    -- A wider check replaces it in this statement.
     -- squawk-ignore ban-drop-constraint
     DROP CONSTRAINT reports_about_one_post,
+    -- Validated at once: `reports` holds a handful of rows in production, so the scan is instant.
     -- squawk-ignore constraint-missing-not-valid
     ADD CONSTRAINT reports_about_one_subject
         CHECK (num_nonnulls(problem_id, solution_id, comment_id) = 1);

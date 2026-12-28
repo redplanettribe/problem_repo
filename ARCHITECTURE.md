@@ -1040,7 +1040,8 @@ crates/api/src/
       report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
       queries.rs           the read query of the Operator's list (received_since), which reads
                            problems and solutions without visible_problems! and
-                           visible_solutions!, so a Hidden post's Reports are listed
+                           visible_solutions!, so a Hidden post's Reports are listed, and
+                           skips a Report about neither kind of post
       read_models.rs       the struct it fills (ReportReadModel)
   solutions/               the Solutions feature
     mod.rs                 re-exports routes(), public_page_routes() and solution_routes();
