@@ -6,7 +6,7 @@ use domain::comments::{AnsweredComment, CommentState, StoredComment};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
-use domain::problems::{CapsInForce, PostKind, PostNumber};
+use domain::problems::{CapsInForce, PostId, PostKind, PostNumber};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -113,6 +113,15 @@ async fn lock_member(
     Ok(locked.is_some())
 }
 
+/// The `problem_id` and the `solution_id` of the row of a **Comment** under `post`: exactly one of
+/// them names the **Post**, as the table's check asks.
+pub(super) const fn post_columns(post: PostId) -> (Option<Uuid>, Option<Uuid>) {
+    match post.kind {
+        PostKind::Problem => (Some(post.id), None),
+        PostKind::Solution => (None, Some(post.id)),
+    }
+}
+
 /// Where a **Comment** goes, once it is judged and what it hangs from is locked.
 #[derive(Clone, Copy)]
 struct Destination {
@@ -133,13 +142,12 @@ impl Destination {
         }
     }
 
-    /// The `problem_id` and the `solution_id` of a row at this place: exactly one of them names the
-    /// **Post**, as the table's check asks.
+    /// The `problem_id` and the `solution_id` of a row at this place.
     const fn post_columns(self) -> (Option<Uuid>, Option<Uuid>) {
-        match self.post.kind {
-            PostKind::Problem => (Some(self.post_id), None),
-            PostKind::Solution => (None, Some(self.post_id)),
-        }
+        post_columns(PostId {
+            kind: self.post.kind,
+            id: self.post_id,
+        })
     }
 
     /// The number of the **Comment** a row at this place hangs under, if it is a **Reply**.

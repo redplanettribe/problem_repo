@@ -1,5 +1,6 @@
 //! Offset pagination shared by list endpoints: `?page=&perPage=`, answered as
-//! `{ items, page, perPage, total }` (backend decision #7).
+//! `{ items, page, perPage, total }` (backend decision #7). A list whose page size is not the
+//! request's to choose, as a thread's, takes only the page, through [`PageRequest::of_size`].
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -22,7 +23,8 @@ pub struct PageParams {
     per_page: Option<u32>,
 }
 
-/// A validated page request. `per_page` above [`MAX_PER_PAGE`] is capped, not rejected.
+/// A validated page request. A `perPage` above [`MAX_PER_PAGE`] in a [`PageParams`] is capped, not
+/// rejected.
 #[derive(Debug, Clone, Copy)]
 pub struct PageRequest {
     pub page: u32,
@@ -47,6 +49,10 @@ impl TryFrom<PageParams> for PageRequest {
 impl PageRequest {
     /// The page numbered `page`, the first when none is asked for, of a list whose pages hold
     /// `per_page` items whatever the request says.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::BadRequest`] when `page` is 0, since the first is 1.
     pub fn of_size(page: Option<u32>, per_page: u32) -> Result<Self, AppError> {
         let page = page.unwrap_or(1);
         if page == 0 {

@@ -1658,6 +1658,15 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             "text"
         ])
     );
+    assert_eq!(
+        schemas["ThreadComment"]["allOf"][1]["required"],
+        json!(["takesReplies", "replies"])
+    );
+    let pieces = schemas["TextPiece"]["oneOf"].as_array().unwrap().iter();
+    let kinds: Vec<_> = pieces
+        .map(|piece| &piece["properties"]["kind"]["enum"][0])
+        .collect();
+    assert_eq!(kinds, ["plain", "link"]);
 }
 
 /// The codes `schema` can be, those of the enums nested in it included, each as often as it is

@@ -39,5 +39,5 @@ pub struct ThreadCountReadModel {
     /// How many **Comments** are directly under the **Post**, which its pages are counted by.
     pub directly_under_the_post: i64,
     /// How many **Comments** there are, **Replies** included.
-    pub comments: i64,
+    pub comment_count: i64,
 }

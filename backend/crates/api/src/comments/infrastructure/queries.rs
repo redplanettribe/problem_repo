@@ -1,14 +1,18 @@
 use std::collections::HashMap;
 
-use domain::problems::{PostId, PostKind};
+use domain::problems::PostId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::comment_repository::post_columns;
 use super::read_models::{CommentReadModel, ThreadCommentReadModel, ThreadCountReadModel};
 
 /// Runs a sqlx macro over the **Comments** a thread shows: the one place that decides which those
-/// are, so its pages and its counts agree on it. A **Hidden** one, a placeholder and every
-/// **Reply** under either are left out, for every reader.
+/// are, so its pages and its counts agree on it.
+///
+/// A **Hidden** one, a placeholder and every **Reply** under either are left out, for every reader.
+/// That is less than ADR 0022 shows, and stands only until **Comments** can be **Removed** and
+/// **Hidden** (#490, #491), so that nothing **Hidden** is shown by mistake meanwhile.
 ///
 /// It splices `FROM comments WHERE <visible>` between the query's two literals, so the second one
 /// opens with `AND`. A macro, because sqlx checks a query at compile time only when it is written
@@ -38,7 +42,7 @@ pub async fn thread_page(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ThreadCommentReadModel>, sqlx::Error> {
-    let (problem_id, solution_id) = columns_of(post);
+    let (problem_id, solution_id) = post_columns(post);
     let on_the_page = visible_comments!(query_scalar!(
         "SELECT comments.id",
         "AND (comments.problem_id = $1 OR comments.solution_id = $2)
@@ -74,10 +78,10 @@ pub async fn count_thread(
     pool: &PgPool,
     post: PostId,
 ) -> Result<ThreadCountReadModel, sqlx::Error> {
-    let (problem_id, solution_id) = columns_of(post);
+    let (problem_id, solution_id) = post_columns(post);
     visible_comments!(query_as!(
         ThreadCountReadModel,
-        r#"SELECT count(*) AS "comments!",
+        r#"SELECT count(*) AS "comment_count!",
             count(*) FILTER (WHERE comments.replies_to IS NULL) AS "directly_under_the_post!""#,
         "AND (comments.problem_id = $1 OR comments.solution_id = $2)",
         problem_id,
@@ -85,14 +89,6 @@ pub async fn count_thread(
     ))
     .fetch_one(pool)
     .await
-}
-
-/// The values of `problem_id` and `solution_id` in the rows of the **Comments** under `post`.
-fn columns_of(post: PostId) -> (Option<Uuid>, Option<Uuid>) {
-    match post.kind {
-        PostKind::Problem => (Some(post.id), None),
-        PostKind::Solution => (None, Some(post.id)),
-    }
 }
 
 /// The **Comments** of `comments` directly under their **Post**, each with its **Replies**, both

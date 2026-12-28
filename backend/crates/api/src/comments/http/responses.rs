@@ -46,7 +46,7 @@ impl ThreadPageResponse {
                 .collect(),
             page: request.page,
             total_pages: (count.directly_under_the_post.max(1) + per_page - 1) / per_page,
-            comment_count: count.comments,
+            comment_count: count.comment_count,
         }
     }
 }
