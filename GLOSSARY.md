@@ -101,9 +101,9 @@ Posting a Problem that has no Solution yet; it is not a separate concept from a 
 _Avoid_: Request (as a noun), ticket
 
 **Vote**:
-A Member's mark that a Problem deserves a Solution, or that a Solution deserves to be used; a Member has at most one Vote on each Problem and each Solution and can withdraw it.
-A Vote does not claim the Member has the Problem themselves or has used the Solution.
-There is no Vote against a Problem or a Solution.
+A Member's mark that a Problem deserves a Solution, that a Solution deserves to be used, or that a Comment deserves to be read; a Member has at most one Vote on each Problem, each Solution and each Comment, their own included, and can withdraw it.
+A Vote does not claim the Member has the Problem themselves, has used the Solution, or agrees with the Comment.
+There is no Vote against a Problem, a Solution or a Comment.
 _Avoid_: Upvote, downvote, like, rating, apoyo
 
 **Report**:
