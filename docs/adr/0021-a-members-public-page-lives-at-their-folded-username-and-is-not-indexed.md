@@ -25,3 +25,5 @@ The design is resolved in [issue #163](https://github.com/redplanettribe/problem
   The page still carries no report form, so a bad Avatar is reported to the Operator by email, as a bad Username is.
   Amended 2026-12-18: the site header also shows the logged-in Member their own Avatar, as the control of their Member menu ([spec #383](https://github.com/redplanettribe/problem_repo/issues/383)); it is still never shown beside a Username on a post, a card or a search row.
 - A Username shown on a Problem or a Solution links to the Public page everywhere; "alguien que dejó el sitio" is plain text.
+- Amended 2026-12-28, by [issue #465](https://github.com/redplanettribe/problem_repo/issues/465): the Public page lists no **Comments**, since a public list of one person's **Comments** enlarges the grouping this record keeps out of search engines.
+  A Member finds their own on a private list at `/perfil/comentarios`, `noindex` and seen only by them, which is how they remove what they want gone before leaving the site; a **Comment** under a **Hidden** post is listed with its own text and no title or link to the post.

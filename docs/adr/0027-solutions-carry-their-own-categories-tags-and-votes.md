@@ -16,6 +16,9 @@ Decided 2026-12-20, before any spec builds it.
 - A Vote reads differently on each kind: on a Problem it says the Problem deserves a Solution, on a Solution that it deserves to be used.
   Neither claims experience: not that the Member has the Problem, nor that they have used the Solution.
   Everything else about a Vote is the same for both: one per Member, withdrawn at will, none against, erased when the Member leaves the site, refused to a **Blocked** Member.
+  Amended 2026-12-28, by [issue #466](https://github.com/redplanettribe/problem_repo/issues/466): a **Comment**, a **Reply** included, takes the same **Vote** with a third reading, that it deserves to be read, which claims neither that the Member agrees with it nor that it is true.
+  The same rules hold, and a Member may vote for their own Comment as for their own post.
+  Unlike the lists of posts, a thread is ordered by Votes unless the reader asks for the newest ([ADR 0029](0029-a-reply-hangs-under-a-comment-and-a-comments-address-redirects-into-its-posts-page.md)).
 - A Solution's Categories and Tags are stored on the Solution and may differ from those of the Problems it addresses; the posting form fills them in from the Problem and the Member may change them.
   Editing a Problem's Categories no longer changes which list a Solution appears in.
 - The list of every Solution narrows by the Solution's own Category and Tag and is ordered by newest or by Votes, as the list of Problems is; a Solution that addresses no Problem anyone sees keeps its place in the narrowed lists.
