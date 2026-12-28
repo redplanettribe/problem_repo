@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT reports.received_at, reports.solution_id IS NOT NULL AS \"about_a_solution!\",\n                  COALESCE(problems.number, solutions.number) AS \"number!\",\n                  COALESCE(problems.title, solutions.name) AS \"title!\",\n                  reports.reason, reports.text, reports.reply_address\n           FROM reports\n           LEFT JOIN problems ON problems.id = reports.problem_id\n           LEFT JOIN solutions ON solutions.id = reports.solution_id\n           WHERE reports.received_at >= $1\n           ORDER BY reports.received_at, reports.id",
+  "query": "SELECT reports.received_at, reports.solution_id IS NOT NULL AS \"about_a_solution!\",\n                  COALESCE(problems.number, solutions.number) AS \"number!\",\n                  COALESCE(problems.title, solutions.name) AS \"title!\",\n                  reports.reason, reports.text, reports.reply_address\n           FROM reports\n           LEFT JOIN problems ON problems.id = reports.problem_id\n           LEFT JOIN solutions ON solutions.id = reports.solution_id\n           WHERE reports.received_at >= $1\n             AND num_nonnulls(reports.problem_id, reports.solution_id) = 1\n           ORDER BY reports.received_at, reports.id",
   "describe": {
     "columns": [
       {
@@ -81,5 +81,5 @@
       true
     ]
   },
-  "hash": "da6c7302a2f246b9f5fa1d8090033616d55b496a9dd591848496f42d53b806ec"
+  "hash": "68f8819089206c0f2b8129d2e8bfd33a9c554f6deb343c9235283f6832a44ebd"
 }

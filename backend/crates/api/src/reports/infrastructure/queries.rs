@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 
 use super::read_models::ReportReadModel;
 
-/// Every **Report** received at or after `since`, oldest first.
+/// Every **Report** about a post received at or after `since`, oldest first.
 ///
 /// It reads `problems` and `solutions` directly, not through `visible_problems!` and
 /// `visible_solutions!`: the **Reports** of a post nobody may see any more are still the
@@ -17,7 +17,9 @@ pub async fn received_since(
     pool: &PgPool,
     since: OffsetDateTime,
 ) -> Result<Vec<ReportReadModel>, sqlx::Error> {
-    // Each Report is about one post, so exactly one of the two joins finds a row.
+    // Each Report listed is about one post, so exactly one of the two joins finds a row. One about
+    // neither is about something a newer release stored before a rollback (ADR 0007): it is
+    // skipped, since with no number to read it would fail the whole list.
     let reports = sqlx::query!(
         r#"SELECT reports.received_at, reports.solution_id IS NOT NULL AS "about_a_solution!",
                   COALESCE(problems.number, solutions.number) AS "number!",
@@ -27,6 +29,7 @@ pub async fn received_since(
            LEFT JOIN problems ON problems.id = reports.problem_id
            LEFT JOIN solutions ON solutions.id = reports.solution_id
            WHERE reports.received_at >= $1
+             AND num_nonnulls(reports.problem_id, reports.solution_id) = 1
            ORDER BY reports.received_at, reports.id"#,
         since,
     )
