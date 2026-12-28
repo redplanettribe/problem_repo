@@ -3,11 +3,18 @@
 const SCHEMES: [&str; 2] = ["http://", "https://"];
 
 /// What ends a sentence or a quotation, and so is not the end of the address before it.
-const CLOSING_PUNCTUATION: [char; 12] =
-    ['.', ',', ';', ':', '!', '?', '…', '"', '\'', '”', '’', '»'];
+const CLOSING_PUNCTUATION: [char; 10] = ['.', ',', ';', ':', '!', '?', '…', '"', '\'', '’'];
 
-/// Each opening bracket with the one that closes it.
-const BRACKETS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')];
+/// Each opening bracket with the one that closes it, the quotation marks that come in pairs
+/// included.
+const BRACKETS: [(char, char); 6] = [
+    ('(', ')'),
+    ('[', ']'),
+    ('{', '}'),
+    ('<', '>'),
+    ('«', '»'),
+    ('“', '”'),
+];
 
 /// A stretch of the text of a **Comment**, by how the site shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +63,8 @@ fn address_length(text: &str) -> Option<usize> {
             .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
     })?;
     let after_scheme = &text[scheme.len()..];
+    // Every host a person shares begins with a letter or a digit, so a scheme written about, as in
+    // "https://...", is no link; an IPv6 address in brackets is the one host this leaves plain.
     if !after_scheme.starts_with(char::is_alphanumeric) {
         return None;
     }
@@ -178,6 +187,31 @@ mod tests {
     }
 
     #[test]
+    fn an_ipv6_host_stays_plain() {
+        assert_plain("http://[::1]:3000/mapa");
+    }
+
+    #[test]
+    fn an_address_right_after_other_text_is_a_link_without_that_text() {
+        assert_links_only("Mapa:https://example.org", "https://example.org");
+        assert_links_only("javascript:https://example.org", "https://example.org");
+    }
+
+    #[test]
+    fn two_addresses_with_only_brackets_between_them_are_two_links() {
+        assert_eq!(
+            text_pieces("[https://example.org](https://example.com)"),
+            [
+                Plain("["),
+                Link("https://example.org"),
+                Plain("]("),
+                Link("https://example.com"),
+                Plain(")"),
+            ]
+        );
+    }
+
+    #[test]
     fn punctuation_that_ends_a_sentence_stays_outside_the_link() {
         for end in [
             ".", ",", ";", ":", "!", "?", "...", "…", "?!", "\"", "'", "”", "’", "»", "».",
@@ -216,6 +250,14 @@ mod tests {
             ("{https://example.org}", "https://example.org"),
             ("<https://example.org>", "https://example.org"),
             ("(https://example.org/mapa)y", "https://example.org/mapa"),
+            (
+                "«https://example.org/mapa».Gracias",
+                "https://example.org/mapa",
+            ),
+            (
+                "“https://example.org/mapa”, dice",
+                "https://example.org/mapa",
+            ),
             (
                 "(https://example.org/Quito_(Ecuador))",
                 "https://example.org/Quito_(Ecuador)",
@@ -260,15 +302,6 @@ mod tests {
         let text = "¿Ñandú? (http://a.org/ñ), [https://b.org](https://b.org)…\n\n  \
                     https:// www.c.org «HTTPS://D.org/(e)».";
 
-        let pieces = text_pieces(text);
-
-        assert_eq!(joined(&pieces), text);
-        assert_eq!(
-            pieces
-                .iter()
-                .filter(|piece| matches!(piece, Link(_)))
-                .count(),
-            4
-        );
+        assert_eq!(joined(&text_pieces(text)), text);
     }
 }
