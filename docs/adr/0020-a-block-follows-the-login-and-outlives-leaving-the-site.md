@@ -32,3 +32,4 @@ Every block carries a review date and lapses on it unless a maintainer renews it
   Hiding everything they posted covers their **Solutions**, and leaves what they said about other people's.
 - Amended 2026-12-28, by [issue #469](https://github.com/redplanettribe/problem_repo/issues/469): a Blocked Member is refused writing or editing a **Comment**, and may still remove their own.
   Hiding everything they posted, with `--hide-posts`, covers their **Comments** in the same transaction, and leaves the **Replies** other **Members** wrote under them.
+- Amended 2026-12-28, by [issue #468](https://github.com/redplanettribe/problem_repo/issues/468): a Blocked Member has **Notifications** and marks them as seen like anyone else, since that is part of reading the site ([ADR 0031](0031-notifications-are-read-from-what-is-there-and-seen-by-pressing-the-number.md)).

@@ -61,6 +61,12 @@ It points at the Member, not at the name, so it follows a change of Username and
 An `@` before a name no Member has is not a Mention.
 _Avoid_: Tag, ping, reference, etiqueta (a Tag)
 
+**Notification**:
+What tells a Member, on the site and never by email, that another Member mentioned them, replied to their Comment or commented on their Post, or that a Solution addresses their Problem; the site calls it "notificación".
+It is new until the Member marks their Notifications as seen, all at once, and it lasts only while they can read what it points to.
+A Member gets at most one for each Comment, and none for what they did themselves.
+_Avoid_: Notice, aviso (the Privacy notice), alert, update, novedad, message
+
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
 A Member is known publicly by their Username.
