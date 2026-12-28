@@ -13,7 +13,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::removal_records::{self, removed, removed_by, store_removal, stored_hiding};
+use super::removal_records::{removed, removed_by, store_removal, stored_hiding};
 use super::storage::{classify, delete_unused_tags, failed};
 use super::tags_of_a_post::claim_tags;
 
@@ -250,15 +250,6 @@ impl ProblemRepository for PgProblemRepository<'_> {
             Ok(Editing::Edited)
         };
         edit.await.map_err(failed("edit the Problem"))
-    }
-
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        removal_records::forget_posters_before(self.pool, PostKind::Problem, posted_before)
-            .await
-            .map_err(failed("forget the posters of Removed Problems"))
     }
 
     async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {

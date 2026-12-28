@@ -195,6 +195,20 @@ pub async fn delete_record_rows(pool: &PgPool) {
         .unwrap();
 }
 
+/// Makes the database refuse to clear who posted a **Removed** **Post** of `kind` from now on, for
+/// a test about what a step of the cleanup that fails leaves to the others.
+pub async fn refuse_to_forget_posters(pool: &PgPool, kind: PostKind) {
+    let kind = kind.name();
+    let constraint = format!(
+        "ALTER TABLE removed_posts ADD CONSTRAINT refuse_to_forget_posters
+         CHECK (kind <> '{kind}' OR posted_by IS NOT NULL)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(constraint))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 /// Every record of a removal, each as one JSON object of its columns, in order of number.
 pub async fn records(pool: &PgPool) -> Vec<Value> {
     sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")

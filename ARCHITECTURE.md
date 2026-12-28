@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind is asked and answered, `PostRepository`, the port a post of either kind is hidden and shown again through, with `PostState` and the use cases `hide_post` and `unhide_post`, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed, and `may_vote` and `voted_post`, which every use case of a **Vote** runs before and after its port.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind is asked and answered, `PostRepository`, the port a post of either kind is hidden and shown again through and the records of **Removed** ones forget their posters through, with `PostState` and the use cases `hide_post`, `unhide_post` and `forget_old_posters`, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed, and `may_vote` and `voted_post`, which every use case of a **Vote** runs before and after its port.
 The Solutions feature takes what it uses of those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show a post of either kind and to remove a **Problem**, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding an **Image** to a **Problem** or a **Solution** they posted, through one use case for both kinds, and deleting one, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
@@ -228,8 +228,10 @@ crates/domain/src/
                            on a Solution shares with it lives here too
       mod.rs               re-exports each use case and the ports
       ports.rs             PostRepository, what is the same for a post of either kind, named by
-                           its PostNumber: state, whether it is Shown or Hidden (PostState), and
-                           hide and unhide, which record a Hiding and clear it;
+                           its PostNumber: state, whether it is Shown or Hidden (PostState),
+                           hide and unhide, which record a Hiding and clear it, and
+                           forget_posters_before, which takes a PostKind and which the cleanup
+                           clears the posters of that kind's records with;
                            ProblemRepository, which names a Problem by its number and answers
                            RepositoryError of members/; Posting,
                            what became of a post: Posted (with the site-wide cap it filled),
@@ -242,8 +244,7 @@ crates/domain/src/
                            Categories and Tags, judged) over a Problem, or answers that there is
                            none, in one step that locks it, and answers Editing (Edited,
                            Unchanged, Refused, Duplicate, TagCapReached, Hidden, NoProblem or
-                           NoMember); forget_posters_before, which the cleanup clears the
-                           records' posters with; remove_again and
+                           NoMember); remove_again and
                            keep_numbers_taken_through, which apply a removal again after a
                            restore and keep its number taken; TagRepository, the pool of Tags
                            of every kind of post: rulings, refuse, allow and merge, what
@@ -277,9 +278,9 @@ crates/domain/src/
                            may_write, and it answers how many Votes and Reports went with it
                            and the keys of its Images, whose objects it deletes from the store
                            once the removal is stored; and its unit tests
-      forget_old_posters.rs  forget_old_posters: the hourly cleanup's step that clears the poster
-                           on every record of a Problem posted more than 24 hours ago; and its
-                           unit tests
+      forget_old_posters.rs  forget_old_posters: the hourly cleanup's step, one per kind, that
+                           clears the poster on every record of a post of the kind it is given
+                           posted more than 24 hours ago; and its unit tests
       clean_up_tags.rs     clean_up_tags: the hourly cleanup's steps for Tags, which prune the
                            log of Tags created of rows older than a day and delete every Tag no
                            post carries; and its unit tests
@@ -459,8 +460,7 @@ crates/domain/src/
                            with the RemovedSolution's counts and its Images' keys,
                            AlreadyRemoved, NoSolution or
                            NoMember); remove_again and keep_numbers_taken_through, which apply
-                           a removal again after a restore; forget_posters_before, which the
-                           cleanup clears the records' posters with;
+                           a removal again after a restore;
                            counted_posts, when each Solution the caps count was posted;
                            say_it_addresses, which judges the cap on statements and stores a
                            NewAddressStatement and its row of the log in one step (Addressing);
@@ -560,8 +560,6 @@ crates/domain/src/
                            day old or more; and its unit tests
       forget_old_statements.rs  forget_old_statements: the same for the log of statements; and its
                            unit tests
-      forget_old_posters.rs  forget_old_posters: the cleanup's step that lets the records of
-                           Removed Solutions forget their posters; and its unit tests
       fakes.rs             FakeHosts, which gives the one answer it was told to and remembers
                            what it was asked, and the in-memory fakes of
                            RepositoryCheckRepository and of SolutionRepository, which is
@@ -826,7 +824,8 @@ crates/api/src/
                            VoteAction, PillPressed, VoteFound and cast_failed; addressed_by and
                            addressed_by_each, the Problems a Solution addresses, and
                            lock_visible_problem; PgPostRepository, which tells the Solutions'
-                           stop_addressing whether a Solution is there; and PgProblemRepository
+                           stop_addressing whether a Solution is there and their cleanup
+                           forgets the posters of Removed ones through; and PgProblemRepository
                            and PgVoteRepository, for the tests that arrange a Problem and a Vote;
                            PgVoteRepository is also for the Members feature's command that
                            removes a Blocked Member's Votes, on Problems and on Solutions; and,
@@ -839,7 +838,7 @@ crates/api/src/
                            ProblemEditPageError with ProblemFormCode, for a Blocked Member's
                            Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
-                           forget_old_posters and clean_up_tags
+                           forget_old_posters for the Problems, and clean_up_tags
     operator.rs            what the `backend problem` commands run for the Operator:
                            ProblemToRemove, which reads what the command was given;
                            remove_problem_by_number(), which runs the use case and logs its own
@@ -969,7 +968,8 @@ crates/api/src/
       post_repository.rs   PgPostRepository, the sqlx implementation of PostRepository, which
                            matches on the PostKind for the table and reads problems and
                            solutions directly, since it must find a Hidden post; a hide and an
-                           unhide are one UPDATE
+                           unhide are one UPDATE, and so is forgetting the posters of the
+                           records of a kind, in removed_posts, which holds both kinds
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
                            which reads problems directly, since it must find a Hidden one; a
                            post is one transaction that locks the Member's row, looks for the
@@ -1000,10 +1000,10 @@ crates/api/src/
                            Tags, delete_unused_tags(), which spares a Tag that a Solution
                            carries, and failed()
       removal_records.rs   the records of Removed posts of either kind, which the Solutions feature
-                           writes through too: removed_by(), store_removal(),
-                           forget_posters_before(); removed() and removals_since(), which read
-                           them for the Operator's commands; and stored_hiding(), which reads the hide of
-                           a post of either kind from its columns
+                           writes through too: removed_by() and store_removal();
+                           removed() and removals_since(), which read them for the Operator's
+                           commands; and stored_hiding(), which reads the hide of a post of
+                           either kind from its columns
       vote_found.rs        VoteFound and cast_failed(), what the statements of a Vote on either
                            kind found or broke, as a Voting
       vote_repository.rs   PgVoteRepository, the sqlx implementation of VoteRepository: a cast
@@ -1062,7 +1062,7 @@ crates/api/src/
                            `server`, the commands of operator.rs
     cleanup.rs             clean_up(), which deletes the old checks of Repositories and the old
                            log of statements, and lets the records of Removed Solutions forget
-                           their posters
+                           their posters, with forget_old_posters of the Problems feature
     operator.rs            what the `backend solution` commands run, but for hiding one and
                            showing it again, which are post_operator.rs's of the Problems
                            feature: SolutionToRemove and AddressingToStop, which
@@ -2097,10 +2097,10 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, `forget_old_statements` and its own `forget_old_posters`, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `problems::reapply_removals`, run after the leaves, drives `reapply_removals` once for its whole list, `solutions::reapply_solution_removals` the Solutions feature's use case of that name, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
+A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` for the **Problems** and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, `forget_old_statements` and the same `forget_old_posters` for the **Solutions**, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `problems::reapply_removals`, run after the leaves, drives `reapply_removals` once for its whole list, `solutions::reapply_solution_removals` the Solutions feature's use case of that name, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
 The moderation commands a maintainer runs do the same: `problems::hide_post_by_number` and `problems::unhide_post_by_number` drive `hide_post` and `unhide_post` for a post of either kind, `problems::remove_problem_by_number` drives `remove_problem`, the use case the "Sí, eliminar" button calls, as a maintainer with a reason, `solutions::remove_solution_by_number` drives `remove_solution` as a maintainer, `solutions::stop_addressing` the use case of that name, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
 `members::remove_votes_by_username` drives `remove_votes` of the Problems feature, with `problems::PgVoteRepository` from its surface, since it reads the **Username** as the Members feature does.
-A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository` and `TagRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, or, for a **Vote** on a **Solution**, beside a `SolutionVoteRepository`, and `check_repository` and `check_standalone_repository` one beside their `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution`, `post_solution_with_new_problem` and `say_it_addresses` one beside their `RepositoryCheckRepository` and `SolutionRepository`, and `edit_solution` one beside its `SolutionRepository`, to ask `may_write`; `post_solution`, `post_solution_with_new_problem` and `edit_solution` take the Problems feature's `TagRepository` too, with `problems::PgTagRepository` from its surface, since the pool of **Tags** is one, and `stop_addressing` its `PostRepository` beside a `SolutionRepository`, with `problems::PgPostRepository`; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
+A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository` and `TagRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, or, for a **Vote** on a **Solution**, beside a `SolutionVoteRepository`, and `check_repository` and `check_standalone_repository` one beside their `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution`, `post_solution_with_new_problem` and `say_it_addresses` one beside their `RepositoryCheckRepository` and `SolutionRepository`, and `edit_solution` one beside its `SolutionRepository`, to ask `may_write`; `post_solution`, `post_solution_with_new_problem` and `edit_solution` take the Problems feature's `TagRepository` too, with `problems::PgTagRepository` from its surface, since the pool of **Tags** is one, and `stop_addressing` its `PostRepository` beside a `SolutionRepository`, with `problems::PgPostRepository`, which the Solutions' cleanup hands to `forget_old_posters` too; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
 A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 `proposing_state`, which the read of a **Problem's** **Solutions** asks for the **Member** reading, does the same with the cap on checks, as `check_repository` does; a posting cap reached does not close the block, since the **Repository** may be a **Solution** already, nor does the cap on statements, since it may not: only both do, until the first opens.
 `solution_posting_state`, which the pages that start from a **Repository** read through `GET /api/v1/solutions/posting`, tells the posting cap and the cap on checks apart, since the second closes the first step alone.

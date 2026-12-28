@@ -475,13 +475,6 @@ pub trait SolutionRepository {
     /// Numbers already handed out past it are left as they are, and so are those of **Problems**.
     async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
 
-    /// Clears the poster on the record of every **Removed** **Solution** posted before
-    /// `posted_before`. The records themselves stay, and each keeps its number taken (ADR 0018).
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError>;
-
     /// When each **Solution** posted after `after` was posted, across the site and by the
     /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:
     /// what the posting caps count, read outside a post, so it locks nothing.

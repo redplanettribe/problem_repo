@@ -109,24 +109,6 @@ pub async fn store_removal(
     Ok(())
 }
 
-/// Clears the poster on the record of every **Removed** post of `kind` posted before
-/// `posted_before`.
-pub async fn forget_posters_before(
-    pool: &PgPool,
-    kind: PostKind,
-    posted_before: OffsetDateTime,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE removed_posts SET posted_by = NULL
-         WHERE kind = $1 AND posted_by IS NOT NULL AND posted_at < $2",
-        kind.name(),
-        posted_before,
-    )
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 /// What was recorded when a post was hidden, from its columns, or `None` when it is not
 /// **Hidden**.
 pub fn stored_hiding(

@@ -3,7 +3,7 @@
 //! that the reads no longer have the **Solution**, that its **Repository** is free again, and the
 //! record that only the table shows. Then what the record is for, the posting caps and the hourly
 //! cleanup; and what removing a **Problem** does to its **Solutions**, with the counts each kind's
-//! confirmation page shows.
+//! confirmation page shows, and that the cleanup of one kind's records leaves the other's alone.
 //!
 //! Time moves by rewriting the timestamps; nothing sleeps. What a removal leaves in the logs is in
 //! `solution_logging.rs`.
@@ -13,7 +13,7 @@
 mod common;
 
 use axum::http::{StatusCode, header};
-use domain::problems::PostNumber;
+use domain::problems::{PostKind, PostNumber};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
@@ -23,9 +23,9 @@ use common::{
     consent_to_the_older_notice, count, date_record_of, delete_solution_row, hide_solution,
     hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member,
     percent_encoded, post_solution_as, press, press_from_another_site, problems_and_count_of,
-    read_as, records, remove_problem_as, remove_solution_as, say_addresses_as,
-    solutions_and_count_of, until_a_statement_waits, vote_on_solution_as, with_problem,
-    with_report,
+    read_as, records, refuse_to_forget_posters, remove_problem_as, remove_solution_as,
+    say_addresses_as, solutions_and_count_of, until_a_statement_waits, vote_on_solution_as,
+    with_problem, with_record, with_report,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -379,6 +379,37 @@ async fn the_cleanup_forgets_the_poster_once_the_solution_was_posted_more_than_a
 }
 
 // Across the two kinds.
+
+/// The cleanup of the records of `refused` fails, while a **Post** of each kind, both numbered 1,
+/// left one old enough to forget its poster.
+async fn assert_only_the_other_kind_is_forgotten(pool: &PgPool, refused: PostKind) {
+    let ana = logged_in_member(pool, "Ana").await;
+    for post in [PostNumber::problem(1), PostNumber::solution(1)] {
+        with_record(pool, post, Some(&ana), Duration::HOUR).await;
+    }
+    date_record_of(pool, 1, Duration::hours(24) + Duration::MINUTE).await;
+    refuse_to_forget_posters(pool, refused).await;
+
+    let outcome = api::clean_up(pool, &common::empty_store(), &common::block_list_key()).await;
+
+    assert!(outcome.is_err());
+    let records = records(pool).await;
+    assert_eq!(records.len(), 2);
+    for record in records {
+        let kept = record["kind"] == refused.name();
+        assert_eq!(record["posted_by"].is_string(), kept, "{record}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_solutions_records_forget_their_posters_when_the_problems_cannot(pool: PgPool) {
+    assert_only_the_other_kind_is_forgotten(&pool, PostKind::Problem).await;
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_problems_records_forget_their_posters_when_the_solutions_cannot(pool: PgPool) {
+    assert_only_the_other_kind_is_forgotten(&pool, PostKind::Solution).await;
+}
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn removing_a_problem_takes_the_statements_about_it_and_leaves_its_solutions(pool: PgPool) {

@@ -377,15 +377,6 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             .map_err(failed("keep the numbers of Removed Solutions taken"))
     }
 
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        problems::forget_posters_before(self.pool, PostKind::Solution, posted_before)
-            .await
-            .map_err(failed("forget the posters of Removed Solutions"))
-    }
-
     async fn counted_posts(
         &self,
         member_id: MemberId,

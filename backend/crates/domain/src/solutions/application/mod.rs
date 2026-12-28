@@ -13,7 +13,6 @@ mod edit_solution;
 #[cfg(test)]
 mod fakes;
 mod forget_old_checks;
-mod forget_old_posters;
 mod forget_old_statements;
 mod ports;
 mod post_solution;
@@ -40,7 +39,6 @@ pub use edit_solution::{
     EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
 };
 pub use forget_old_checks::forget_old_checks;
-pub use forget_old_posters::forget_old_posters;
 pub use forget_old_statements::forget_old_statements;
 pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,

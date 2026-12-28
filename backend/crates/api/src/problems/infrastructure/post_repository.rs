@@ -7,10 +7,12 @@ use time::OffsetDateTime;
 use super::removal_records::stored_hiding;
 use super::storage::failed;
 
-/// The **Posts** of either kind in Postgres, for what a maintainer does alike to both: hiding one
-/// and showing it again. Each kind has a table of its own, so each query is written once per
-/// table, for sqlx to check them all. It reads `problems` and `solutions` directly, not through
-/// `visible_problems!` and `visible_solutions!`, since a **Hidden** **Post** is one it must find.
+/// The **Posts** of either kind in Postgres, for what is done alike to both: a maintainer hiding
+/// one and showing it again, and the hourly cleanup forgetting who posted the **Removed** ones.
+/// Each kind has a table of its own, so each query on it is written once per table, for sqlx to
+/// check them all; the records of **Removed** **Posts** share one, `removed_posts`. It reads
+/// `problems` and `solutions` directly, not through `visible_problems!` and `visible_solutions!`,
+/// since a **Hidden** **Post** is one it must find.
 pub struct PgPostRepository<'a> {
     pool: &'a PgPool,
 }
@@ -109,5 +111,25 @@ impl PostRepository for PgPostRepository<'_> {
             .map_err(failed("show the Solution again"))?,
         };
         Ok(shown.rows_affected() == 1)
+    }
+
+    async fn forget_posters_before(
+        &self,
+        kind: PostKind,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE removed_posts SET posted_by = NULL
+             WHERE kind = $1 AND posted_by IS NOT NULL AND posted_at < $2",
+            kind.name(),
+            posted_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed(match kind {
+            PostKind::Problem => "forget the posters of Removed Problems",
+            PostKind::Solution => "forget the posters of Removed Solutions",
+        }))?;
+        Ok(())
     }
 }

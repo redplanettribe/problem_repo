@@ -908,19 +908,6 @@ impl SolutionRepository for InMemorySolutions {
         Ok(())
     }
 
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        self.check()?;
-        for record in self.records.borrow_mut().iter_mut() {
-            if record.posted_at() < posted_before {
-                record.forget_poster();
-            }
-        }
-        Ok(())
-    }
-
     async fn counted_posts(
         &self,
         member_id: MemberId,

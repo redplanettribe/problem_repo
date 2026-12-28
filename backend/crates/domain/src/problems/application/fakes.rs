@@ -100,10 +100,12 @@ impl TagRows {
     }
 }
 
-/// The state of each **Post**, of either kind, kept in memory. It can be told to fail.
+/// The state of each **Post**, of either kind, and the records of the **Removed** ones, kept in
+/// memory. It can be told to fail.
 #[derive(Default)]
 pub struct InMemoryPosts {
     states: RefCell<Vec<(PostNumber, PostState)>>,
+    records: RefCell<Vec<RemovalRecord>>,
     failing: Cell<bool>,
 }
 
@@ -114,9 +116,20 @@ impl InMemoryPosts {
         self
     }
 
+    /// Keeps `record`, which a **Removed** **Post** left.
+    pub fn with_record(self, record: RemovalRecord) -> Self {
+        self.records.borrow_mut().push(record);
+        self
+    }
+
     /// Every **Post** and its state, in the order they were kept.
     pub fn states(&self) -> Vec<(PostNumber, PostState)> {
         self.states.borrow().clone()
+    }
+
+    /// The record of every **Removed** **Post**, in the order they were kept.
+    pub fn records(&self) -> Vec<RemovalRecord> {
+        self.records.borrow().clone()
     }
 
     /// Makes every later call fail.
@@ -160,6 +173,20 @@ impl PostRepository for InMemoryPosts {
         self.check()?;
         let hidden = |state: &PostState| matches!(state, PostState::Hidden(_));
         Ok(self.change(post, hidden, PostState::Shown))
+    }
+
+    async fn forget_posters_before(
+        &self,
+        kind: PostKind,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        for record in self.records.borrow_mut().iter_mut() {
+            if record.kind() == kind && record.posted_at() < posted_before {
+                record.forget_poster();
+            }
+        }
+        Ok(())
     }
 }
 
@@ -647,19 +674,6 @@ impl ProblemRepository for InMemoryProblems {
         drop(posts);
         self.drop_unused_tags(Some(&taken_off));
         Ok(Editing::Edited)
-    }
-
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        self.check()?;
-        for record in self.records.borrow_mut().iter_mut() {
-            if record.posted_at() < posted_before {
-                record.forget_poster();
-            }
-        }
-        Ok(())
     }
 
     async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
