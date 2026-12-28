@@ -45,6 +45,16 @@ _Avoid_: Demo, homepage, website
 A Problem or a Solution, said when a rule holds for both, as being Hidden or Removed does.
 _Avoid_: Item, entry, content, publication, publicación
 
+**Comment**:
+A message a Member writes under a Problem or a Solution, in plain text, for anyone to read; the site calls it "comentario".
+Every Comment hangs under exactly one Post, and a Comment is not itself a Post.
+_Avoid_: Message, thread, discussion, opinion, review, post (as a noun for a Comment)
+
+**Reply**:
+A Comment that answers another Comment on the same Post; the site calls it "respuesta".
+A Reply hangs under a Comment that is not itself a Reply, so answering a Reply adds one more Reply under the same Comment.
+_Avoid_: Answer, response, subcomment, child comment, nested comment
+
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
 A Member is known publicly by their Username.
@@ -71,6 +81,7 @@ _Avoid_: Photo, picture, attachment, screenshot, file
 **Posted by**:
 The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.
 The Member who posts a Solution is usually not one of the people who made it.
+A Comment is posted by the Member who wrote it, in the same way.
 _Avoid_: Author, owner, creator
 
 **Requesting a Solution**:
