@@ -16,8 +16,9 @@
 -- /entrar and read it in the backend's logs (`LOGIN_CODE_SENDER=log`). She consented to the
 -- Privacy notice version in force, `CONSENT_VERSION` in the `api` crate; a test holds the two
 -- together.
--- `tendera` and `ciclista` are there to cast Votes beside hers, and log in the same way; their
--- Public pages show another Member's list (tendera's) and the empty state (ciclista's).
+-- `tendera` and `ciclista` are there to cast Votes and write Comments beside hers, and log in the
+-- same way; their Public pages show another Member's list (tendera's) and the empty state
+-- (ciclista's).
 INSERT INTO members (id, username, username_folded, consented_at, consent_version)
 VALUES
     ('019af5a0-6c00-7000-8000-0000000000a1', 'vecina', 'vecina', '2026-12-01 09:00:00-05', 2),
@@ -1016,9 +1017,10 @@ ON CONFLICT DO NOTHING;
 --   links, and the four of the spec's table "What each reader sees of a Comment that is not simply
 --   there": Hidden with a Reply in view, Hidden with none, a placeholder with a Reply in view, and
 --   a placeholder whose only Reply is Hidden.
---   - The Hidden ones under 1 are vecina's, so logged in as her they show marked "Oculto", in place.
---   - Those under 2 are tendera's, so she reads there what everyone else does. The Reply under the
---     second was Hidden together with it, and every other for its own reason.
+--   - The Hidden ones directly under 1 are vecina's, so logged in as her they show marked
+--     "Oculto", in place.
+--   - Those directly under 2 are tendera's, so she reads there what everyone else does. The Reply
+--     under the second was Hidden together with it, and every other for its own reason.
 -- - The Problem 4 has 23 Comments directly under it, more than the 20 of a page.
 -- - The Problem 11 has one Comment with 100 Replies, the most it may have.
 --
@@ -1030,7 +1032,7 @@ ON CONFLICT DO NOTHING;
 --
 -- One statement, since a thread is added whole or not at all: only to a sample Post that has no
 -- Comment and no record of a removed one, so running this again changes nothing, takes no number,
--- and brings back none that was Removed locally.
+-- and brings back none that was Removed locally on its own.
 INSERT INTO comments (
     id, problem_id, solution_id, replies_to, text, posted_by, written_at, edited_at,
     hidden_at, hidden_reason, hidden_with_comment

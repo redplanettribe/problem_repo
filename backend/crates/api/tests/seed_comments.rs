@@ -85,30 +85,26 @@ fn replies_of(rows: &[Row], number: i64) -> Vec<&Row> {
         .collect()
 }
 
-/// The rows directly under `post` that are in the state asked for: **Hidden** or a placeholder,
-/// with a **Reply** in view or with none.
-fn in_state<'a>(
-    rows: &'a [Row],
-    post: &str,
-    placeholder: bool,
-    reply_in_view: bool,
-) -> Vec<&'a Row> {
+/// Whether a **Reply** that is not **Hidden** hangs under `row`.
+fn has_a_reply_in_view(rows: &[Row], row: &Row) -> bool {
+    replies_of(rows, row.number)
+        .iter()
+        .any(|reply| !reply.hidden)
+}
+
+/// The **Hidden** **Comments** directly under `post`: those with a **Reply** in view, then those
+/// with none.
+fn hidden_under<'a>(rows: &'a [Row], post: &str) -> (Vec<&'a Row>, Vec<&'a Row>) {
     rows.iter()
-        .filter(|row| row.post == post && row.replies_to.is_none())
-        .filter(|row| {
-            if placeholder {
-                row.text.is_none()
-            } else {
-                row.hidden
-            }
-        })
-        .filter(|row| {
-            replies_of(rows, row.number)
-                .iter()
-                .any(|reply| !reply.hidden)
-                == reply_in_view
-        })
-        .collect()
+        .filter(|row| row.post == post && row.replies_to.is_none() && row.hidden)
+        .partition(|row| has_a_reply_in_view(rows, row))
+}
+
+/// The placeholders under `post`, parted in the same way.
+fn placeholders_under<'a>(rows: &'a [Row], post: &str) -> (Vec<&'a Row>, Vec<&'a Row>) {
+    rows.iter()
+        .filter(|row| row.post == post && row.text.is_none())
+        .partition(|row| has_a_reply_in_view(rows, row))
 }
 
 #[sqlx::test(
@@ -119,12 +115,14 @@ async fn the_dev_seed_shows_every_state_of_a_comment_under_a_post_of_each_kind(p
     let rows = rows(&pool).await;
 
     for post in ["problem 1", "solution 2"] {
-        assert!(!in_state(&rows, post, false, true).is_empty(), "{post}");
-        assert!(!in_state(&rows, post, false, false).is_empty(), "{post}");
-        assert!(!in_state(&rows, post, true, true).is_empty(), "{post}");
-        let nothing_in_view = in_state(&rows, post, true, false);
-        assert!(!nothing_in_view.is_empty(), "{post}");
-        for placeholder in nothing_in_view {
+        let (hidden_with_a_reply, hidden_with_none) = hidden_under(&rows, post);
+        assert!(!hidden_with_a_reply.is_empty(), "{post}");
+        assert!(!hidden_with_none.is_empty(), "{post}");
+
+        let (with_a_reply, with_none_in_view) = placeholders_under(&rows, post);
+        assert!(!with_a_reply.is_empty(), "{post}");
+        assert!(!with_none_in_view.is_empty(), "{post}");
+        for placeholder in with_none_in_view {
             assert!(!replies_of(&rows, placeholder.number).is_empty(), "{post}");
         }
 
@@ -154,19 +152,17 @@ async fn the_dev_seed_shows_every_state_of_a_comment_under_a_post_of_each_kind(p
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn vecina_sees_hidden_comments_of_her_own_and_the_line_in_place_of_anothers(pool: PgPool) {
+async fn the_hidden_comments_under_problem_1_are_vecinas_and_under_solution_2_tenderas(
+    pool: PgPool,
+) {
     let rows = rows(&pool).await;
-    let posters = |post, reply_in_view| -> Vec<Option<&str>> {
-        in_state(&rows, post, false, reply_in_view)
-            .iter()
-            .map(|row| row.posted_by.as_deref())
-            .collect()
-    };
 
-    assert_eq!(posters("problem 1", true), [Some("vecina")]);
-    assert_eq!(posters("problem 1", false), [Some("vecina")]);
-    assert_eq!(posters("solution 2", true), [Some("tendera")]);
-    assert_eq!(posters("solution 2", false), [Some("tendera")]);
+    for (post, poster) in [("problem 1", "vecina"), ("solution 2", "tendera")] {
+        let (with_a_reply, with_none) = hidden_under(&rows, post);
+        for hidden in with_a_reply.iter().chain(&with_none) {
+            assert_eq!(hidden.posted_by.as_deref(), Some(poster), "{post}");
+        }
+    }
     // One Reply was Hidden with the Comment above it; the others for a reason of their own.
     let hidden_together = rows.iter().filter(|row| row.hidden_with_comment).count();
     assert_eq!(hidden_together, 1);
