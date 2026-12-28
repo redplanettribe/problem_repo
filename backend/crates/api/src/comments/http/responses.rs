@@ -1,4 +1,5 @@
 use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
+use domain::problems::{PostKind, PostNumber};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -186,21 +187,12 @@ pub struct CommentedPostResponse {
 }
 
 impl CommentedPostResponse {
-    /// The **Problem** numbered `number` and titled `title`.
-    pub fn problem(number: i64, title: &str) -> Self {
+    /// `post`, whose title, or name when it is a **Solution**, is `title`.
+    pub fn new(post: PostNumber, title: &str) -> Self {
         Self {
-            kind: PostKindResponse::Problem,
-            number,
+            kind: post.kind.into(),
+            number: post.number,
             slug: text::slug(title),
-        }
-    }
-
-    /// The **Solution** numbered `number` and named `name`.
-    pub fn solution(number: i64, name: &str) -> Self {
-        Self {
-            kind: PostKindResponse::Solution,
-            number,
-            slug: text::slug(name),
         }
     }
 }
@@ -213,6 +205,15 @@ impl CommentedPostResponse {
 pub enum PostKindResponse {
     Problem,
     Solution,
+}
+
+impl From<PostKind> for PostKindResponse {
+    fn from(kind: PostKind) -> Self {
+        match kind {
+            PostKind::Problem => Self::Problem,
+            PostKind::Solution => Self::Solution,
+        }
+    }
 }
 
 /// The stored text of a **Comment** as the site shows it, split by the `domain` crate's rule.

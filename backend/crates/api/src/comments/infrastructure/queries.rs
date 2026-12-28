@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use domain::problems::{PostId, PostNumber};
+use domain::problems::PostId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::comment_repository::post_columns;
+use super::comment_repository::{post_columns, post_numbered};
 use super::read_models::{
     CommentReadModel, SingleCommentReadModel, ThreadCommentReadModel, ThreadCountReadModel,
 };
@@ -109,11 +109,9 @@ pub async fn single_comment(
     ))
     .fetch_optional(pool)
     .await?;
-    // Exactly one of the two is there, as the table's check asks.
     Ok(found.and_then(|row| {
-        let problem = row.problem.map(PostNumber::problem);
         Some(SingleCommentReadModel {
-            post: problem.or(row.solution.map(PostNumber::solution))?,
+            post: post_numbered(row.problem, row.solution)?,
             directly_under_the_post: row.directly_under_the_post,
             text: row.text,
         })

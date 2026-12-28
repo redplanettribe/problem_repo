@@ -223,14 +223,14 @@ async fn post_seen_by(
         PostKind::Problem => problems::by_number(pool, post.number, reader)
             .await?
             .map(|problem| {
-                let named = CommentedPostResponse::problem(problem.number, &problem.title);
+                let named = CommentedPostResponse::new(post, &problem.title);
                 (PostId::problem(problem.id), named)
             }),
         PostKind::Solution => {
             solutions::by_number(pool, post.number, reader)
                 .await?
                 .map(|solution| {
-                    let named = CommentedPostResponse::solution(solution.number, &solution.name);
+                    let named = CommentedPostResponse::new(post, &solution.name);
                     (PostId::solution(solution.id), named)
                 })
         }

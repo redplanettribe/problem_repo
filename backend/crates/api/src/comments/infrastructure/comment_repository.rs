@@ -259,12 +259,15 @@ async fn place_of(
     )
     .fetch_optional(transaction)
     .await?;
-    // Exactly one of the two is there, as the table's check asks.
-    Ok(found.and_then(|row| {
-        let problem = row.problem.map(PostNumber::problem);
-        let post = problem.or(row.solution.map(PostNumber::solution))?;
-        Some((post, row.above))
-    }))
+    Ok(found.and_then(|row| Some((post_numbered(row.problem, row.solution)?, row.above))))
+}
+
+/// The **Post** of a row of `comments`, from the number of its **Problem** and that of its
+/// **Solution**: exactly one of the two is there, as the table's check asks.
+pub(super) fn post_numbered(problem: Option<i64>, solution: Option<i64>) -> Option<PostNumber> {
+    problem
+        .map(PostNumber::problem)
+        .or(solution.map(PostNumber::solution))
 }
 
 /// Locks the row numbered `number` and the one `above` it, if there is one, until the transaction
