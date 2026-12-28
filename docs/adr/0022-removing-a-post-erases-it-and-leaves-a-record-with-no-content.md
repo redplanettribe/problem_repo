@@ -57,3 +57,13 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
     A **Comment's** number comes from a sequence and would not be reused anyway; the record is kept for the caps and so that removals can be applied again after a restored backup.
   - The removal is confirmed on a page that says it cannot be undone and counts the **Replies** that stay and the **Votes** that go.
   - An edit overwrites, at any time, and is marked "editado" with the date of the last one; a **Reply** that arrived before the edit changes nothing and is marked in no way, so a reader has only the two dates to compare.
+- Amended 2026-12-28, by [issue #469](https://github.com/redplanettribe/problem_repo/issues/469), for a **Comment** a maintainer hides or removes:
+  - A maintainer's removal, with `backend comment remove`, does what its **Member's** does, placeholder included, and its record also holds the reason category; `--with-replies` removes the **Replies** too.
+    Removing a **Hidden** **Comment** keeps the date and reason category of the hide and nothing else.
+  - Who posted it is cleared from the record 24 hours after the **Comment** was written, the longest window a cap on commenting looks back ([ADR 0019](0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+    A **Comment** erased with its **Post** leaves the same record, so that it keeps counting too.
+  - A **Hidden** **Comment** is seen only by the **Member** it is posted by, in its place and marked "Oculto"; they may remove it and not edit it.
+    To everyone else, one with **Replies** in view is the line "Este comentario no está disponible", with no text, **Username**, **Avatar**, date or form, and one without leaves nothing; it is not counted in the lists, and its stored address answers the plain `404`.
+  - Nobody writes a **Reply** under a **Hidden** **Comment** until it is shown again or removed, unlike under a removed one: it is under review, and its conversation waits with it.
+  - Hiding leaves the **Replies**, which are other **Members'** words, unless the maintainer gives `--with-replies`; `unhide --with-replies` shows again only the **Replies** hidden together with the **Comment**, and never one hidden for its own reason.
+  - The removals of **Comments** are a list of their own around a restore, `backend comment removals` and `backend comment reapply-removals`, and each of its lines starts with the word `comment`.

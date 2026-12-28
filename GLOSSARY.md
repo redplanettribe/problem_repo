@@ -101,11 +101,12 @@ There is no Vote against a Problem or a Solution.
 _Avoid_: Upvote, downvote, like, rating, apoyo
 
 **Report**:
-A message from anyone, Member or not, telling the Operator that a Problem or a Solution should not be on the site; the site calls it "reportar".
+A message from anyone, Member or not, telling the Operator that a Problem, a Solution or a Comment should not be on the site; the site calls it "reportar".
 _Avoid_: Flag, complaint, denuncia (a criminal complaint in Ecuador)
 
 **Hidden**:
 Said of a Problem or Solution that a maintainer has taken out of public view; only the Member who posted it still sees it, and it can be shown again.
+A Comment is Hidden in the same way, and the Replies under it stay in view unless they are Hidden too.
 Distinct from Removed.
 _Avoid_: Deleted, suspended, moderated
 
@@ -149,7 +150,7 @@ Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
 **Blocked**:
-Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
+Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, comment, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
 _Avoid_: Banned, suspended, disabled
 
 **Block list**:

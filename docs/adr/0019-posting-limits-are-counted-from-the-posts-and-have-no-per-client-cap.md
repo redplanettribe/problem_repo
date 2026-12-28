@@ -83,3 +83,19 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   The hourly cleanup deletes the rows a day old, and a Member who leaves takes theirs with them.
   Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a statement made on the **Solution's** page is the same statement, so one log counts both; the block there closes while the cap is reached, since saying it is all the block is for.
   The checks of **Repositories** have a cap of their own, 20 a day, decided in [ADR 0025](0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md).
+- Amended 2026-12-28, by [issue #469](https://github.com/redplanettribe/problem_repo/issues/469): writing a **Comment** takes the mechanism with its own numbers, a **Reply** counting as any other **Comment**, and under a **Problem** or a **Solution** alike.
+  A **Member** may write 2 a minute and 50 a day, or 10 a day during the 24 hours after they consented; the whole site accepts 200 an hour and 600 a day.
+  They are counted from the **Comments** themselves and from the records removed ones leave ([ADR 0022](0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), so one that is **Hidden** or **Removed** keeps counting; edits are not capped.
+  Filling a site-wide cap closes writing **Comments** for everyone and nothing else, and emails the **Operator** once, as a post does.
+  - The same text by the same **Member** in the same place, directly under one **Post** or under one **Comment**, is refused with a link to the one there; within 10 minutes it is a repeat, answered as a success that leads to it.
+    The same text in another place is not refused: "Gracias" to two people is legitimate, and pasting across **Posts** is for the caps and **Reports**.
+  - The page of a **Post** checks the daily, first-day and site-wide caps when it is requested, and shows the message in place of the form at its end, with no "Responder".
+    The cap of 2 a minute is judged only on the `POST`: a **Member** who has just written two **Comments** would otherwise land on a page that tells them to wait and keeps saying so until it is reloaded.
+  - Links are not limited, for a new **Member** or any other: most spam needs only one, refusing them all would stop a newcomer who points to a useful **Solution**, and every link already carries `nofollow ugc`.
+  - The site shows, in Spanish, with the wait rounded up as above:
+    - "Ya escribiste muchos comentarios hoy. Podrás escribir otro en N horas." for the daily cap;
+    - "En tu primer día puedes escribir 10 comentarios. Podrás escribir otro en N horas." for the first-day cap;
+    - "Acabas de escribir varios comentarios. Espera un minuto antes de enviar otro." for the cap of 2 a minute;
+    - "En este momento no se pueden escribir comentarios. Inténtalo más tarde." for a site-wide cap;
+    - "Ya escribiste este comentario." for a duplicate.
+  - **Reports** on **Comments** share the caps of **Reports** on posts, per client and site-wide, since what they protect is one mailbox.

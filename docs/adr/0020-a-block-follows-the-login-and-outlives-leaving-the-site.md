@@ -30,3 +30,5 @@ Every block carries a review date and lapses on it unless a maintainer renews it
   The login limits of [ADR 0015](0015-login-limits-are-counted-in-postgres-and-bound-to-the-browser.md) and the first-day posting cap are what slow that down.
 - Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): a Blocked Member is refused checking a **Repository**, posting or editing a **Solution** and saying that one addresses a **Problem**, and may still remove a **Solution** they posted and undo what they said one addresses, since both only take something off the site.
   Hiding everything they posted covers their **Solutions**, and leaves what they said about other people's.
+- Amended 2026-12-28, by [issue #469](https://github.com/redplanettribe/problem_repo/issues/469): a Blocked Member is refused writing or editing a **Comment**, and may still remove their own.
+  Hiding everything they posted, with `--hide-posts`, covers their **Comments** in the same transaction, and leaves the **Replies** other **Members** wrote under them.
