@@ -74,7 +74,7 @@ async fn a_hide_and_an_unhide_are_logged_with_the_number_and_the_reason_and_neve
         ("the Problem is Hidden", "the Problem is shown again"),
         ("the Solution is Hidden", "the Solution is shown again"),
     ] {
-        let info = Some(json!("INFO"));
+        let info = Some(json!("info"));
         let number = Some(json!(1));
         assert_eq!(
             logged(hidden, ["level", "number", "reason", "noted"]),
