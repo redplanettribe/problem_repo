@@ -10,7 +10,7 @@ mod edit_problem;
 #[cfg(test)]
 pub(crate) mod fakes;
 mod forget_old_posters;
-mod hide_problem;
+mod hide_post;
 mod judged_tags;
 mod merge_tag;
 mod ports;
@@ -20,7 +20,7 @@ mod reapply_removals;
 mod refuse_tag;
 mod remove_problem;
 mod remove_votes;
-mod unhide_problem;
+mod unhide_post;
 mod vote_request;
 mod withdraw_vote;
 
@@ -29,11 +29,11 @@ pub use cast_vote::cast_vote;
 pub use clean_up_tags::clean_up_tags;
 pub use edit_problem::{EditProblemError, EditRequest, EditedProblem, ProblemEdited, edit_problem};
 pub use forget_old_posters::forget_old_posters;
-pub use hide_problem::{HideProblemError, hide_problem};
+pub use hide_post::{HidePostError, hide_post};
 pub(crate) use judged_tags::judged_tags;
 pub use merge_tag::{MergeTagError, merge_tag};
 pub use ports::{
-    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    CountedPosts, EarlierProblem, Editing, PostRepository, PostState, Posting, ProblemRepository,
     RemovedProblem, RemovedVotes, Removing, Revision, TagRepository, TaggedPosts, VoteRepository,
     VotedProblem, Voting,
 };
@@ -45,7 +45,7 @@ pub use reapply_removals::reapply_removals;
 pub use refuse_tag::refuse_tag;
 pub use remove_problem::{ProblemRemoved, RemoveProblemError, remove_problem};
 pub use remove_votes::{RemoveVotesError, remove_votes};
-pub use unhide_problem::{UnhideProblemError, unhide_problem};
+pub use unhide_post::{UnhidePostError, unhide_post};
 pub use vote_request::{VoteError, VoteRequest};
 pub(crate) use vote_request::{may_vote, voted_post};
 pub use withdraw_vote::withdraw_vote;

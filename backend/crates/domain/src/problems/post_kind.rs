@@ -20,6 +20,15 @@ impl PostKind {
             Self::Solution => "solution",
         }
     }
+
+    /// The kind's name as the glossary writes it, for what a maintainer reads.
+    #[must_use]
+    pub const fn term(self) -> &'static str {
+        match self {
+            Self::Problem => "Problem",
+            Self::Solution => "Solution",
+        }
+    }
 }
 
 /// Which post something is about, of whichever kind: what a feature that hangs from a post, as a
@@ -51,9 +60,10 @@ impl PostId {
     }
 }
 
-/// Which post an address names, of whichever kind: its kind and the public number that kind
-/// gave it (ADR 0018), as a feature that hangs from a post by its address, as an **Image** does,
-/// is asked for it.
+/// Which post an address or a maintainer's command names, of whichever kind: its kind and the
+/// public number that kind gave it (ADR 0018). A feature that hangs from a post by its address,
+/// as an **Image** does, takes one, and so do `PostRepository` and the `hide` and `unhide`
+/// commands, for the post itself: the one to hide or to show again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostNumber {
     pub kind: PostKind,
@@ -89,5 +99,11 @@ mod tests {
     fn each_kind_is_stored_by_the_name_the_schema_knows() {
         assert_eq!(PostKind::Problem.name(), "problem");
         assert_eq!(PostKind::Solution.name(), "solution");
+    }
+
+    #[test]
+    fn each_kind_is_said_by_the_term_the_glossary_gives_it() {
+        assert_eq!(PostKind::Problem.term(), "Problem");
+        assert_eq!(PostKind::Solution.term(), "Solution");
     }
 }

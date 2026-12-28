@@ -1,10 +1,10 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md).
 //!
 //! What every kind of post shares lives here too, and other features take it from this surface:
-//! [`PostKind`], [`PostId`], the posting caps, [`REPEAT_WINDOW`], [`Hiding`],
-//! [`Remover`] and [`RemovalRecord`]; and how a post is filed, [`CategoryChoice`], [`Tags`],
-//! [`TagRulings`] and [`NewTagCap`], one set of rules for a **Problem** and a **Solution**
-//! (ADR 0027).
+//! [`PostKind`], [`PostId`], the posting caps, [`REPEAT_WINDOW`], [`Hiding`], with hiding a post
+//! and showing it again, in [`application`], [`Remover`] and [`RemovalRecord`], with forgetting
+//! who posted a **Removed** one, in [`application`] too; and how a post is filed, [`CategoryChoice`], [`Tags`], [`TagRulings`] and [`NewTagCap`], one set of rules for a
+//! **Problem** and a **Solution** (ADR 0027).
 
 pub mod application;
 mod category_choice;

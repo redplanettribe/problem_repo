@@ -470,7 +470,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
         assert_eq!(response.body["total"], 1, "{cookie:?}");
     }
 
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     assert_eq!(found(&pool, "plaza").await, ["Vidrio roto en la plaza"]);
 }
@@ -1109,7 +1109,7 @@ async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_includ
         nothing_found("groseria")
     );
     assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
-    unhide_problem(&pool, 2).await.unwrap();
+    unhide_problem(&pool, 2).await;
     assert_eq!(
         search(&pool, "groseria").await.body,
         nothing_found("groseria")

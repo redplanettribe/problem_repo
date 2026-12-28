@@ -41,7 +41,7 @@ mod tests {
     use time::{Duration, OffsetDateTime};
 
     use super::super::fakes::{InMemoryProblems, ana, beto, betos_problem};
-    use super::super::ports::ProblemState;
+    use super::super::ports::PostState;
     use super::*;
     use crate::members::application::fakes::NOW;
     use crate::problems::{Hiding, PostKind, RemovalRecord, Remover};
@@ -91,7 +91,7 @@ mod tests {
     fn a_maintainers_removal_is_recorded_again_with_its_reason_and_the_hide() {
         let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "Sells something", NOW);
         let problems =
-            InMemoryProblems::default().with_problem(4, ProblemState::Hidden(hiding.clone()));
+            InMemoryProblems::default().with_problem(4, PostState::Hidden(hiding.clone()));
 
         reapply(&problems, &[listed(4, Some(ReportReason::PersonalData))]);
 
@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn a_listed_number_already_recorded_is_skipped_and_a_second_run_changes_nothing() {
-        let problems = betos_problem().with_problem(2, ProblemState::Shown);
+        let problems = betos_problem().with_problem(2, PostState::Shown);
         let removals = [listed(1, None), listed(2, Some(ReportReason::Other))];
         block_on(problems.remove_again(&removals[0])).unwrap();
         let recorded = problems.records();
@@ -136,13 +136,13 @@ mod tests {
 
         assert_eq!(removed_again, 0);
         assert_eq!(problems.records(), []);
-        assert_eq!(problems.states(), [(1, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(1, PostState::Shown)]);
         assert_eq!(problems.next_number(), 10);
     }
 
     #[test]
     fn numbers_already_handed_out_past_the_listed_ones_stay_as_they_are() {
-        let problems = betos_problem().with_problem(12, ProblemState::Shown);
+        let problems = betos_problem().with_problem(12, PostState::Shown);
 
         reapply(&problems, &[listed(3, None)]);
 
@@ -154,7 +154,7 @@ mod tests {
         let problems = betos_problem();
 
         assert_eq!(reapply(&problems, &[]), 0);
-        assert_eq!(problems.states(), [(1, ProblemState::Shown)]);
+        assert_eq!(problems.states(), [(1, PostState::Shown)]);
         assert_eq!(problems.next_number(), 2);
     }
 

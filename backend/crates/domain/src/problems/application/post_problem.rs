@@ -196,15 +196,14 @@ mod tests {
     use pollster::block_on;
     use time::Duration;
 
-    use super::super::fakes::{InMemoryProblems, Post};
-    use super::super::hide_problem::hide_problem;
+    use super::super::fakes::{InMemoryProblems, Post, hide_the_first};
     use super::super::remove_problem::remove_problem;
     use super::*;
     use crate::images::application::fakes::InMemoryStore;
     use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::members::{Block, MemberId};
-    use crate::problems::{CategoryError, Hiding, Remover, TagError, Wait};
+    use crate::problems::{CategoryError, Remover, TagError, Wait};
     use crate::reports::ReportReason;
 
     /// The version of the **Privacy notice** the fake Members consented to.
@@ -645,8 +644,7 @@ mod tests {
     fn a_hidden_problem_still_counts_as_a_duplicate() {
         let ana = ana();
         let problems = ana_posted_at(NOW - Duration::days(1));
-        let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
-        block_on(hide_problem(&problems, 1, &hiding)).unwrap();
+        hide_the_first(&problems);
 
         let again = post(&site(), &problems, request(&ana, 2), NOW);
 
@@ -744,8 +742,7 @@ mod tests {
     fn a_hidden_problem_still_counts_toward_its_posters_caps() {
         let ana = ana();
         let problems = ana_posted_at(NOW);
-        let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
-        block_on(hide_problem(&problems, 1, &hiding)).unwrap();
+        hide_the_first(&problems);
 
         let second = post(
             &site(),

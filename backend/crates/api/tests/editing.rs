@@ -653,7 +653,7 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
     let after_the_vote = problem_as_stored(&pool).await;
     hide_the_first(&pool).await;
     let after_the_hide = problem_as_stored(&pool).await;
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     for after in [
         after_the_vote,

@@ -1,5 +1,5 @@
 //! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
-//! under way, and the record a **Removed** one leaves; showing a **Problem** again; the reads of
+//! under way, and the record a **Removed** one leaves; showing one again; the reads of
 //! what a hide and a removal leave stored; and the reads of the site that are the same for either
 //! kind, or list the Posts of one kind that a Post of the other has.
 //!
@@ -7,10 +7,7 @@
 //! stores it with. SQL that writes is left only for what neither does, each behind a function
 //! named for what it is, and for the writes of the tests whose subject is a rule the schema holds.
 
-use api::{
-    ProblemCommandError, ProblemToHide, SolutionToHide, hide_problem_by_number,
-    hide_solution_by_number, problem_number_given, store_removal, unhide_problem_by_number,
-};
+use api::{PostToHide, hide_post_by_number, store_removal, unhide_post_by_number};
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use domain::problems::{PostKind, PostNumber, RemovalRecord, Remover};
@@ -31,16 +28,20 @@ pub(super) const fn table_of(kind: PostKind) -> &'static str {
 
 // Hidden Posts.
 
-/// What `backend problem hide --number <number> --reason <reason> [--note <note>]` runs.
-pub async fn hide_problem(pool: &PgPool, number: i64, reason: &str, note: Option<&str>) {
-    let problem = ProblemToHide::read(&number.to_string(), reason, note).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
+/// What `hide --number <number> --reason <reason> [--note <note>]` of the kind's command runs.
+async fn hide(pool: &PgPool, post: PostNumber, reason: &str, note: Option<&str>) {
+    let to_hide = PostToHide::read(post.kind, &post.number.to_string(), reason, note).unwrap();
+    hide_post_by_number(pool, &to_hide).await.unwrap();
 }
 
-/// What `backend solution hide --number <number> --reason <reason> [--note <note>]` runs.
+/// Hides the **Problem** numbered `number` as `backend problem hide` does.
+pub async fn hide_problem(pool: &PgPool, number: i64, reason: &str, note: Option<&str>) {
+    hide(pool, PostNumber::problem(number), reason, note).await;
+}
+
+/// Hides the **Solution** numbered `number` as `backend solution hide` does.
 pub async fn hide_solution(pool: &PgPool, number: i64, reason: &str, note: Option<&str>) {
-    let solution = SolutionToHide::read(&number.to_string(), reason, note).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
+    hide(pool, PostNumber::solution(number), reason, note).await;
 }
 
 /// What `backend problem hide --number 1 --reason personal-data` runs.
@@ -48,14 +49,16 @@ pub async fn hide_the_first(pool: &PgPool) {
     hide_problem(pool, 1, "personal-data", None).await;
 }
 
-/// What `backend problem unhide --number <number>` runs: the reason the **Problem** had been hidden
-/// for, or the command's refusal.
-pub async fn unhide_problem(
-    pool: &PgPool,
-    number: i64,
-) -> Result<&'static str, ProblemCommandError> {
-    let number = problem_number_given(&number.to_string()).unwrap();
-    unhide_problem_by_number(pool, number).await
+/// Shows the **Problem** numbered `number` again as `backend problem unhide` does.
+pub async fn unhide_problem(pool: &PgPool, number: i64) {
+    let problem = PostNumber::problem(number);
+    unhide_post_by_number(pool, problem).await.unwrap();
+}
+
+/// Shows the **Solution** numbered `number` again as `backend solution unhide` does.
+pub async fn unhide_solution(pool: &PgPool, number: i64) {
+    let solution = PostNumber::solution(number);
+    unhide_post_by_number(pool, solution).await.unwrap();
 }
 
 /// Writes on `executor` that `post` is **Hidden** as spam, for a test that holds a hide under way
@@ -187,6 +190,20 @@ pub async fn with_record(
 /// counts from then on is what the test arranges next.
 pub async fn delete_record_rows(pool: &PgPool) {
     sqlx::query("DELETE FROM removed_posts")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Makes the database refuse to clear who posted a **Removed** **Post** of `kind` from now on, for
+/// a test about what a step of the cleanup that fails leaves to the others.
+pub async fn refuse_to_forget_posters(pool: &PgPool, kind: PostKind) {
+    let kind = kind.name();
+    let constraint = format!(
+        "ALTER TABLE removed_posts ADD CONSTRAINT refuse_to_forget_posters
+         CHECK (kind <> '{kind}' OR posted_by IS NOT NULL)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(constraint))
         .execute(pool)
         .await
         .unwrap();

@@ -332,7 +332,7 @@ async fn a_tag_only_a_hidden_problem_carries_is_a_404_to_its_poster_too_until_it
     assert_eq!(category.status, StatusCode::OK);
     assert_eq!(category.body["total"], 0);
 
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     let response = list_as(&pool, "tag=perros+bravos", as_ana).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -429,8 +429,8 @@ async fn hiding_a_problem_lowers_its_tags_counts_and_unhiding_restores_them(pool
     hide_problem(&pool, 1, "spam", None).await;
     assert_eq!(popular(&pool).await, ["agua", "luz"]);
 
-    unhide_problem(&pool, 1).await.unwrap();
-    unhide_problem(&pool, 3).await.unwrap();
+    unhide_problem(&pool, 1).await;
+    unhide_problem(&pool, 3).await;
     assert_eq!(popular(&pool).await, ["luz", "agua", "propia"]);
 }
 
@@ -461,7 +461,7 @@ async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_visible_problem
         json!(["movilidad", "salud"])
     );
 
-    unhide_problem(&pool, 6).await.unwrap();
+    unhide_problem(&pool, 6).await;
     assert_eq!(
         sitemap_categories(&pool).await,
         json!(["movilidad", "salud", "educacion"])

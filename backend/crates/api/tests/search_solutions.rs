@@ -6,9 +6,7 @@
 
 mod common;
 
-use api::{
-    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
-};
+use api::{SolutionToRemove, remove_solution_by_number};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -16,7 +14,7 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, NewSolution, TestResponse, hide_solution, logged_in_member,
-    percent_encoded, read, said, with_problem_by_nobody, with_solution,
+    percent_encoded, read, said, unhide_solution, with_problem_by_nobody, with_solution,
     with_solution_addressing_no_problem, with_solution_by_nobody,
 };
 
@@ -413,9 +411,7 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
         assert_eq!(response.body, nothing_found("basurra"), "{cookie:?}");
     }
 
-    unhide_solution_by_number(&pool, solution_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_eq!(found(&pool, "basura").await, ["Mapa de la basura"]);
 }

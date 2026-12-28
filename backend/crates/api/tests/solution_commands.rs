@@ -2,7 +2,9 @@
 //! through the functions the `backend solution` commands call: `remove`, which erases any one;
 //! `removals` and `reapply-removals`, so that the restore of a database backup brings none back
 //! (ADR 0017, ADR 0022); and `stop-addressing`, which deletes one statement that a **Solution**
-//! addresses a **Problem**. Hiding one is in `hiding_solutions.rs`.
+//! addresses a **Problem**. The rules of the commands that hide one and show it again, the same
+//! for a **Problem**, are in `hiding_posts.rs`, and what hiding one does to the site is in
+//! `hiding_solutions.rs`.
 //!
 //! The tables are read only for what shows nowhere else: the record of a removal, and the order
 //! in which a removal and a leave lock their rows. A backup is taken and restored whole, by
@@ -16,7 +18,7 @@ use api::{
     AddressingToStop, ReapplyRemovalsError, ReapplySolutionRemovalsError, RemovalsReapplied,
     SolutionCommandError, SolutionToRemove, UnreadableSolutionCommand, list_removals,
     list_solution_removals, problem_removals_since, reapply_removals, reapply_solution_removals,
-    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_solution_by_number,
+    remove_solution_by_number, solution_removals_since, stop_addressing,
 };
 use axum::http::StatusCode;
 use domain::problems::PostNumber;
@@ -28,8 +30,8 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, count, date_solutions,
     hide_solution, hide_the_first, leave_by_the_form, logged_in_member, read, record_removed_at,
-    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unlocked,
-    until_a_statement_waits, vote_on_solution_as, with_problem, with_problem_by_nobody,
+    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unhide_solution,
+    unlocked, until_a_statement_waits, vote_on_solution_as, with_problem, with_problem_by_nobody,
     with_record, with_report, with_solution,
 };
 
@@ -461,8 +463,8 @@ async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
 
-    unhide_solution_by_number(&pool, 1).await.unwrap();
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_solution(&pool, 1).await;
+    unhide_problem(&pool, 1).await;
     assert_eq!(addressed_by(&pool, 1).await, [2]);
 }
 

@@ -1,26 +1,24 @@
-//! Hiding a **Solution** and showing it again, on a freshly migrated Postgres per test: the
-//! Operator's commands, called as the `backend` binary calls them, what its poster and everyone
-//! else are answered meanwhile, and what a hide of either kind does to the other's page.
+//! What hiding a **Solution** and showing it again does to the site, on a freshly migrated Postgres
+//! per test: what its poster and everyone else are answered meanwhile, and what a hide of either
+//! kind does to the other's page. The commands' rules, the same for both kinds, are in
+//! `hiding_posts.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{
-    SolutionCommandError, SolutionToHide, UnreadableSolutionCommand, hide_solution_by_number,
-    solution_number_given, unhide_solution_by_number,
-};
+use api::{PostCommandError, unhide_post_by_number};
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::json;
 use sqlx::PgPool;
-use time::{Duration, OffsetDateTime};
+use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
-    hide_of, hide_problem, hide_the_first, logged_in_member, numbers, percent_encoded,
+    hide_problem, hide_solution, hide_the_first, logged_in_member, numbers, percent_encoded,
     post_solution_as, problems_and_count_of, read_as, remove_solution_as, say_addresses_as,
-    solutions_and_count_of, unhide_problem, with_problem,
+    solutions_and_count_of, unhide_problem, unhide_solution, with_problem,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -94,25 +92,9 @@ async fn check(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
     check_repository_as(pool, member, problem, &body).await
 }
 
-/// What `backend solution hide --number <number> --reason <reason> [--note <note>]` runs.
-async fn hide_with(
-    pool: &PgPool,
-    number: &str,
-    reason: &str,
-    note: Option<&str>,
-) -> Result<(), SolutionCommandError> {
-    let solution = SolutionToHide::read(number, reason, note).unwrap();
-    hide_solution_by_number(pool, &solution).await
-}
-
 /// Hides the **Solution** numbered 1 as spam, with [`NOTE`].
 async fn hide(pool: &PgPool) {
-    hide_with(pool, "1", "spam", Some(NOTE)).await.unwrap();
-}
-
-/// What `backend solution unhide --number <number>` runs.
-async fn unhide(pool: &PgPool, number: &str) -> Result<(), SolutionCommandError> {
-    unhide_solution_by_number(pool, solution_number_given(number).unwrap()).await
+    hide_solution(pool, 1, "spam", Some(NOTE)).await;
 }
 
 /// The numbers the **Solutions'** sitemap read gives `reader`, in order.
@@ -120,122 +102,6 @@ async fn in_the_sitemap(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
     let sitemap = read_as(pool, "/api/v1/solutions/sitemap", reader).await;
     assert_eq!(sitemap.status, StatusCode::OK);
     numbers(&sitemap.body["solutions"])
-}
-
-// The commands.
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_records_when_why_and_the_note_on_that_solution_alone(pool: PgPool) {
-    two_solutions(&pool).await;
-    let before = OffsetDateTime::now_utc();
-
-    hide_with(&pool, "1", "personal-data", Some(" Names a neighbour "))
-        .await
-        .unwrap();
-
-    let (hidden_at, reason, note) = hide_of(&pool, PostNumber::solution(1)).await;
-    let hidden_at = hidden_at.unwrap();
-    assert!(hidden_at >= before && hidden_at <= OffsetDateTime::now_utc());
-    assert_eq!(reason.as_deref(), Some("personal-data"));
-    assert_eq!(note.as_deref(), Some("Names a neighbour"));
-    assert_eq!(
-        hide_of(&pool, PostNumber::solution(2)).await,
-        (None, None, None)
-    );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn hiding_takes_each_of_the_four_reasons_and_unhiding_clears_what_was_recorded(pool: PgPool) {
-    two_solutions(&pool).await;
-
-    for reason in ["personal-data", "spam", "offensive-or-illegal", "other"] {
-        hide_with(&pool, "1", reason, Some("  ")).await.unwrap();
-
-        let (_, recorded_reason, note) = hide_of(&pool, PostNumber::solution(1)).await;
-        assert_eq!((recorded_reason.as_deref(), note), (Some(reason), None));
-
-        unhide(&pool, "1").await.unwrap();
-
-        assert_eq!(
-            hide_of(&pool, PostNumber::solution(1)).await,
-            (None, None, None)
-        );
-    }
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_number_no_solution_has_is_said_by_both_commands_and_changes_nothing(pool: PgPool) {
-    two_solutions(&pool).await;
-
-    // A Problem has the number 3, and no Solution does.
-    let hidden = hide_with(&pool, "3", "spam", None).await;
-    let shown = unhide(&pool, "3").await;
-
-    assert_eq!(hidden, Err(SolutionCommandError::NoSolution(3)));
-    assert_eq!(shown, Err(SolutionCommandError::NoSolution(3)));
-    assert_eq!(
-        hidden.unwrap_err().to_string(),
-        "no Solution has the number 3; nothing changed"
-    );
-    assert_eq!(
-        solutions_and_count_of(&pool, 1, None).await,
-        (vec![1, 2], 2)
-    );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_already_in_that_state_is_said_and_keeps_what_was_recorded(pool: PgPool) {
-    two_solutions(&pool).await;
-    let not_hidden = unhide(&pool, "1").await;
-    hide(&pool).await;
-    let first = hide_of(&pool, PostNumber::solution(1)).await;
-
-    let again = hide_with(&pool, "1", "other", Some("Something else")).await;
-
-    assert_eq!(again, Err(SolutionCommandError::AlreadyHidden(1)));
-    assert_eq!(
-        again.unwrap_err().to_string(),
-        "Solution 1 is already Hidden; nothing changed"
-    );
-    assert_eq!(hide_of(&pool, PostNumber::solution(1)).await, first);
-    assert_eq!(not_hidden, Err(SolutionCommandError::NotHidden(1)));
-    assert_eq!(
-        not_hidden.unwrap_err().to_string(),
-        "Solution 1 is not Hidden; nothing changed"
-    );
-}
-
-#[test]
-fn a_reason_or_a_number_the_commands_cannot_read_is_refused() {
-    for reason in ["", "abuse", "Spam", "personal_data", " spam"] {
-        assert_eq!(
-            SolutionToHide::read("1", reason, None),
-            Err(UnreadableSolutionCommand::UnknownReason(reason.to_owned())),
-            "{reason:?}"
-        );
-    }
-    for number in [
-        "",
-        "0",
-        "01",
-        "-1",
-        "+1",
-        "1.5",
-        "abc",
-        "99999999999999999999",
-    ] {
-        let not_a_number = UnreadableSolutionCommand::NotANumber(number.to_owned());
-        assert_eq!(
-            solution_number_given(number),
-            Err(not_a_number.clone()),
-            "{number:?}"
-        );
-        assert_eq!(
-            SolutionToHide::read(number, "spam", None),
-            Err(not_a_number),
-            "{number:?}"
-        );
-    }
 }
 
 // Its page.
@@ -260,7 +126,7 @@ async fn its_poster_reads_it_marked_hidden_and_never_why(pool: PgPool) {
     hide(&pool).await;
 
     let hidden = read_as(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
-    unhide(&pool, "1").await.unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_eq!(hidden.status, StatusCode::OK);
     assert_eq!(hidden.body["name"], "Mapa de la basura");
@@ -296,8 +162,8 @@ async fn its_poster_is_refused_an_edit_and_removes_it(pool: PgPool) {
     let gone = read_as(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
     assert_eq!(
-        unhide(&pool, "1").await,
-        Err(SolutionCommandError::NoSolution(1))
+        unhide_post_by_number(&pool, PostNumber::solution(1)).await,
+        Err(PostCommandError::NoPost(PostNumber::solution(1)))
     );
 }
 
@@ -311,7 +177,7 @@ async fn a_hidden_solution_leaves_the_sitemap_for_its_poster_too_and_comes_back(
         assert_eq!(in_the_sitemap(&pool, reader).await, [2]);
     }
 
-    unhide(&pool, "1").await.unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_eq!(in_the_sitemap(&pool, None).await, [1, 2]);
 }
@@ -331,7 +197,7 @@ async fn a_hidden_solution_leaves_every_problem_it_addresses_for_everybody_and_c
         assert_eq!(solutions_and_count_of(&pool, 2, reader).await, (vec![], 0));
     }
 
-    unhide(&pool, "1").await.unwrap();
+    unhide_solution(&pool, 1).await;
 
     for reader in people.every_reader() {
         assert_eq!(
@@ -364,7 +230,7 @@ async fn a_hidden_problem_leaves_every_solution_that_addresses_it_for_everybody_
         assert_eq!(second.body["problemCount"], 0);
     }
 
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     for reader in people.every_reader() {
         assert_eq!(
@@ -400,7 +266,7 @@ async fn a_hidden_solutions_repository_is_not_available_and_nobody_says_it_addre
         );
     }
 
-    unhide(&pool, "1").await.unwrap();
+    unhide_solution(&pool, 1).await;
 
     assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![1, 2], 2));
     assert_sent_to(

@@ -237,7 +237,7 @@ async fn an_image_of_a_problem_shown_again_answers_200_to_all(pool: PgPool) {
     let (ana, key) = ana_and_her_image(&site).await;
     let bea = logged_in_member(&pool, "Bea").await;
     hide_the_first(&pool).await;
-    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await;
 
     for size in SIZES {
         for cookie in [None, Some(bea.cookie.as_str()), Some(ana.cookie.as_str())] {

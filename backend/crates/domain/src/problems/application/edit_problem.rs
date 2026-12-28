@@ -202,7 +202,7 @@ mod tests {
         IN_FORCE, InMemoryProblems, TITLE, ana, beto, betos_problem, blocked_ana, hide_the_first,
         site,
     };
-    use super::super::ports::ProblemState;
+    use super::super::ports::PostState;
     use super::super::post_problem::{PostingRequest, post_problem};
     use super::*;
     use crate::members::Block;
@@ -670,7 +670,7 @@ mod tests {
         beto_posts_another(&problems, NEW_TITLE);
         let problems = problems.with_problem(
             2,
-            ProblemState::Hidden(crate::problems::Hiding::new(ReportReason::Other, "", NOW)),
+            PostState::Hidden(crate::problems::Hiding::new(ReportReason::Other, "", NOW)),
         );
 
         let refused = edit(&site(), &problems, request(&beto, 1));
@@ -739,7 +739,7 @@ mod tests {
     #[test]
     fn a_problem_posted_by_nobody_is_no_problem() {
         let beto = beto();
-        let problems = InMemoryProblems::default().with_problem(1, ProblemState::Shown);
+        let problems = InMemoryProblems::default().with_problem(1, PostState::Shown);
 
         let refused = edit(&site(), &problems, request(&beto, 1));
 

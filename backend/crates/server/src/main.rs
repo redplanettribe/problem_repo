@@ -32,17 +32,16 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AddressingToStop, AppState, BlockListKey, Config, HostsAdapter, ImageToRemove, JpegCleaner,
-    LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide,
-    ProblemToRemove, SenderAdapter, SolutionToHide, SolutionToRemove, StoreAdapter, TagToMerge,
-    allow_tag_by_name, block_by_username, check_schema, clean_up, hide_problem_by_number,
-    hide_solution_by_number, init_logging, leave_by_username, list_departures, list_removals,
-    list_reports, list_solution_removals, merge_tag_by_name, problem_number_given,
-    problem_removals_since, reapply_leaves, reapply_removals, reapply_solution_removals,
-    reconcile_images, refuse_tag_by_name, remove_avatar_by_username, remove_image_by_key,
-    remove_problem_by_number, remove_solution_by_number, remove_votes_by_username,
-    report_list_since, router, send_operator_email_test, solution_number_given,
-    solution_removals_since, stop_addressing, tag_given, unblock_by_username,
-    unblock_login_by_email, unhide_problem_by_number, unhide_solution_by_number,
+    LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, PostKind,
+    PostToHide, ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter, TagToMerge,
+    allow_tag_by_name, block_by_username, check_schema, clean_up, hide_post_by_number,
+    init_logging, leave_by_username, list_departures, list_removals, list_reports,
+    list_solution_removals, merge_tag_by_name, post_number_given, problem_removals_since,
+    reapply_leaves, reapply_removals, reapply_solution_removals, reconcile_images,
+    refuse_tag_by_name, remove_avatar_by_username, remove_image_by_key, remove_problem_by_number,
+    remove_solution_by_number, remove_votes_by_username, report_list_since, router,
+    send_operator_email_test, solution_removals_since, stop_addressing, tag_given,
+    unblock_by_username, unblock_login_by_email, unhide_post_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -104,7 +103,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["report", "list", "--since", since] => report_list(since).await,
         ["report", ..] => Err(anyhow!("unknown `report` command; {USAGE}")),
         ["problem", "hide", "--number", number, "--reason", reason] => {
-            problem_hide(number, reason, None).await
+            post_hide(PostKind::Problem, number, reason, None).await
         }
         [
             "problem",
@@ -115,8 +114,8 @@ async fn main() -> anyhow::Result<ExitCode> {
             reason,
             "--note",
             note,
-        ] => problem_hide(number, reason, Some(note)).await,
-        ["problem", "unhide", "--number", number] => problem_unhide(number).await,
+        ] => post_hide(PostKind::Problem, number, reason, Some(note)).await,
+        ["problem", "unhide", "--number", number] => post_unhide(PostKind::Problem, number).await,
         ["problem", "remove", "--number", number, "--reason", reason] => {
             problem_remove(number, reason).await
         }
@@ -124,7 +123,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["problem", "reapply-removals"] => problem_reapply_removals().await,
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
         ["solution", "hide", "--number", number, "--reason", reason] => {
-            solution_hide(number, reason, None).await
+            post_hide(PostKind::Solution, number, reason, None).await
         }
         [
             "solution",
@@ -135,8 +134,8 @@ async fn main() -> anyhow::Result<ExitCode> {
             reason,
             "--note",
             note,
-        ] => solution_hide(number, reason, Some(note)).await,
-        ["solution", "unhide", "--number", number] => solution_unhide(number).await,
+        ] => post_hide(PostKind::Solution, number, reason, Some(note)).await,
+        ["solution", "unhide", "--number", number] => post_unhide(PostKind::Solution, number).await,
         ["solution", "remove", "--number", number, "--reason", reason] => {
             solution_remove(number, reason).await
         }
@@ -345,34 +344,34 @@ async fn report_list(since: &str) -> anyhow::Result<()> {
         .context("cannot write the list of Reports")
 }
 
-/// Takes a **Problem** out of view, then exits: what a maintainer runs on a **Report** that
+/// Takes a **Post** of `kind` out of view, then exits: what a maintainer runs on a **Report** that
 /// holds. What it was given is read before it connects, so an unknown reason changes nothing.
 ///
-/// The log line names the number and the reason, and only whether a note was given: the note
-/// is for maintainers, and may quote what the **Problem** said.
-async fn problem_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
-    let problem = ProblemToHide::read(number, reason, note)?;
+/// The log line, written by `api::hide_post_by_number`, is its output: the number, the reason and
+/// whether a note was given, never the note nor what the **Post** says.
+async fn post_hide(
+    kind: PostKind,
+    number: &str,
+    reason: &str,
+    note: Option<&str>,
+) -> anyhow::Result<()> {
+    let post = PostToHide::read(kind, number, reason, note)?;
     let (pool, _) = operator_pool().await?;
-    let noted = hide_problem_by_number(&pool, &problem).await;
+    let hidden = hide_post_by_number(&pool, &post).await;
     pool.close().await;
-    let noted = noted?;
-    tracing::info!(
-        number = problem.number(),
-        reason = problem.reason(),
-        noted,
-        "the Problem is Hidden"
-    );
+    hidden?;
     Ok(())
 }
 
-/// Shows a **Hidden** **Problem** again, then exits: what a maintainer runs when a hide was a
-/// mistake.
-async fn problem_unhide(number: &str) -> anyhow::Result<()> {
-    let number = problem_number_given(number)?;
+/// Shows a **Hidden** **Post** of `kind` again, then exits: what a maintainer runs when a hide was
+/// a mistake. The log line, written by `api::unhide_post_by_number`, carries the number and the
+/// reason it had been hidden for.
+async fn post_unhide(kind: PostKind, number: &str) -> anyhow::Result<()> {
+    let post = post_number_given(kind, number)?;
     let (pool, _) = operator_pool().await?;
-    let shown = unhide_problem_by_number(&pool, number).await;
+    let shown = unhide_post_by_number(&pool, post).await;
     pool.close().await;
-    tracing::info!(number, hidden_for = shown?, "the Problem is shown again");
+    shown?;
     Ok(())
 }
 
@@ -392,32 +391,6 @@ async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let removed = remove_problem_by_number(&pool, &store, &problem).await;
     pool.close().await;
     removed?;
-    Ok(())
-}
-
-/// Takes a **Solution** out of view, then exits: what a maintainer runs on a **Report** that
-/// holds. What it was given is read before it connects, so an unknown reason changes nothing.
-///
-/// The log line, written by `api::hide_solution_by_number`, is its output: the number, the
-/// reason and whether a note was given, never the note nor what the **Solution** is.
-async fn solution_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
-    let solution = SolutionToHide::read(number, reason, note)?;
-    let (pool, _) = operator_pool().await?;
-    let hidden = hide_solution_by_number(&pool, &solution).await;
-    pool.close().await;
-    hidden?;
-    Ok(())
-}
-
-/// Shows a **Hidden** **Solution** again, then exits: what a maintainer runs when a hide was a
-/// mistake. The log line, written by `api::unhide_solution_by_number`, carries the number and
-/// the reason it had been hidden for.
-async fn solution_unhide(number: &str) -> anyhow::Result<()> {
-    let number = solution_number_given(number)?;
-    let (pool, _) = operator_pool().await?;
-    let shown = unhide_solution_by_number(&pool, number).await;
-    pool.close().await;
-    shown?;
     Ok(())
 }
 

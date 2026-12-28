@@ -13,9 +13,7 @@ mod edit_solution;
 #[cfg(test)]
 mod fakes;
 mod forget_old_checks;
-mod forget_old_posters;
 mod forget_old_statements;
-mod hide_solution;
 mod ports;
 mod post_solution;
 mod post_solution_with_new_problem;
@@ -26,7 +24,6 @@ mod say_it_addresses;
 mod solution_form;
 mod solution_posting_state;
 mod stop_addressing;
-mod unhide_solution;
 mod withdraw_statement;
 mod withdraw_vote;
 
@@ -42,15 +39,13 @@ pub use edit_solution::{
     EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
 };
 pub use forget_old_checks::forget_old_checks;
-pub use forget_old_posters::forget_old_posters;
 pub use forget_old_statements::forget_old_statements;
-pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, PostingWithNewProblem, ProposalProblem, PublicCheck,
     PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent,
-    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState,
-    SolutionVoteRepository, Withdrawal,
+    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionVoteRepository,
+    Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
@@ -68,7 +63,6 @@ pub use say_it_addresses::{
 pub use solution_form::SolutionFormError;
 pub use solution_posting_state::{SolutionPostingState, solution_posting_state};
 pub use stop_addressing::{StopAddressingError, stop_addressing};
-pub use unhide_solution::{UnhideSolutionError, unhide_solution};
 pub use withdraw_statement::{
     WithdrawStatementError, WithdrawStatementRequest, withdraw_statement,
 };

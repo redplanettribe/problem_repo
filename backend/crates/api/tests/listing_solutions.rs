@@ -7,9 +7,7 @@
 
 mod common;
 
-use api::{
-    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
-};
+use api::{SolutionToRemove, remove_solution_by_number};
 use axum::http::StatusCode;
 use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
@@ -21,8 +19,8 @@ use uuid::uuid;
 use common::{
     LoggedIn, NewProblem, NewSolution, SolutionRow, TestResponse, edit_problem_as, hide_problem,
     hide_solution, insert_solution_row, logged_in_member, read, reassign_problem_to,
-    reassign_solution_to, remove_problem, said_by_nobody, vote_on_solution_as, with_problem,
-    with_problem_by_nobody, with_solution, with_solution_by_nobody,
+    reassign_solution_to, remove_problem, said_by_nobody, unhide_solution, vote_on_solution_as,
+    with_problem, with_problem_by_nobody, with_solution, with_solution_by_nobody,
 };
 
 /// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
@@ -433,9 +431,7 @@ async fn a_tag_only_a_hidden_solution_carries_is_a_404_to_its_poster_too_until_i
         assert_eq!(shared.body["total"], 1, "{cookie:?}");
     }
 
-    unhide_solution_by_number(&pool, solution_number_given("2").unwrap())
-        .await
-        .unwrap();
+    unhide_solution(&pool, 2).await;
 
     assert_eq!(
         names(&list(&pool, "tag=ciclovia").await),
@@ -558,9 +554,7 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
         assert_eq!(narrowed.body["total"], 2, "{cookie:?}");
     }
 
-    unhide_solution_by_number(&pool, solution_number_given("3").unwrap())
-        .await
-        .unwrap();
+    unhide_solution(&pool, 3).await;
 
     assert_eq!(list(&pool, "").await.body["total"], 5);
     assert_eq!(
@@ -664,9 +658,7 @@ async fn a_category_whose_only_solutions_are_hidden_is_not_in_the_sitemap(pool: 
     let narrowed = list(&pool, "category=movilidad").await;
     assert_eq!(narrowed.body["total"], 0);
 
-    unhide_solution_by_number(&pool, solution_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_solution(&pool, 1).await;
     assert_eq!(
         categories_in_the_sitemap(&pool).await,
         json!(["movilidad", "salud"])

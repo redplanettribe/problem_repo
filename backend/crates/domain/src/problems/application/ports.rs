@@ -4,13 +4,14 @@ use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
-    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
-    ProblemText, Remover, StoredPosts, Tag, TagCapReached, TagRulings, Tags,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind,
+    PostNumber, PostingCap, Problem, ProblemText, Remover, StoredPosts, Tag, TagCapReached,
+    TagRulings, Tags,
 };
 
-/// Whether a stored **Problem** is in view or **Hidden**.
+/// Whether a stored **Post**, of either kind, is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProblemState {
+pub enum PostState {
     /// Anyone may see it.
     Shown,
     /// A maintainer took it out of view, as recorded.
@@ -130,6 +131,38 @@ pub enum Editing {
     NoMember,
 }
 
+/// Where the **Posts** of either kind are kept, for what is the same whichever kind one is: a
+/// **Problem** and a **Solution** are hidden and shown again alike, and the records of
+/// **Removed** ones forget their posters alike. A **Post** is named by its kind and its public
+/// number (ADR 0018), since each kind is numbered by itself.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait PostRepository {
+    /// The state of `post`, or `None` when no **Post** of its kind has the number.
+    async fn state(&self, post: PostNumber) -> Result<Option<PostState>, RepositoryError>;
+
+    /// Records `hiding` on `post` unless it is already **Hidden**, and answers whether it did.
+    /// The check and the write are one step, so two hides at once cannot both record. What
+    /// hangs from the **Post** stays, the statements that a **Solution** addresses a
+    /// **Problem** included.
+    async fn hide(&self, post: PostNumber, hiding: &Hiding) -> Result<bool, RepositoryError>;
+
+    /// Clears what was recorded when `post` was hidden, if it is **Hidden**, and answers
+    /// whether it did.
+    async fn unhide(&self, post: PostNumber) -> Result<bool, RepositoryError>;
+
+    /// Clears the poster on the record of every **Removed** **Post** of `kind` posted before
+    /// `posted_before`, and leaves those of the other kind alone. The records themselves stay:
+    /// each keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
+    async fn forget_posters_before(
+        &self,
+        kind: PostKind,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+}
+
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
 /// the Operator names one.
 #[expect(
@@ -137,18 +170,6 @@ pub enum Editing {
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
 )]
 pub trait ProblemRepository {
-    /// The state of the **Problem** numbered `number`, or `None` when no **Problem** has it.
-    async fn state(&self, number: i64) -> Result<Option<ProblemState>, RepositoryError>;
-
-    /// Records `hiding` on the **Problem** numbered `number` unless it is already **Hidden**,
-    /// and answers whether it did. The check and the write are one step, so two hides at once
-    /// cannot both record.
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError>;
-
-    /// Clears what was recorded when the **Problem** numbered `number` was hidden, if it is
-    /// **Hidden**, and answers whether it did.
-    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
-
     /// The slugs of every **Category** maintainers defined, in the list's order: what a
     /// choice of **Categories** is judged against.
     async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError>;
@@ -236,14 +257,6 @@ pub trait ProblemRepository {
         edited_at: OffsetDateTime,
         new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
-
-    /// Clears the poster on the record of every **Removed** **Problem** posted before
-    /// `posted_before`. The records themselves stay: each
-    /// keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
-    async fn forget_posters_before(
-        &self,
-        posted_before: OffsetDateTime,
-    ) -> Result<(), RepositoryError>;
 
     /// Erases again the **Problem** `removal` names, which a restored database backup holds
     /// although it was removed after the backup was taken (ADR 0017): what

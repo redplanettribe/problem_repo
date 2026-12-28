@@ -23,6 +23,8 @@ mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
+// Which kind of Post a command is about, for `server`, which does not depend on `domain`.
+pub use domain::problems::PostKind;
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
 // what the memory store promises, and the cleaner for the tests that hand it real files until
@@ -60,11 +62,11 @@ pub use platform::telemetry::{
 // the repositories and `store_removal` for the tests that arrange a Problem, a Vote and the record
 // of a Removed Post as posting, voting and removing store them.
 pub use problems::{
-    ListRemovalsError, PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToHide,
-    ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD,
-    UnreadableProblemCommand, hide_problem_by_number, list_removals, problem_number_given,
-    problem_removals_since, reapply_removals, remove_problem_by_number, store_removal,
-    unhide_problem_by_number,
+    ListRemovalsError, PgProblemRepository, PgVoteRepository, PostCommandError, PostToHide,
+    ProblemCommandError, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied,
+    SIMILAR_PROBLEMS_THRESHOLD, UnreadablePostCommand, UnreadableProblemCommand,
+    hide_post_by_number, list_removals, post_number_given, problem_removals_since,
+    reapply_removals, remove_problem_by_number, store_removal, unhide_post_by_number,
 };
 pub use problems::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
@@ -76,8 +78,7 @@ pub use reports::{ListReportsError, PgReportRepository, list_reports, report_lis
 // Repository as posting, saying and checking store them.
 pub use solutions::{
     AddressingToStop, HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository,
-    ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide, SolutionToRemove,
-    UnreadableSolutionCommand, hide_solution_by_number, list_solution_removals,
-    reapply_solution_removals, remove_solution_by_number, solution_number_given,
-    solution_removals_since, stop_addressing, unhide_solution_by_number,
+    ReapplySolutionRemovalsError, SolutionCommandError, SolutionToRemove,
+    UnreadableSolutionCommand, list_solution_removals, reapply_solution_removals,
+    remove_solution_by_number, solution_removals_since, stop_addressing,
 };
