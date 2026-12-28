@@ -1418,7 +1418,8 @@ crates/api/tests/          one file per feature or contract, driving the router
                            a Member said a Solution addresses a Problem; with_checks(); the acts,
                            such as post_solution_as(); and proposal_as(), the read of the second
                            step of proposing one, and standalone_proposal_as(), with no Problem
-    comments.rs            write_comment_as(), which writes a Comment or a Reply by the use case,
+    comments.rs            ana_and_two_posts(), a Problem and a Solution to write under;
+                           write_comment_as(), which writes a Comment or a Reply by the use case,
                            write_comment_telling(), which keeps the emails to the Operator too,
                            and commenting_state_of();
                            with_comment(), with_comments_ago() and with_reply(), which store

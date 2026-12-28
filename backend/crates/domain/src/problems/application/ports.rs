@@ -49,8 +49,9 @@ pub struct EarlierProblem {
     pub posted_at: OffsetDateTime,
 }
 
-/// When each post of one kind the posting caps count was posted, as storage answers it: the
-/// **Problems**, or the **Solutions**, which are counted apart.
+/// When each thing one set of caps counts was posted, as storage answers it: the **Problems**, or
+/// the **Solutions**, which are counted apart, or the **Comments** under both, which are no posts
+/// but are counted alike.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CountedPosts {
     /// Every post of the kind on the site, a **Hidden** one and a **Removed** one included.

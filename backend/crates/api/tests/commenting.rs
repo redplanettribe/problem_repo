@@ -17,24 +17,11 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    CommentRow, LoggedIn, NewProblem, NewSolution, block, count, delete_comment_row, hide_problem,
-    hide_solution, leave_a_placeholder, leave_by_command, let_comments_age, logged_in_member,
-    stored_comments, until_a_statement_waits, with_comment, with_problem, with_reply,
-    with_solution, write_comment_as, write_comment_hide, write_hide,
+    CommentRow, LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, block, count,
+    delete_comment_row, hide_problem, hide_solution, leave_a_placeholder, leave_by_command,
+    let_comments_age, logged_in_member, stored_comments, until_a_statement_waits, with_comment,
+    with_problem, with_reply, write_comment_as, write_comment_hide, write_hide,
 };
-
-/// The **Problem** and the **Solution** of [`ana_and_two_posts`], of the same number.
-const PROBLEM: PostNumber = PostNumber::problem(1);
-const SOLUTION: PostNumber = PostNumber::solution(1);
-
-/// Ana, who posted a **Problem** and a **Solution**, both numbered 1.
-async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
-    let ana = logged_in_member(pool, "Ana").await;
-    let problem = with_problem(pool, &ana, NewProblem::titled("Baches en la avenida")).await;
-    let solution = with_solution(pool, &ana, NewSolution::named("Mapita"), problem).await;
-    assert_eq!((problem, solution), (PROBLEM.number, SOLUTION.number));
-    ana
-}
 
 /// Stores `count` **Replies** by `poster` under the **Comment** numbered `comment`, and answers
 /// their numbers.

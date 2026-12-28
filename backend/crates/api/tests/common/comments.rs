@@ -16,7 +16,23 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::problems::caps_refusing_nothing;
-use super::{LoggedIn, block_list_key};
+use super::{
+    LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
+    with_solution,
+};
+
+/// The **Problem** and the **Solution** of [`ana_and_two_posts`], of the same number.
+pub const PROBLEM: PostNumber = PostNumber::problem(1);
+pub const SOLUTION: PostNumber = PostNumber::solution(1);
+
+/// Ana, who posted a **Problem** and a **Solution**, both numbered 1.
+pub async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
+    let ana = logged_in_member(pool, "Ana").await;
+    let problem = with_problem(pool, &ana, NewProblem::titled("Baches en la avenida")).await;
+    let solution = with_solution(pool, &ana, NewSolution::named("Mapita"), problem).await;
+    assert_eq!((problem, solution), (PROBLEM.number, SOLUTION.number));
+    ana
+}
 
 /// `member` sends the form that writes `text` to `sent_to`, now: the use case, over the adapters
 /// production uses, since no route calls it yet.

@@ -32,7 +32,7 @@ pub enum CommentWritten {
     /// It was stored.
     Stored(WrittenComment),
     /// It was stored and filled this site-wide cap: commenting is closed for everyone until the
-    /// window rolls over, and the **Operator** was told.
+    /// window rolls over, and the **Operator** was emailed, though the email may have failed.
     StoredFillingSiteCap(WrittenComment, PostingCap),
     /// The **Member** wrote the same in the same place within the [`REPEAT_WINDOW`]; nothing was
     /// stored, and this is the first one.

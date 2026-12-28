@@ -12,28 +12,16 @@ use domain::comments::application::{
     CommentWritten, CommentingState, EarlierComment, NotWritten, SentTo, WriteCommentError,
 };
 use domain::members::Member;
-use domain::problems::{CapReached, PostNumber, Wait};
+use domain::problems::{CapReached, Wait};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, block, commenting_state_of, count, leave_a_placeholder,
-    let_comments_age, logged_in_member, post_problem_as, remove_comment_leaving_its_record,
-    with_comment, with_comments_ago, with_problem, with_reply, with_solution, write_comment_as,
-    write_comment_hide, write_comment_telling,
+    LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, block, commenting_state_of, count,
+    leave_a_placeholder, let_comments_age, logged_in_member, post_problem_as,
+    remove_comment_leaving_its_record, with_comment, with_comments_ago, with_reply,
+    write_comment_as, write_comment_hide, write_comment_telling,
 };
-
-const PROBLEM: PostNumber = PostNumber::problem(1);
-const SOLUTION: PostNumber = PostNumber::solution(1);
-
-/// Ana, who posted a **Problem** and a **Solution**, both numbered 1.
-async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
-    let ana = logged_in_member(pool, "Ana").await;
-    let problem = with_problem(pool, &ana, NewProblem::titled("Baches en la avenida")).await;
-    let solution = with_solution(pool, &ana, NewSolution::named("Mapita"), problem).await;
-    assert_eq!((problem, solution), (PROBLEM.number, SOLUTION.number));
-    ana
-}
 
 /// `member` as a request reads them two days after they consented, past their first day.
 fn past_their_first_day(member: LoggedIn) -> LoggedIn {
@@ -301,7 +289,6 @@ async fn the_text_of_a_removed_comment_may_be_written_again(pool: PgPool) {
     remove_comment_leaving_its_record(&pool, removed).await;
     leave_a_placeholder(&pool, with_a_reply).await;
     let_comments_age(&pool, Duration::minutes(1)).await;
-    let ana = past_their_first_day(ana);
 
     for post in [PROBLEM, SOLUTION] {
         let written = write_comment_as(&pool, &ana, SentTo::Post(post), "Uno").await;
