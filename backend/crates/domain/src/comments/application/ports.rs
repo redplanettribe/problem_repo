@@ -4,7 +4,8 @@ use uuid::Uuid;
 use crate::comments::{CommentText, NotAnswerable};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::PostNumber;
+use crate::problems::application::CountedPosts;
+use crate::problems::{CapReached, CapsInForce, PostNumber, PostingCap};
 
 /// What a **Comment** is sent to, which decides where it hangs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,24 @@ pub struct WrittenComment {
     pub reply: Option<ReplyPlace>,
 }
 
+/// A **Comment** storage has just stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteStored {
+    pub comment: WrittenComment,
+    /// The site-wide cap it filled, if it filled one: commenting is closed after it until the
+    /// window rolls over.
+    pub fills_site_cap: Option<PostingCap>,
+}
+
+/// The **Comment** a **Member** already wrote with the same text in the same place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EarlierComment {
+    /// The one there. The [`ReplyPlace::sent_to`] of a **Reply** is the number the repeat was sent
+    /// to, since which one the first was sent to is not kept.
+    pub comment: WrittenComment,
+    pub written_at: OffsetDateTime,
+}
+
 /// Why a **Comment** was not written, as storage found the site. Nothing was stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum NotWritten {
@@ -66,6 +85,13 @@ pub enum NotWritten {
     /// The **Comment** the **Reply** would hang under takes no more **Replies**.
     #[error("the Comment has as many Replies as it takes")]
     Full,
+    /// The **Member** already wrote the same text in the same place, directly under the **Post** or
+    /// under the one **Comment**, and it is still there.
+    #[error("the Member already wrote this Comment there")]
+    AlreadyWritten(EarlierComment),
+    /// A cap of the whole site or of the **Member** is reached (ADR 0019).
+    #[error("a cap on commenting is reached")]
+    CapReached(CapReached),
 }
 
 impl From<NotAnswerable> for NotWritten {
@@ -92,12 +118,29 @@ pub trait CommentRepository {
     /// where [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number no
     /// **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
     ///
+    /// A text is compared as stored, with the latest of the **Member's** in the same place that is
+    /// still there, a **Hidden** one included. `caps` then judge one more against what
+    /// [`Self::counted_comments`] answers.
+    ///
     /// Under the locks, two **Replies** at once cannot make one too many, and none is left with
-    /// nothing above it by a removal at the same moment.
+    /// nothing above it by a removal at the same moment. Two **Comments** of one **Member** at once
+    /// run one after the other, so the second meets the first as a repeat and in their caps; those
+    /// of other **Members** may step over a site-wide cap together, the overshoot ADR 0019 accepts.
     async fn write(
         &self,
         comment: &NewComment,
         sent_to: SentTo,
         posted_by: MemberId,
-    ) -> Result<Result<WrittenComment, NotWritten>, RepositoryError>;
+        caps: &CapsInForce,
+    ) -> Result<Result<WriteStored, NotWritten>, RepositoryError>;
+
+    /// When each **Comment** written after `after` was written, across the site and by the
+    /// **Member** `member_id`: **Replies**, those under **Posts** of both kinds, **Hidden** ones and
+    /// the records of **Removed** ones included. It is what the caps on commenting count, read
+    /// outside a write, so it locks nothing.
+    async fn counted_comments(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError>;
 }

@@ -1,11 +1,14 @@
 use domain::comments::application::{
-    CommentRepository, NewComment, NotWritten, ReplyPlace, SentTo, WrittenComment,
+    CommentRepository, EarlierComment, NewComment, NotWritten, ReplyPlace, SentTo, WriteStored,
+    WrittenComment,
 };
 use domain::comments::{AnsweredComment, CommentState, StoredComment};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::{PostKind, PostNumber};
+use domain::problems::application::CountedPosts;
+use domain::problems::{CapsInForce, PostKind, PostNumber};
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// The **Comments** in Postgres, those under a **Problem** and those under a **Solution** in one
@@ -30,9 +33,14 @@ impl CommentRepository for PgCommentRepository<'_> {
         comment: &NewComment,
         sent_to: SentTo,
         posted_by: MemberId,
-    ) -> Result<Result<WrittenComment, NotWritten>, RepositoryError> {
+        caps: &CapsInForce,
+    ) -> Result<Result<WriteStored, NotWritten>, RepositoryError> {
         let write = async {
             let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their Comments, so a second one waits here and
+            // then sees the first, for the repeat and their caps alike. Those of other Members are
+            // not locked out, so the site-wide caps may overshoot by a few.
+            //
             // The Member, then the Post, then the Comments by ascending number: the one order
             // every write on Comments takes, so that no two wait for each other (spec #480).
             if !lock_member(&mut transaction, posted_by).await? {
@@ -46,16 +54,41 @@ impl CommentRepository for PgCommentRepository<'_> {
                 Ok(destination) => destination,
                 Err(refused) => return Ok(Err(refused)),
             };
+            let earlier =
+                earlier_comment(&mut transaction, comment, destination, posted_by).await?;
+            if let Some(earlier) = earlier {
+                return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+            }
+            let counted =
+                counted_comments(&mut transaction, posted_by, caps.counted_after()).await?;
+            let fills_site_cap = match caps.judge(counted.stored()) {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(Err(NotWritten::CapReached(reached))),
+            };
             let number = insert(&mut transaction, comment, destination, posted_by).await?;
             transaction.commit().await?;
-            Ok(Ok(WrittenComment {
-                number,
-                post: destination.post,
-                reply: destination.reply,
+            Ok(Ok(WriteStored {
+                comment: destination.holding(number),
+                fills_site_cap,
             }))
         };
         write.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot write the Comment");
+            RepositoryError
+        })
+    }
+
+    async fn counted_comments(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            counted_comments(&mut connection, member_id, after).await
+        };
+        read.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot read when the Comments the caps count were written");
             RepositoryError
         })
     }
@@ -88,6 +121,31 @@ struct Destination {
     post_id: Uuid,
     /// Where it hangs when it is a **Reply**.
     reply: Option<ReplyPlace>,
+}
+
+impl Destination {
+    /// The **Comment** numbered `number`, at this place.
+    const fn holding(self, number: i64) -> WrittenComment {
+        WrittenComment {
+            number,
+            post: self.post,
+            reply: self.reply,
+        }
+    }
+
+    /// The `problem_id` and the `solution_id` of a row at this place: exactly one of them names the
+    /// **Post**, as the table's check asks.
+    const fn post_columns(self) -> (Option<Uuid>, Option<Uuid>) {
+        match self.post.kind {
+            PostKind::Problem => (Some(self.post_id), None),
+            PostKind::Solution => (None, Some(self.post_id)),
+        }
+    }
+
+    /// The number of the **Comment** a row at this place hangs under, if it is a **Reply**.
+    fn hangs_under(self) -> Option<i64> {
+        self.reply.map(|place| place.hangs_under)
+    }
 }
 
 /// A **Post** as a **Comment** is judged against it.
@@ -247,6 +305,68 @@ async fn lock_comments(
     }))
 }
 
+/// The latest **Comment** `posted_by` wrote with the text of `comment` at `destination`, a
+/// **Hidden** one included: a **Removed** one has no row, or one with no text (ADR 0022).
+async fn earlier_comment(
+    transaction: &mut PgConnection,
+    comment: &NewComment,
+    destination: Destination,
+    posted_by: MemberId,
+) -> Result<Option<EarlierComment>, sqlx::Error> {
+    let (problem_id, solution_id) = destination.post_columns();
+    // A row with a text has the time it was written, as the table's check asks.
+    let earlier = sqlx::query!(
+        r#"SELECT number, written_at AS "written_at!" FROM comments
+           WHERE posted_by = $1 AND text = $2
+             AND problem_id IS NOT DISTINCT FROM $3
+             AND solution_id IS NOT DISTINCT FROM $4
+             AND replies_to IS NOT DISTINCT FROM (SELECT id FROM comments WHERE number = $5)
+           ORDER BY number DESC
+           LIMIT 1"#,
+        posted_by.as_uuid(),
+        comment.text.as_str(),
+        problem_id,
+        solution_id,
+        destination.hangs_under(),
+    )
+    .fetch_optional(transaction)
+    .await?;
+    Ok(earlier.map(|row| EarlierComment {
+        comment: destination.holding(row.number),
+        written_at: row.written_at,
+    }))
+}
+
+/// When each **Comment** written after `after` was written, across the site and by the **Member**
+/// `member_id`, **Hidden** ones and the records of **Removed** ones included (ADR 0019, ADR 0022).
+/// A placeholder has no time of its own, so only its record counts.
+async fn counted_comments(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    after: OffsetDateTime,
+) -> Result<CountedPosts, sqlx::Error> {
+    let comments = sqlx::query!(
+        r#"SELECT written_at AS "written_at!", posted_by FROM comments WHERE written_at > $1
+           UNION ALL
+           SELECT written_at, posted_by FROM removed_comments WHERE written_at > $1"#,
+        after,
+    )
+    .fetch_all(connection)
+    .await?;
+    let member_id = member_id.as_uuid();
+    Ok(CountedPosts {
+        by_the_member: comments
+            .iter()
+            .filter(|comment| comment.posted_by == Some(member_id))
+            .map(|comment| comment.written_at)
+            .collect(),
+        across_the_site: comments
+            .into_iter()
+            .map(|comment| comment.written_at)
+            .collect(),
+    })
+}
+
 /// Stores `comment` at `destination` and answers its number.
 async fn insert(
     transaction: &mut PgConnection,
@@ -254,11 +374,7 @@ async fn insert(
     destination: Destination,
     posted_by: MemberId,
 ) -> Result<i64, sqlx::Error> {
-    // Exactly one of the two columns names the Post, as the table's check asks.
-    let (problem_id, solution_id) = match destination.post.kind {
-        PostKind::Problem => (Some(destination.post_id), None),
-        PostKind::Solution => (None, Some(destination.post_id)),
-    };
+    let (problem_id, solution_id) = destination.post_columns();
     sqlx::query_scalar!(
         "INSERT INTO comments
              (id, problem_id, solution_id, replies_to, text, posted_by, written_at)
@@ -267,7 +383,7 @@ async fn insert(
         comment.id,
         problem_id,
         solution_id,
-        destination.reply.map(|place| place.hangs_under),
+        destination.hangs_under(),
         comment.text.as_str(),
         posted_by.as_uuid(),
         comment.written_at,

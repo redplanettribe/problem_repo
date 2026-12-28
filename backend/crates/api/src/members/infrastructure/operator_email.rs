@@ -54,6 +54,11 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
             body: upload_cap_warning(*cap),
             reply_to: None,
         },
+        OperatorEmail::CommentingCapFilled { number, cap } => Written {
+            subject: "El sitio llegó a su límite de comentarios".to_owned(),
+            body: commenting_cap_warning(*number, *cap),
+            reply_to: None,
+        },
     }
 }
 
@@ -66,6 +71,22 @@ fn upload_cap_warning(cap: PostingCap) -> String {
          puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
          \n\
          Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n",
+        limit = cap.limit(),
+        window = within(cap.window()),
+    )
+}
+
+/// Tells the Operator that with the **Comment** numbered `number` commenting is closed for everyone
+/// until the window rolls over, that everything else stays open, and what they can do if it is
+/// abuse.
+fn commenting_cap_warning(number: i64, cap: PostingCap) -> String {
+    format!(
+        "AVISO: con el comentario {number} el sitio llegó a su límite de {limit} comentarios \
+         {window}, contando las respuestas. Nadie puede escribir otro hasta que pase ese plazo; \
+         publicar, leer y reportar siguen abiertos.\n\
+         \n\
+         Si es un abuso, puedes ocultar un comentario con `backend comment hide` y bloquear a un \
+         Miembro con `backend member block`.\n",
         limit = cap.limit(),
         window = within(cap.window()),
     )
@@ -192,6 +213,7 @@ fn received(at: OffsetDateTime) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use domain::comments::COMMENT_CAPS;
     use domain::images::IMAGE_UPLOAD_CAPS;
     use domain::problems::{PostId, PostingCaps};
     use domain::reports::TypedReport;
@@ -447,6 +469,32 @@ mod tests {
             "{}",
             written.body
         );
+    }
+
+    #[test]
+    fn the_comment_that_fills_a_site_wide_cap_warns_that_commenting_alone_is_closed() {
+        let [per_hour, per_day] = COMMENT_CAPS.site_wide().unwrap();
+
+        for (cap, limit_and_window) in [
+            (per_hour, "200 comentarios en una hora"),
+            (per_day, "600 comentarios en 24 horas"),
+        ] {
+            let written = write(&OperatorEmail::CommentingCapFilled { number: 57, cap });
+
+            assert_eq!(written.subject, "El sitio llegó a su límite de comentarios");
+            assert_eq!(
+                written.body,
+                format!(
+                    "AVISO: con el comentario 57 el sitio llegó a su límite de \
+                     {limit_and_window}, contando las respuestas. Nadie puede escribir otro hasta \
+                     que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+                     \n\
+                     Si es un abuso, puedes ocultar un comentario con `backend comment hide` y \
+                     bloquear a un Miembro con `backend member block`.\n"
+                )
+            );
+            assert_eq!(written.reply_to, None);
+        }
     }
 
     #[test]

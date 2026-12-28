@@ -2,17 +2,20 @@
 //! stored of them. SQL that writes is left only for the states no adapter stores yet: a
 //! **Hidden** one, a placeholder, and one that is gone.
 
-use api::{CONSENT_VERSION, PgCommentRepository, PgMemberRepository};
+use api::{
+    CONSENT_VERSION, PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
+};
 use domain::comments::CommentText;
 use domain::comments::application::{
-    CommentRepository, NewComment, SentTo, WriteCommentError, WriteCommentRequest, WrittenComment,
-    write_comment,
+    CommentRepository, CommentWritten, CommentingState, NewComment, SentTo, WriteCommentError,
+    WriteCommentRequest, commenting_state, write_comment,
 };
 use domain::problems::PostNumber;
 use sqlx::{PgExecutor, PgPool};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use super::problems::caps_refusing_nothing;
 use super::{LoggedIn, block_list_key};
 
 /// `member` sends the form that writes `text` to `sent_to`, now: the use case, over the adapters
@@ -22,7 +25,18 @@ pub async fn write_comment_as(
     member: &LoggedIn,
     sent_to: SentTo,
     text: &str,
-) -> Result<WrittenComment, WriteCommentError> {
+) -> Result<CommentWritten, WriteCommentError> {
+    write_comment_telling(pool, &RecordingSender::default(), member, sent_to, text).await
+}
+
+/// [`write_comment_as`], with the emails to the **Operator** going to `emails`.
+pub async fn write_comment_telling(
+    pool: &PgPool,
+    emails: &RecordingSender,
+    member: &LoggedIn,
+    sent_to: SentTo,
+    text: &str,
+) -> Result<CommentWritten, WriteCommentError> {
     let request = WriteCommentRequest {
         member: &member.member,
         consent_version: CONSENT_VERSION,
@@ -33,37 +47,108 @@ pub async fn write_comment_as(
     write_comment(
         &PgMemberRepository::new(pool, &block_list_key()),
         &PgCommentRepository::new(pool),
+        &SenderAdapter::Recording(emails.clone()),
         request,
         OffsetDateTime::now_utc(),
     )
     .await
 }
 
+/// Whether `member` may write a **Comment** now, as the thread will ask before it shows the form.
+pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
+    commenting_state(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentRepository::new(pool),
+        &member.member,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap()
+}
+
 /// Stores `text` as a **Comment** directly under `post`, written by `poster` just now, and answers
-/// its number. What the adapter refuses, such as a **Hidden** **Post**, fails the test.
+/// its number. The caps in force refuse nothing, so a test fills one without meeting it; what the
+/// adapter refuses besides, such as a **Hidden** **Post** or the same text there twice, fails the
+/// test.
 pub async fn with_comment(pool: &PgPool, poster: &LoggedIn, post: PostNumber, text: &str) -> i64 {
-    store(pool, poster, SentTo::Post(post), text).await
+    store(pool, poster, SentTo::Post(post), text, Duration::ZERO).await
+}
+
+/// Stores `count` **Comments** directly under `post`, written by `poster` `ago` before now, as
+/// [`with_comment`] does, and answers their numbers. Each one's text is its place in the count.
+pub async fn with_comments_ago(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    post: PostNumber,
+    count: usize,
+    ago: Duration,
+) -> Vec<i64> {
+    let mut numbers = Vec::with_capacity(count);
+    for place in 1..=count {
+        let text = format!("Comentario {place}");
+        numbers.push(store(pool, poster, SentTo::Post(post), &text, ago).await);
+    }
+    numbers
 }
 
 /// Stores `text` as a **Reply** sent to the **Comment** numbered `answered`, written by `poster`
-/// just now, and answers its number. What the adapter refuses, such as a **Hidden** **Comment**,
-/// fails the test.
+/// just now, and answers its number, as [`with_comment`] does.
 pub async fn with_reply(pool: &PgPool, poster: &LoggedIn, answered: i64, text: &str) -> i64 {
-    store(pool, poster, SentTo::Comment(answered), text).await
+    store(
+        pool,
+        poster,
+        SentTo::Comment(answered),
+        text,
+        Duration::ZERO,
+    )
+    .await
 }
 
-async fn store(pool: &PgPool, poster: &LoggedIn, sent_to: SentTo, text: &str) -> i64 {
+async fn store(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    sent_to: SentTo,
+    text: &str,
+    ago: Duration,
+) -> i64 {
     let comment = NewComment {
         id: Uuid::now_v7(),
         text: CommentText::new(text).unwrap(),
-        written_at: OffsetDateTime::now_utc(),
+        written_at: OffsetDateTime::now_utc() - ago,
     };
     PgCommentRepository::new(pool)
-        .write(&comment, sent_to, poster.member.id())
+        .write(
+            &comment,
+            sent_to,
+            poster.member.id(),
+            &caps_refusing_nothing(comment.written_at),
+        )
         .await
         .unwrap()
         .unwrap_or_else(|refused| panic!("{text:?} was not written: {refused}"))
+        .comment
         .number
+}
+
+/// Takes the **Comment** numbered `number`, which has no **Replies**, off the site as its
+/// **Member's** removal of it does: its row goes and its record stays.
+pub async fn remove_comment_leaving_its_record(pool: &PgPool, number: i64) {
+    let removed = sqlx::query(
+        "WITH removed AS (DELETE FROM comments WHERE number = $1 RETURNING *)
+         INSERT INTO removed_comments
+             (number, post_kind, post_number, written_at, removed_at, posted_by)
+         SELECT removed.number,
+                CASE WHEN p.id IS NULL THEN 'solution' ELSE 'problem' END,
+                coalesce(p.number, s.number), removed.written_at, now(), removed.posted_by
+         FROM removed
+         LEFT JOIN problems AS p ON p.id = removed.problem_id
+         LEFT JOIN solutions AS s ON s.id = removed.solution_id",
+    )
+    .bind(number)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(removed.rows_affected(), 1, "no Comment {number}");
 }
 
 /// Writes on `executor`, a pool or a transaction, that the **Comment** numbered `number` is

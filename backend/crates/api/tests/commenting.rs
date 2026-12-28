@@ -9,7 +9,7 @@ mod common;
 use api::CONSENT_VERSION;
 use domain::comments::CommentTextError;
 use domain::comments::application::{
-    NotWritten, ReplyPlace, SentTo, WriteCommentError, WrittenComment,
+    CommentWritten, NotWritten, ReplyPlace, SentTo, WriteCommentError,
 };
 use domain::members::Member;
 use domain::problems::PostNumber;
@@ -18,9 +18,9 @@ use time::Duration;
 
 use common::{
     CommentRow, LoggedIn, NewProblem, NewSolution, block, count, delete_comment_row, hide_problem,
-    hide_solution, leave_a_placeholder, leave_by_command, logged_in_member, stored_comments,
-    until_a_statement_waits, with_comment, with_problem, with_reply, with_solution,
-    write_comment_as, write_comment_hide, write_hide,
+    hide_solution, leave_a_placeholder, leave_by_command, let_comments_age, logged_in_member,
+    stored_comments, until_a_statement_waits, with_comment, with_problem, with_reply,
+    with_solution, write_comment_as, write_comment_hide, write_hide,
 };
 
 /// The **Problem** and the **Solution** of [`ana_and_two_posts`], of the same number.
@@ -72,7 +72,7 @@ fn on_an_older_notice(member: LoggedIn) -> LoggedIn {
     }
 }
 
-const fn refused(refusal: NotWritten) -> Result<WrittenComment, WriteCommentError> {
+const fn refused(refusal: NotWritten) -> Result<CommentWritten, WriteCommentError> {
     Err(WriteCommentError::NotWritten(refusal))
 }
 
@@ -85,13 +85,15 @@ async fn a_member_writes_a_comment_and_a_reply_under_a_post_of_each_kind(pool: P
     for post in [PROBLEM, SOLUTION] {
         let comment = write_comment_as(&pool, &beto, SentTo::Post(post), " A mí también. ")
             .await
-            .unwrap();
+            .unwrap()
+            .comment();
         assert_eq!((comment.post, comment.reply), (post, None));
 
         let sent_to = SentTo::Comment(comment.number);
         let reply = write_comment_as(&pool, &beto, sent_to, "Ya\r\n\r\n\r\nno.")
             .await
-            .unwrap();
+            .unwrap()
+            .comment();
         let place = ReplyPlace {
             hangs_under: comment.number,
             sent_to: comment.number,
@@ -99,6 +101,8 @@ async fn a_member_writes_a_comment_and_a_reply_under_a_post_of_each_kind(pool: P
         assert_eq!((reply.post, reply.reply), (post, Some(place)));
         assert!(reply.number > comment.number);
         numbers.extend([comment.number, reply.number]);
+        // Two are as many as a minute takes.
+        let_comments_age(&pool, Duration::minutes(1)).await;
     }
 
     assert_eq!(numbers, [1, 2, 3, 4]);
@@ -116,6 +120,7 @@ async fn a_member_writes_a_comment_and_a_reply_under_a_post_of_each_kind(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_reply_to_a_reply_hangs_under_the_comment_and_says_which_it_was_sent_to(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
     // The Solution's Comment is there too, so that a mix of the two Posts would show.
     let under_the_problem = with_comment(&pool, &ana, PROBLEM, "¿En qué cuadra?").await;
     let under_the_solution = with_comment(&pool, &ana, SOLUTION, "¿Tiene mapa?").await;
@@ -123,9 +128,10 @@ async fn a_reply_to_a_reply_hangs_under_the_comment_and_says_which_it_was_sent_t
     for (post, comment) in [(PROBLEM, under_the_problem), (SOLUTION, under_the_solution)] {
         let first = with_reply(&pool, &ana, comment, "En la tercera.").await;
 
-        let second = write_comment_as(&pool, &ana, SentTo::Comment(first), "Gracias.")
+        let second = write_comment_as(&pool, &beto, SentTo::Comment(first), "Gracias.")
             .await
-            .unwrap();
+            .unwrap()
+            .comment();
 
         assert_eq!(second.post, post);
         let place = ReplyPlace {
@@ -249,7 +255,7 @@ async fn under_a_placeholder_a_reply_that_remains_is_answered_and_the_placeholde
         hangs_under: removed,
         sent_to: remains,
     };
-    assert_eq!(to_the_reply.unwrap().reply, Some(place));
+    assert_eq!(to_the_reply.unwrap().comment().reply, Some(place));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -271,10 +277,11 @@ async fn the_hundredth_reply_is_written_and_the_next_refused_with_hidden_ones_co
     pool: PgPool,
 ) {
     let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let replies = with_replies(&pool, &ana, comment, 99).await;
     write_comment_hide(&pool, replies[0]).await;
-    let reply_to = |answered| write_comment_as(&pool, &ana, SentTo::Comment(answered), "Una más");
+    let reply_to = |answered| write_comment_as(&pool, &beto, SentTo::Comment(answered), "Una más");
 
     let hundredth = reply_to(comment).await;
     let next = reply_to(comment).await;
@@ -290,13 +297,14 @@ async fn the_hundredth_reply_is_written_and_the_next_refused_with_hidden_ones_co
 async fn two_replies_at_once_to_a_comment_with_99_leave_100(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let replies = with_replies(&pool, &ana, comment, 99).await;
 
     // One to the Comment and one to a Reply under it, by two Members, so that only the lock on
     // the Comment above can hold them to the cap.
     let (first, second) = tokio::join!(
-        write_comment_as(&pool, &ana, SentTo::Comment(comment), "Una más"),
+        write_comment_as(&pool, &carla, SentTo::Comment(comment), "Una más"),
         write_comment_as(&pool, &beto, SentTo::Comment(replies[0]), "Una más"),
     );
 

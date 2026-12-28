@@ -2,11 +2,17 @@
 
 use std::cell::{Cell, RefCell};
 
-use super::ports::{CommentRepository, NewComment, NotWritten, ReplyPlace, SentTo, WrittenComment};
+use time::OffsetDateTime;
+
+use super::ports::{
+    CommentRepository, EarlierComment, NewComment, NotWritten, ReplyPlace, SentTo, WriteStored,
+    WrittenComment,
+};
 use crate::comments::{AnsweredComment, CommentState, StoredComment};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::PostNumber;
+use crate::problems::application::CountedPosts;
+use crate::problems::{CapsInForce, PostNumber};
 
 /// A row of the fake: a **Comment**, a **Reply** or a placeholder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +32,8 @@ pub struct InMemoryComments {
     /// Each **Post**, and whether it is **Hidden**.
     posts: Vec<(PostNumber, bool)>,
     comments: RefCell<Vec<KeptComment>>,
+    /// The records of **Removed** ones: who wrote each, and when.
+    records: RefCell<Vec<(MemberId, OffsetDateTime)>>,
     departed: Option<MemberId>,
     failing: Cell<bool>,
 }
@@ -59,6 +67,28 @@ impl InMemoryComments {
         self
     }
 
+    /// **Hides** the **Comment** numbered `number`.
+    pub fn hide(&self, number: i64) {
+        for kept in self.comments.borrow_mut().iter_mut() {
+            if kept.number == number {
+                kept.state = CommentState::Hidden;
+            }
+        }
+    }
+
+    /// **Removes** the **Comment** numbered `number`, which was written and has no **Replies**: its
+    /// record is left and its row is not.
+    pub fn remove(&self, number: i64) {
+        self.comments.borrow_mut().retain(|kept| {
+            let removed = kept.number == number;
+            if let (true, Some((comment, posted_by))) = (removed, &kept.written) {
+                let record = (*posted_by, comment.written_at);
+                self.records.borrow_mut().push(record);
+            }
+            !removed
+        });
+    }
+
     /// Makes every call fail.
     pub fn fail(&self) {
         self.failing.set(true);
@@ -76,7 +106,7 @@ impl InMemoryComments {
         written: Option<(NewComment, MemberId)>,
     ) -> i64 {
         let mut comments = self.comments.borrow_mut();
-        let number = i64::try_from(comments.len()).unwrap_or(i64::MAX) + 1;
+        let number = comments.last().map_or(0, |last| last.number) + 1;
         comments.push(KeptComment {
             number,
             post,
@@ -125,6 +155,55 @@ impl InMemoryComments {
         };
         Ok((kept.post, place))
     }
+
+    /// The latest **Comment** `posted_by` wrote with the text of `comment` at the place `reply`
+    /// says under `post`.
+    fn earlier(
+        &self,
+        comment: &NewComment,
+        post: PostNumber,
+        reply: Option<ReplyPlace>,
+        posted_by: MemberId,
+    ) -> Option<EarlierComment> {
+        let hangs_under = reply.map(|place| place.hangs_under);
+        self.comments.borrow().iter().rev().find_map(|kept| {
+            let (written, by) = kept.written.as_ref()?;
+            let same = *by == posted_by
+                && written.text == comment.text
+                && (kept.post, kept.hangs_under) == (post, hangs_under);
+            same.then_some(EarlierComment {
+                comment: WrittenComment {
+                    number: kept.number,
+                    post,
+                    reply,
+                },
+                written_at: written.written_at,
+            })
+        })
+    }
+
+    /// When each **Comment** written after `after` was written, across the site and by
+    /// `member_id`, a **Removed** one included.
+    fn counted(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
+        let comments = self.comments.borrow();
+        let written = comments.iter().filter_map(|kept| {
+            let (comment, posted_by) = kept.written.as_ref()?;
+            Some((*posted_by, comment.written_at))
+        });
+        let records = self.records.borrow();
+        let counted: Vec<_> = written
+            .chain(records.iter().copied())
+            .filter(|(_, at)| *at > after)
+            .collect();
+        CountedPosts {
+            across_the_site: counted.iter().map(|(_, at)| *at).collect(),
+            by_the_member: counted
+                .iter()
+                .filter(|(by, _)| *by == member_id)
+                .map(|(_, at)| *at)
+                .collect(),
+        }
+    }
 }
 
 impl CommentRepository for InMemoryComments {
@@ -133,7 +212,8 @@ impl CommentRepository for InMemoryComments {
         comment: &NewComment,
         sent_to: SentTo,
         posted_by: MemberId,
-    ) -> Result<Result<WrittenComment, NotWritten>, RepositoryError> {
+        caps: &CapsInForce,
+    ) -> Result<Result<WriteStored, NotWritten>, RepositoryError> {
         if self.failing.get() {
             return Err(RepositoryError);
         }
@@ -146,15 +226,42 @@ impl CommentRepository for InMemoryComments {
                 .judge_reply(number)
                 .map(|(post, place)| (post, Some(place))),
         };
-        Ok(judged.map(|(post, reply)| WrittenComment {
-            number: self.keep(
-                post,
-                reply.map(|place| place.hangs_under),
-                CommentState::Shown,
-                Some((comment.clone(), posted_by)),
-            ),
+        let (post, reply) = match judged {
+            Ok(place) => place,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        if let Some(earlier) = self.earlier(comment, post, reply, posted_by) {
+            return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+        }
+        let counted = self.counted(posted_by, caps.counted_after());
+        let fills_site_cap = match caps.judge(counted.stored()) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(Err(NotWritten::CapReached(reached))),
+        };
+        let number = self.keep(
             post,
-            reply,
+            reply.map(|place| place.hangs_under),
+            CommentState::Shown,
+            Some((comment.clone(), posted_by)),
+        );
+        Ok(Ok(WriteStored {
+            comment: WrittenComment {
+                number,
+                post,
+                reply,
+            },
+            fills_site_cap,
         }))
+    }
+
+    async fn counted_comments(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        Ok(self.counted(member_id, after))
     }
 }

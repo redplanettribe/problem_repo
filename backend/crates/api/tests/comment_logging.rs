@@ -11,10 +11,11 @@ use domain::comments::application::{SentTo, WriteCommentError};
 use domain::members::application::RepositoryError;
 use domain::problems::PostNumber;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    NewProblem, block, capture_logs, logged_in_member, refuse_comments, with_problem,
-    write_comment_as, write_comment_hide,
+    NewProblem, block, capture_logs, let_comments_age, logged_in_member, refuse_comments,
+    with_problem, write_comment_as, write_comment_hide,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -28,9 +29,17 @@ async fn a_comment_written_refused_or_failed_logs_neither_its_text_nor_a_usernam
     // At `debug`, below production's `info`, so nothing logged at any level holds either.
     let (guard, buffer) = capture_logs("debug");
 
-    let comment = write_comment_as(&pool, &ana, post, text).await.unwrap();
+    let written = write_comment_as(&pool, &ana, post, text).await.unwrap();
+    let comment = written.comment();
     let to_it = SentTo::Comment(comment.number);
     write_comment_as(&pool, &ana, to_it, text).await.unwrap();
+    // A repeat, the cap by the minute and, past the ten minutes, a duplicate.
+    write_comment_as(&pool, &ana, post, text).await.unwrap();
+    write_comment_as(&pool, &ana, post, &text.repeat(2))
+        .await
+        .unwrap_err();
+    let_comments_age(&pool, Duration::minutes(10)).await;
+    write_comment_as(&pool, &ana, post, text).await.unwrap_err();
     write_comment_as(&pool, &beto, post, text)
         .await
         .unwrap_err();
@@ -42,7 +51,7 @@ async fn a_comment_written_refused_or_failed_logs_neither_its_text_nor_a_usernam
         .await
         .unwrap_err();
     refuse_comments(&pool).await;
-    let failed = write_comment_as(&pool, &ana, post, text).await;
+    let failed = write_comment_as(&pool, &ana, post, &text.repeat(2)).await;
     drop(guard);
 
     assert_eq!(failed, Err(WriteCommentError::Repository(RepositoryError)));

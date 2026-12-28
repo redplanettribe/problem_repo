@@ -409,6 +409,10 @@ pub enum OperatorEmail {
     /// (spec #281, "Caps"): nobody can upload another picture until the window rolls over,
     /// while posting stays open, so the Operator is told, once.
     UploadCapFilled { cap: PostingCap },
+    /// The **Comment** numbered `number`, which may be a **Reply**, filled the site-wide `cap` on
+    /// writing them, under **Posts** of both kinds together (ADR 0019): nobody can write another
+    /// until the window rolls over, while posting stays open, so the Operator is told, once.
+    CommentingCapFilled { number: i64, cap: PostingCap },
 }
 
 /// What carries an email to the **Operator's** mailbox: the one route a **Report** and the

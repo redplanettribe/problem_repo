@@ -3,10 +3,12 @@
 
 pub mod application;
 mod comment_text;
+mod limits;
 mod reply;
 mod text_piece;
 
 pub use comment_text::{CommentText, CommentTextError};
+pub use limits::{COMMENT_CAPS, COMMENT_FORM_CAPS};
 pub use reply::{
     AnsweredComment, CommentState, NotAnswerable, REPLIES_PER_COMMENT_MAX, StoredComment,
 };
