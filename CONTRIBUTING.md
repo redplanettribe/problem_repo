@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems** and **Solutions**, filed under **Categories** and carrying **Tags**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems** and **Solutions**, filed under **Categories** and carrying **Tags**, **Members**, **Votes**, **Images**, an **Avatar** and threads of **Comments**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -148,7 +148,11 @@ Seven **Solutions** have **Votes**, 4 the most, so ordered by **Votes** they com
 7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, and, by their own **Categories**, "Movilidad y transporte" holds several, "Economía y empleo" only 1, whose one **Problem** is **Hidden**, "Otro" none, and 7 is in two.
 The comments of `backend/seeds/dev.sql` name the words to search for and what each finds.
 **Problem** 1 has three **Solutions**, and 4, 5, 6 and 12 show none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
-A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
+Four sample **Posts** have a thread of **Comments**, which no page shows yet.
+Those of **Problem** 1 and **Solution** 2, both posted by `vecina`, have each state a **Comment** can be in: with **Replies**, by whoever posted the **Post**, posted by nobody, edited, with links, **Hidden** with a **Reply** in view and with none, and removed, where a placeholder stays, with a **Reply** in view and with its only one **Hidden**.
+The **Hidden** **Comments** directly under **Problem** 1 are `vecina`'s own, and those under **Solution** 2 are `tendera`'s, so `vecina` meets both what a **Member** sees of their own and what everyone else does.
+**Problem** 4 has 23 **Comments**, more than a page of them, and the one **Comment** of **Problem** 11 has 100 **Replies**, the most it may have.
+A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**, and a sample thread whose **Post** has a **Comment** or had one removed: run `just db-reset` to see them all.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.

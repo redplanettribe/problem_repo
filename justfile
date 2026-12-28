@@ -73,6 +73,7 @@ dev: _env _mountpoints
     @echo "Problem 4 is under three Categories and carries six Tags, 12 is under Otro, 16 under none; 'groseria' is a refused Tag."
     @echo "Problem 1 has three Solutions and 5 none; she may undo a statement on 20, and tendera one on 18; Solution 6 is Hidden, hers, 4 is posted by nobody, and her 2 has two Images."
     @echo "Solutions have Categories, Tags and Votes of their own; 12 is under no Category, and 15 was posted together with Problem 26; she voted for 4, 12 and 20."
+    @echo "Problem 1 and Solution 2 have Comments in every state, hers Hidden on 1; Problem 4 has more than a page of them, and Problem 11 one with 100 Replies. No page shows them yet."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":
@@ -146,7 +147,7 @@ prod-local *flags: _env
     if [[ "${seed}" == true ]]; then
         prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
             < backend/seeds/dev.sql
-        echo "Seeded the sample Problems, Solutions, Members and Votes."
+        echo "Seeded the sample Problems, Solutions, Members, Votes and Comments."
     fi
     prod up --detach --wait --no-build prod
     url="http://localhost:$(prod port prod 8080 | cut -d: -f2)"
@@ -427,11 +428,11 @@ gen-frontend: _mountpoints
 # they run in a backend container. It builds in the watcher's target dir, not `oneshot`, since
 # the watcher has built everything but this one binary by the time `just dev` seeds: same
 # package, profile and environment, so neither build invalidates the other.
-# Load the idempotent dev seed, sample Problems, Solutions, Members, Votes, Images and an Avatar, into the migrated local database
+# Load the idempotent dev seed, sample Problems, Solutions, Members, Votes, Images, an Avatar and Comments, into the migrated local database
 seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
     {{ compose }} run --rm --no-deps backend cargo run --locked --quiet --bin seed-pictures
-    @echo "Seeded the sample Problems, Solutions, Members, Votes, Categories, Tags, Images and Avatar."
+    @echo "Seeded the sample Problems, Solutions, Members, Votes, Categories, Tags, Images, Avatar and Comments."
 
 # The whole volume and not only the database, so that the server is initialised again with
 # compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old

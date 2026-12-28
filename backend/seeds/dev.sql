@@ -1,5 +1,6 @@
--- Sample Problems, Solutions, Members, Votes, Categories and Tags for local development only;
--- production gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
+-- Sample Problems, Solutions, Members, Votes, Categories, Tags and Comments for local development
+-- only; production gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and
+-- `just seed`.
 -- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem or a Solution, a
 -- fixed number, so running it again leaves the same rows. Besides the searched words of the sample
 -- Problems and Solutions, which it rebuilds from their Categories and Tags, it never updates a row,
@@ -1006,4 +1007,330 @@ FROM (
         ('019af5a0-6c00-7000-8000-0000000000e1', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 18:00:00-05')
 ) AS cast_votes (solution_id, member_id, cast_at)
 JOIN solutions ON solutions.id = cast_votes.solution_id
+ON CONFLICT DO NOTHING;
+
+-- Threads of Comments in every state (spec #480, "Local stack and docs"), under four Posts. No
+-- other has any, so a page with no thread shows too:
+-- - The Problem 1, vecina's, and the Solution 2, vecina's too, each have every state: a Comment
+--   with Replies, one by whoever posted the Post, one posted by nobody, an edited one, one with
+--   links, and the four of the spec's table "What each reader sees of a Comment that is not simply
+--   there": Hidden with a Reply in view, Hidden with none, a placeholder with a Reply in view, and
+--   a placeholder whose only Reply is Hidden.
+--   - The Hidden ones under 1 are vecina's, so logged in as her they show marked "Oculto", in place.
+--   - Those under 2 are tendera's, so she reads there what everyone else does. The Reply under the
+--     second was Hidden together with it, and every other for its own reason.
+-- - The Problem 4 has 23 Comments directly under it, more than the 20 of a page.
+-- - The Problem 11 has one Comment with 100 Replies, the most it may have.
+--
+-- `key` ends the row's fixed id and orders the rows as they were written, so on a database seeded
+-- for the first time it is the Comment's number too: `/problemas/<address>/comentarios/7` is the
+-- same one on every machine. The number itself is the sequence's, never named here, so a sample
+-- takes none that a Comment written locally has, and the next one written gets a fresh one.
+-- `post` and `posted_by` are how the ids of the sample Posts and Members end.
+--
+-- One statement, since a thread is added whole or not at all: only to a sample Post that has no
+-- Comment and no record of a removed one, so running this again changes nothing, takes no number,
+-- and brings back none that was Removed locally.
+INSERT INTO comments (
+    id, problem_id, solution_id, replies_to, text, posted_by, written_at, edited_at,
+    hidden_at, hidden_reason, hidden_with_comment
+)
+SELECT
+    ('019af5a0-6c00-7000-8000-00000c' || lpad(seeded.key::text, 6, '0'))::uuid,
+    problems.id,
+    solutions.id,
+    ('019af5a0-6c00-7000-8000-00000c' || lpad(seeded.replies_to::text, 6, '0'))::uuid,
+    seeded.text,
+    ('019af5a0-6c00-7000-8000-0000000000' || seeded.posted_by)::uuid,
+    seeded.written_at, seeded.edited_at,
+    seeded.hidden_at, seeded.hidden_reason, seeded.hidden_with_comment
+FROM (
+    VALUES
+        (
+            1, '01', NULL::int, 'a2'::text,
+            'En la parada de La Marín esperé cuarenta minutos el martes. ¿A alguien más le pasa?'::text,
+            '2026-12-14 08:00:00-05'::timestamptz, NULL::timestamptz, NULL::timestamptz, NULL::text, false
+        ),
+        (
+            2, '01', 1, 'a3',
+            'A mí me pasa en El Ejido, sobre todo después de las siete de la noche.',
+            '2026-12-14 08:20:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            3, '01', 1, 'a1',
+            'A mí también, por eso publiqué este problema. ¿Qué línea esperabas?',
+            '2026-12-14 08:40:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            4, '01', NULL, NULL,
+            'En mi ciudad alguien anotaba en una pizarra la hora a la que pasaba cada bus.',
+            '2026-12-14 09:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            5, '01', NULL, 'a3',
+            'El último bus sale a las diez de la noche, no a las once como dice el letrero.',
+            '2026-12-14 09:20:00-05', '2026-12-14 18:30:00-05', NULL, NULL, false
+        ),
+        (
+            6, '01', NULL, 'a2',
+            'Los horarios oficiales están en https://horarios.example.org/quito, pero nadie los actualiza.
+
+Los vecinos hicieron otra lista (https://paradas.example.org/lista).',
+            '2026-12-14 09:40:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            7, '01', NULL, 'a1',
+            'Pregunten por don Luis, el despachador: vive en la casa verde junto a la parada.',
+            '2026-12-14 10:00:00-05', NULL, '2026-12-14 20:00:00-05', 'personal-data', false
+        ),
+        (
+            8, '01', 7, 'a2',
+            'Mejor en la ventanilla de la cooperativa, que atiende todo el día.',
+            '2026-12-14 10:20:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            9, '01', NULL, 'a1',
+            'Vendo un teléfono casi nuevo, ideal para seguir los buses.',
+            '2026-12-14 10:40:00-05', NULL, '2026-12-14 20:10:00-05', 'spam', false
+        ),
+        (10, '01', NULL, NULL, NULL, NULL, NULL, NULL, NULL, false),
+        (
+            11, '01', 10, 'a3',
+            'Gracias por el dato, no sabía que esa línea ya no pasa por el centro.',
+            '2026-12-14 11:20:00-05', NULL, NULL, NULL, false
+        ),
+        (12, '01', NULL, NULL, NULL, NULL, NULL, NULL, NULL, false),
+        (
+            13, '01', 12, 'a1',
+            'Qué comentario tan inútil, mejor no escribas nada.',
+            '2026-12-14 12:00:00-05', NULL, '2026-12-14 20:20:00-05', 'offensive-or-illegal', false
+        ),
+        (
+            14, '01', NULL, 'a2',
+            '¿Y si cada parada tuviera un letrero con la hora del próximo bus?',
+            '2026-12-14 12:20:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            15, 'e2', NULL, 'a3',
+            'La probé una semana y acierta casi siempre, pero en los túneles pierde la señal.',
+            '2026-12-15 08:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            16, 'e2', 15, 'a1',
+            'Gracias por probarla. Lo de los túneles está anotado para la próxima versión.',
+            '2026-12-15 08:20:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            17, 'e2', NULL, NULL,
+            '¿Funciona en un teléfono de hace ocho años?',
+            '2026-12-15 08:40:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            18, 'e2', NULL, 'a2',
+            'Para instalarla seguí los pasos de https://buses.example.org/ayuda y me tomó cinco minutos.',
+            '2026-12-15 09:00:00-05', '2026-12-15 09:30:00-05', NULL, NULL, false
+        ),
+        (
+            19, 'e2', NULL, 'a2',
+            'Mi primo conduce la línea 12 y les puede dar su horario, se llama Marco.',
+            '2026-12-15 09:20:00-05', NULL, '2026-12-15 19:00:00-05', 'personal-data', false
+        ),
+        (
+            20, 'e2', 19, 'a1',
+            'No hace falta: la posición la comparten los pasajeros.',
+            '2026-12-15 09:40:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            21, 'e2', NULL, 'a2',
+            'Compren recargas en mi tienda, las más baratas del barrio.',
+            '2026-12-15 10:00:00-05', NULL, '2026-12-15 19:10:00-05', 'spam', false
+        ),
+        (
+            22, 'e2', 21, 'a3',
+            'Yo también vendo recargas, escríbanme.',
+            '2026-12-15 10:20:00-05', NULL, '2026-12-15 19:10:00-05', 'spam', true
+        ),
+        (23, 'e2', NULL, NULL, NULL, NULL, NULL, NULL, NULL, false),
+        (
+            24, 'e2', 23, 'a3',
+            'A mí me pasó lo mismo y se arregló al actualizarla.',
+            '2026-12-15 11:00:00-05', NULL, NULL, NULL, false
+        ),
+        (25, 'e2', NULL, NULL, NULL, NULL, NULL, NULL, NULL, false),
+        (
+            26, 'e2', 25, 'a2',
+            'No sabes de lo que hablas, aprende a usar un teléfono.',
+            '2026-12-15 11:40:00-05', NULL, '2026-12-15 19:20:00-05', 'offensive-or-illegal', false
+        ),
+        (
+            27, '04', NULL, 'a2',
+            'En la calle Tarqui hay un bache que ya dañó dos llantas.',
+            '2026-12-16 08:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            28, '04', NULL, 'a3',
+            'En bicicleta es peor: de noche no se ven y no hay por dónde esquivarlos.',
+            '2026-12-16 09:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            29, '04', NULL, 'a2',
+            'La luminaria de la esquina de mi tienda lleva tres meses apagada.',
+            '2026-12-16 10:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            30, '04', NULL, 'a1',
+            '¿Alguien sabe a qué oficina hay que escribir por las luminarias?',
+            '2026-12-16 11:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            31, '04', NULL, 'a3',
+            'Yo llamé a la empresa eléctrica y me pidieron el número del poste.',
+            '2026-12-16 12:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            32, '04', NULL, 'a2',
+            'El número está pintado a media altura, pero en muchos ya se borró.',
+            '2026-12-16 13:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            33, '04', NULL, 'a3',
+            'Sería útil una foto con la ubicación, así nadie tiene que buscar el poste.',
+            '2026-12-16 14:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            34, '04', NULL, 'a1',
+            'Una foto con la fecha también sirve para mostrar cuánto tiempo pasa.',
+            '2026-12-16 15:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            35, '04', NULL, 'a2',
+            'En la avenida taparon un bache y a la semana se volvió a abrir.',
+            '2026-12-16 16:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            36, '04', NULL, 'a3',
+            'Los que están junto a las alcantarillas son los más peligrosos.',
+            '2026-12-16 17:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            37, '04', NULL, 'a2',
+            'Cuando llueve se llenan de agua y parecen un charco cualquiera.',
+            '2026-12-16 18:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            38, '04', NULL, 'a1',
+            'Hice una lista de los de mi cuadra y conté once.',
+            '2026-12-16 19:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            39, '04', NULL, 'a3',
+            'En la ciclovía conté cuatro entre el parque y el puente.',
+            '2026-12-17 08:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            40, '04', NULL, 'a2',
+            'Una vecina puso una llanta vieja dentro de uno para que se viera.',
+            '2026-12-17 09:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            41, '04', NULL, 'a3',
+            'Eso ayuda de día, pero de noche es otro obstáculo.',
+            '2026-12-17 10:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            42, '04', NULL, 'a1',
+            'Lo que falta es saber si alguien recibió el reporte.',
+            '2026-12-17 11:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            43, '04', NULL, 'a2',
+            'A mí me dieron un número de trámite y nunca pude consultarlo.',
+            '2026-12-17 12:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            44, '04', NULL, 'a3',
+            'Con un mapa abierto veríamos cuáles ya están reportados.',
+            '2026-12-17 13:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            45, '04', NULL, 'a2',
+            'Y no llamaríamos veinte personas por la misma luminaria.',
+            '2026-12-17 14:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            46, '04', NULL, 'a1',
+            'También ayudaría a saber qué calles evitar con un coche de bebé.',
+            '2026-12-17 15:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            47, '04', NULL, 'a3',
+            'Ayer arreglaron el de la entrada del puente, por fin.',
+            '2026-12-17 16:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            48, '04', NULL, 'a2',
+            'El de la calle Tarqui sigue igual.',
+            '2026-12-17 17:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            49, '04', NULL, 'a1',
+            'Sigamos anotando aquí los que falten.',
+            '2026-12-17 18:00:00-05', NULL, NULL, NULL, false
+        ),
+        (
+            50, '11', NULL, 'a2',
+            '¿Qué día pasó el camión por tu casa esta semana? Respondan con el número de la casa.',
+            '2026-12-18 08:00:00-05', NULL, NULL, NULL, false
+        )
+    UNION ALL
+    -- The 100 Replies, half an hour apart, by the three Members in turns.
+    SELECT
+        50 + house, '11', 50, (ARRAY['a1', 'a2', 'a3'])[1 + house % 3],
+        format(
+            'Casa %s: pasó el %s.',
+            house, (ARRAY['lunes', 'martes', 'miércoles', 'jueves', 'viernes'])[1 + house % 5]
+        ),
+        '2026-12-18 08:00:00-05'::timestamptz + house * interval '30 minutes', NULL,
+        NULL, NULL, false
+    FROM generate_series(1, 100) AS house
+) AS seeded (
+    key, post, replies_to, posted_by, text, written_at, edited_at,
+    hidden_at, hidden_reason, hidden_with_comment
+)
+LEFT JOIN problems ON problems.id = ('019af5a0-6c00-7000-8000-0000000000' || seeded.post)::uuid
+LEFT JOIN solutions ON solutions.id = ('019af5a0-6c00-7000-8000-0000000000' || seeded.post)::uuid
+WHERE num_nonnulls(problems.id, solutions.id) = 1
+  AND NOT EXISTS (
+      SELECT FROM comments
+      WHERE comments.problem_id = problems.id OR comments.solution_id = solutions.id
+  )
+  AND NOT EXISTS (
+      SELECT FROM removed_comments
+      WHERE (post_kind = 'problem' AND post_number = problems.number)
+         OR (post_kind = 'solution' AND post_number = solutions.number)
+  )
+ORDER BY seeded.key;
+
+-- The record each removal above left beside its placeholder, by the placeholder's own number: two
+-- were Removed by the Member who posted them, and two by a maintainer.
+INSERT INTO removed_comments (
+    number, post_kind, post_number, written_at, removed_at, removed_reason
+)
+SELECT
+    comments.number,
+    CASE WHEN problems.id IS NULL THEN 'solution' ELSE 'problem' END,
+    coalesce(problems.number, solutions.number),
+    removed.written_at, removed.removed_at, removed.removed_reason
+FROM (
+    VALUES
+        (10, '2026-12-14 11:00:00-05'::timestamptz, '2026-12-14 21:00:00-05'::timestamptz, NULL),
+        (12, '2026-12-14 11:40:00-05', '2026-12-14 21:10:00-05', 'offensive-or-illegal'),
+        (23, '2026-12-15 10:40:00-05', '2026-12-15 20:00:00-05', NULL),
+        (25, '2026-12-15 11:20:00-05', '2026-12-15 20:10:00-05', 'offensive-or-illegal')
+) AS removed (key, written_at, removed_at, removed_reason)
+JOIN comments
+    ON comments.id = ('019af5a0-6c00-7000-8000-00000c' || lpad(removed.key::text, 6, '0'))::uuid
+LEFT JOIN problems ON problems.id = comments.problem_id
+LEFT JOIN solutions ON solutions.id = comments.solution_id
+WHERE comments.text IS NULL
 ON CONFLICT DO NOTHING;
