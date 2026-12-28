@@ -86,10 +86,18 @@ crates/domain/src/
     one_line.rs            a text read as one line, as a title, a Solution's name, a Place and
                            an excerpt are; and its unit tests
     paragraphs.rs          a text read as paragraphs, as the description of a Problem or a
-                           Solution is; and its unit tests
+                           Solution and the text of a Comment are; and its unit tests
     searched_words.rs      the cleaning of the words a person searches: control characters and
                            line breaks made spaces, read as one line, cut silently to
                            SEARCHED_WORDS_MAX (100) characters; and its unit tests
+  comments/                the Comments feature
+    mod.rs                 re-exports what the files below hold
+    comment_text.rs        CommentText, the text of a Comment, cleaned as a description is and
+                           held to 1 to 2,000 characters (CommentTextError); and its unit tests
+    text_piece.rs          text_pieces, the stored text of a Comment split into its TextPieces,
+                           Plain or Link: only an http:// or https:// address is a Link, without
+                           the punctuation after it or a closing bracket it did not open; and
+                           its unit tests
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
     mod.rs                 re-exports what limits.rs and image.rs hold
     limits.rs              the limits on a file and on what is kept of it, as constants:
