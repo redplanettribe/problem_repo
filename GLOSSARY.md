@@ -145,6 +145,7 @@ _Avoid_: Privacy policy, terms, aviso legal
 
 **Posting rules**:
 The page that says, in Spanish, what may not be posted on the site, such as another person's personal data or a photograph of someone recognisable; the site calls it "Normas para publicar".
+They hold for Problems, Solutions and Comments alike, and so also say how Members treat each other.
 A Member reads them and never consents to them, so they are not part of the Privacy notice.
 _Avoid_: Terms, terms of service, community guidelines, code of conduct
 
