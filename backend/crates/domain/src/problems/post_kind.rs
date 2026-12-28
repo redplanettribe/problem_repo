@@ -60,9 +60,10 @@ impl PostId {
     }
 }
 
-/// Which post an address names, of whichever kind: its kind and the public number that kind
-/// gave it (ADR 0018), as a feature that hangs from a post by its address, as an **Image** does,
-/// is asked for it.
+/// Which post an address or a maintainer's command names, of whichever kind: its kind and the
+/// public number that kind gave it (ADR 0018). It names the post to hide or to show again, to the
+/// `hide` and `unhide` commands and to `PostRepository`, and the post that a feature which hangs
+/// from one by its address, as an **Image** does, is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostNumber {
     pub kind: PostKind,

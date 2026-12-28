@@ -185,7 +185,9 @@ crates/domain/src/
                            term a maintainer reads, and
                            PostId, which names one post by its kind and id, as a Report does,
                            and PostNumber, which names one by its kind and public number, as
-                           the address of an Image's form does; and their unit tests
+                           the address of an Image's form does, and as PostRepository and the
+                           hide and unhide commands name the post to hide or to show again;
+                           and their unit tests
     removal.rs             RemovalRecord, the record with no content a Removed post of either
                            kind leaves (ADR 0022): its PostKind and number, when it was posted
                            and removed, its poster only while it was posted within

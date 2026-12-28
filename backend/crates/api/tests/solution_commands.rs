@@ -2,7 +2,9 @@
 //! through the functions the `backend solution` commands call: `remove`, which erases any one;
 //! `removals` and `reapply-removals`, so that the restore of a database backup brings none back
 //! (ADR 0017, ADR 0022); and `stop-addressing`, which deletes one statement that a **Solution**
-//! addresses a **Problem**. Hiding one is in `hiding_solutions.rs`.
+//! addresses a **Problem**. The rules of the commands that hide one and show it again, the same
+//! for a **Problem**, are in `hiding_posts.rs`, and what hiding one does to the site is in
+//! `hiding_solutions.rs`.
 //!
 //! The tables are read only for what shows nowhere else: the record of a removal, and the order
 //! in which a removal and a leave lock their rows. A backup is taken and restored whole, by
