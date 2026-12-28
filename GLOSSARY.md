@@ -105,6 +105,7 @@ _Avoid_: Deleted, suspended, moderated
 
 **Removed**:
 Said of a Problem or Solution erased from the site for good, by the Member who posted it or by a maintainer; unlike a Hidden one, nothing brings it back.
+A Comment is Removed in the same way, by the Member it is posted by or by a maintainer, and the Replies under it stay.
 The site calls it "eliminar".
 _Avoid_: Deleted, withdrawn, archived, borrado
 
@@ -136,6 +137,7 @@ _Avoid_: Terms, terms of service, community guidelines, code of conduct
 
 **Leaving the site**:
 A Member ending their membership themselves: their Logins, Username, consent and Votes are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
+Their Comments stay without their name too, unless they ask, as they leave, for all of them to be Removed.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
