@@ -39,3 +39,4 @@ Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisab
   The reason posts are kept, that the catalogue belongs to the community, is weaker for a **Comment**, and a **Comment** kept without its name is the weaker anonymisation, since a **Reply** may name whoever wrote it; erasing them all by default would lose the **Comment** that says a **Solution** now exists.
   The `departures` row records the choice, so that re-applying a leave after a restore applies it again.
   A **Comment** left posted by nobody can be removed only by a maintainer, and the confirmation page says so beside the box.
+- Amended 2026-12-28, by [issue #467](https://github.com/redplanettribe/problem_repo/issues/467): every **Mention** of a departing Member in other **Members'** **Comments** loses its reference in the same transaction and reads "alguien que dejó el sitio" ([ADR 0030](0030-a-mention-points-at-the-member-and-goes-when-they-leave.md)).

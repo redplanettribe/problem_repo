@@ -55,6 +55,12 @@ A Comment that answers another Comment on the same Post; the site calls it "resp
 A Reply hangs under a Comment that is not itself a Reply, so answering a Reply adds one more Reply under the same Comment.
 _Avoid_: Answer, response, subcomment, child comment, nested comment
 
+**Mention**:
+A Member named in a Comment by whoever writes it, as `@` and their Username; the site calls it "mención".
+It points at the Member, not at the name, so it follows a change of Username and names nobody once that Member has left the site.
+An `@` before a name no Member has is not a Mention.
+_Avoid_: Tag, ping, reference, etiqueta (a Tag)
+
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
 A Member is known publicly by their Username.
@@ -138,6 +144,7 @@ _Avoid_: Terms, terms of service, community guidelines, code of conduct
 **Leaving the site**:
 A Member ending their membership themselves: their Logins, Username, consent and Votes are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
 Their Comments stay without their name too, unless they ask, as they leave, for all of them to be Removed.
+A Mention of them in someone else's Comment no longer names them.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
