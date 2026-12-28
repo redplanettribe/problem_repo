@@ -88,8 +88,8 @@ pub trait CommentRepository {
     /// that locks the **Member**, then the **Post**, then the **Comments** answered by ascending
     /// number, the order every write on **Comments** takes. The checks run under those locks, in
     /// the order of [`NotWritten`], and the first that fails answers, with nothing written: a
-    /// **Reply** is judged by [`Answered::judge`](crate::comments::Answered::judge) and hangs
-    /// where [`Answered::hangs_under`](crate::comments::Answered::hangs_under) says. A number no
+    /// **Reply** is judged by [`AnsweredComment::judge`](crate::comments::AnsweredComment::judge) and hangs
+    /// where [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number no
     /// **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
     ///
     /// Under the locks, two **Replies** at once cannot make one too many, and none is left with

@@ -29,8 +29,8 @@ async fn a_comment_written_refused_or_failed_logs_neither_its_text_nor_a_usernam
     let (guard, buffer) = capture_logs("debug");
 
     let comment = write_comment_as(&pool, &ana, post, text).await.unwrap();
-    let answer = SentTo::Comment(comment.number);
-    write_comment_as(&pool, &ana, answer, text).await.unwrap();
+    let to_it = SentTo::Comment(comment.number);
+    write_comment_as(&pool, &ana, to_it, text).await.unwrap();
     write_comment_as(&pool, &beto, post, text)
         .await
         .unwrap_err();
@@ -38,7 +38,7 @@ async fn a_comment_written_refused_or_failed_logs_neither_its_text_nor_a_usernam
         .await
         .unwrap_err();
     write_comment_hide(&pool, comment.number).await;
-    write_comment_as(&pool, &ana, answer, text)
+    write_comment_as(&pool, &ana, to_it, text)
         .await
         .unwrap_err();
     refuse_comments(&pool).await;

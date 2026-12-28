@@ -1,10 +1,10 @@
 use domain::comments::application::{
     CommentRepository, NewComment, NotWritten, ReplyPlace, SentTo, WrittenComment,
 };
-use domain::comments::{Answered, CommentState, StoredComment};
+use domain::comments::{AnsweredComment, CommentState, StoredComment};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::{PostId, PostKind, PostNumber};
+use domain::problems::{PostKind, PostNumber};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -39,24 +39,19 @@ impl CommentRepository for PgCommentRepository<'_> {
                 return Ok(Err(NotWritten::NoMember));
             }
             let judged = match sent_to {
-                SentTo::Post(post) => lock_open_post(&mut transaction, post)
-                    .await?
-                    .map(|id| (post, id, None)),
-                SentTo::Comment(number) => lock_answered(&mut transaction, number)
-                    .await?
-                    .map(|(post, id, place)| (post, id, Some(place))),
+                SentTo::Post(post) => lock_open_post(&mut transaction, post).await?,
+                SentTo::Comment(number) => lock_answered(&mut transaction, number).await?,
             };
-            let (post, post_id, reply) = match judged {
-                Ok(judged) => judged,
+            let destination = match judged {
+                Ok(destination) => destination,
                 Err(refused) => return Ok(Err(refused)),
             };
-            let hangs_under = reply.map(|place| place.hangs_under);
-            let number = insert(&mut transaction, comment, post_id, hangs_under, posted_by).await?;
+            let number = insert(&mut transaction, comment, destination, posted_by).await?;
             transaction.commit().await?;
             Ok(Ok(WrittenComment {
                 number,
-                post,
-                reply,
+                post: destination.post,
+                reply: destination.reply,
             }))
         };
         write.await.map_err(|error: sqlx::Error| {
@@ -85,18 +80,28 @@ async fn lock_member(
     Ok(locked.is_some())
 }
 
+/// Where a **Comment** goes, once it is judged and what it hangs from is locked.
+#[derive(Clone, Copy)]
+struct Destination {
+    post: PostNumber,
+    /// The id of `post` among the **Posts** of its kind.
+    post_id: Uuid,
+    /// Where it hangs when it is a **Reply**.
+    reply: Option<ReplyPlace>,
+}
+
 /// A **Post** as a **Comment** is judged against it.
 struct FoundPost {
     id: Uuid,
     hidden: bool,
 }
 
-/// Locks `post` until the transaction ends and answers it by its id, if it is there and not
-/// **Hidden**.
+/// Locks `post` until the transaction ends and answers the place directly under it, if it is there
+/// and not **Hidden**.
 async fn lock_open_post(
     transaction: &mut PgConnection,
     post: PostNumber,
-) -> Result<Result<PostId, NotWritten>, sqlx::Error> {
+) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
     // Shared, so two Comments under one Post do not wait for each other, while a hide or a
     // removal of the Post waits for both.
     let found = match post.kind {
@@ -124,25 +129,25 @@ async fn lock_open_post(
     Ok(match found {
         None => Err(NotWritten::NoPost),
         Some(FoundPost { hidden: true, .. }) => Err(NotWritten::HiddenPost),
-        Some(FoundPost { id, .. }) => Ok(PostId {
-            kind: post.kind,
-            id,
+        Some(FoundPost { id, .. }) => Ok(Destination {
+            post,
+            post_id: id,
+            reply: None,
         }),
     })
 }
 
 /// Locks the **Post** of the **Comment** numbered `number`, then that **Comment** and the one
-/// above it, until the transaction ends, and answers the **Post** and where a **Reply** to it
-/// hangs, if it takes one.
+/// above it, until the transaction ends, and answers where a **Reply** to it goes, if it takes one.
 async fn lock_answered(
     transaction: &mut PgConnection,
     number: i64,
-) -> Result<Result<(PostNumber, PostId, ReplyPlace), NotWritten>, sqlx::Error> {
+) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
     let Some((post, above)) = place_of(transaction, number).await? else {
         return Ok(Err(NotWritten::NoComment));
     };
-    let post_id = match lock_open_post(transaction, post).await? {
-        Ok(post_id) => post_id,
+    let under_the_post = match lock_open_post(transaction, post).await? {
+        Ok(destination) => destination,
         Err(refused) => return Ok(Err(refused)),
     };
     let Some(answered) = lock_comments(transaction, number, above).await? else {
@@ -164,7 +169,10 @@ async fn lock_answered(
     };
     Ok(answered
         .judge(usize::try_from(replies).unwrap_or(usize::MAX))
-        .map(|()| (post, post_id, place))
+        .map(|()| Destination {
+            reply: Some(place),
+            ..under_the_post
+        })
         .map_err(NotWritten::from))
 }
 
@@ -199,7 +207,7 @@ async fn lock_comments(
     transaction: &mut PgConnection,
     number: i64,
     above: Option<i64>,
-) -> Result<Option<Answered>, sqlx::Error> {
+) -> Result<Option<AnsweredComment>, sqlx::Error> {
     // By ascending number, which puts a Comment before its Replies. The lock on the Comment above
     // makes its Replies wait for each other, so two at once cannot pass the cap, and makes a hide
     // or a removal of either row wait for this Reply.
@@ -228,30 +236,28 @@ async fn lock_comments(
         return Ok(None);
     };
     let Some(above) = above else {
-        return Ok(Some(Answered {
+        return Ok(Some(AnsweredComment {
             comment,
             above: None,
         }));
     };
-    Ok(stored(above).map(|above| Answered {
+    Ok(stored(above).map(|above| AnsweredComment {
         comment,
         above: Some(above),
     }))
 }
 
-/// Stores `comment` under `post`, and under the **Comment** numbered `hangs_under` when it is a
-/// **Reply**, and answers its number.
+/// Stores `comment` at `destination` and answers its number.
 async fn insert(
     transaction: &mut PgConnection,
     comment: &NewComment,
-    post: PostId,
-    hangs_under: Option<i64>,
+    destination: Destination,
     posted_by: MemberId,
 ) -> Result<i64, sqlx::Error> {
     // Exactly one of the two columns names the Post, as the table's check asks.
-    let (problem_id, solution_id) = match post.kind {
-        PostKind::Problem => (Some(post.id), None),
-        PostKind::Solution => (None, Some(post.id)),
+    let (problem_id, solution_id) = match destination.post.kind {
+        PostKind::Problem => (Some(destination.post_id), None),
+        PostKind::Solution => (None, Some(destination.post_id)),
     };
     sqlx::query_scalar!(
         "INSERT INTO comments
@@ -261,7 +267,7 @@ async fn insert(
         comment.id,
         problem_id,
         solution_id,
-        hangs_under,
+        destination.reply.map(|place| place.hangs_under),
         comment.text.as_str(),
         posted_by.as_uuid(),
         comment.written_at,

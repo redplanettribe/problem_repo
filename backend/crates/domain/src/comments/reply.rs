@@ -25,7 +25,7 @@ pub struct StoredComment {
 
 /// The **Comment** a **Reply** is sent to, which may be a **Reply** itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Answered {
+pub struct AnsweredComment {
     /// The one with the number the **Reply** was sent to.
     pub comment: StoredComment,
     /// The one above it, when it is a **Reply** itself.
@@ -33,17 +33,20 @@ pub struct Answered {
 }
 
 /// Why a **Comment** takes no **Reply**.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum NotAnswerable {
     /// The number is a placeholder's, which is no **Comment** any more.
+    #[error("the number is a placeholder's")]
     NoComment,
     /// The **Comment** answered is **Hidden**, or the one the **Reply** would hang under is.
+    #[error("the Comment answered is Hidden")]
     Hidden,
     /// The one it would hang under has [`REPLIES_PER_COMMENT_MAX`] **Replies**.
+    #[error("the Comment has as many Replies as it takes")]
     Full,
 }
 
-impl Answered {
+impl AnsweredComment {
     /// The number of the **Comment** a **Reply** to this one hangs under: this one's, or that of
     /// the one above it when this is a **Reply** itself, so there is one level of **Replies**.
     #[must_use]
@@ -85,5 +88,70 @@ impl Answered {
                     ..
                 })
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CommentState::{Hidden, Placeholder, Shown};
+    use super::*;
+
+    /// The **Comment** numbered 4, directly under its **Post**.
+    const fn comment(state: CommentState) -> AnsweredComment {
+        AnsweredComment {
+            comment: StoredComment { number: 4, state },
+            above: None,
+        }
+    }
+
+    /// The **Reply** numbered 9, under the **Comment** numbered 4.
+    const fn reply(state: CommentState, above: CommentState) -> AnsweredComment {
+        AnsweredComment {
+            comment: StoredComment { number: 9, state },
+            above: Some(StoredComment {
+                number: 4,
+                state: above,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_reply_hangs_under_the_comment_whether_sent_to_it_or_to_a_reply() {
+        assert_eq!(comment(Shown).hangs_under(), 4);
+        assert_eq!(reply(Shown, Shown).hangs_under(), 4);
+    }
+
+    #[test]
+    fn what_is_answered_and_what_is_above_it_decide_whether_a_reply_is_taken() {
+        let cases = [
+            (comment(Shown), Ok(())),
+            (comment(Hidden), Err(NotAnswerable::Hidden)),
+            (comment(Placeholder), Err(NotAnswerable::NoComment)),
+            (reply(Shown, Shown), Ok(())),
+            (reply(Shown, Placeholder), Ok(())),
+            (reply(Shown, Hidden), Err(NotAnswerable::Hidden)),
+            (reply(Hidden, Shown), Err(NotAnswerable::Hidden)),
+            (reply(Hidden, Placeholder), Err(NotAnswerable::Hidden)),
+        ];
+        for (answered, judged) in cases {
+            assert_eq!(answered.judge(0), judged, "{answered:?}");
+        }
+    }
+
+    #[test]
+    fn a_comment_with_99_replies_takes_one_more_and_one_with_100_does_not() {
+        for answered in [
+            comment(Shown),
+            reply(Shown, Shown),
+            reply(Shown, Placeholder),
+        ] {
+            assert_eq!(answered.judge(99), Ok(()));
+            assert_eq!(answered.judge(100), Err(NotAnswerable::Full));
+        }
+    }
+
+    #[test]
+    fn a_hidden_comment_is_told_before_a_full_one() {
+        assert_eq!(comment(Hidden).judge(100), Err(NotAnswerable::Hidden));
     }
 }

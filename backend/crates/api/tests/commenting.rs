@@ -274,11 +274,11 @@ async fn the_hundredth_reply_is_written_and_the_next_refused_with_hidden_ones_co
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let replies = with_replies(&pool, &ana, comment, 99).await;
     write_comment_hide(&pool, replies[0]).await;
-    let answer = |answered| write_comment_as(&pool, &ana, SentTo::Comment(answered), "Una más");
+    let reply_to = |answered| write_comment_as(&pool, &ana, SentTo::Comment(answered), "Una más");
 
-    let hundredth = answer(comment).await;
-    let next = answer(comment).await;
-    let next_to_a_reply = answer(replies[1]).await;
+    let hundredth = reply_to(comment).await;
+    let next = reply_to(comment).await;
+    let next_to_a_reply = reply_to(replies[1]).await;
 
     assert!(hundredth.is_ok(), "{hundredth:?}");
     assert_eq!(next, refused(NotWritten::Full));

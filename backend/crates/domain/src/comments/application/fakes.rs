@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use super::ports::{CommentRepository, NewComment, NotWritten, ReplyPlace, SentTo, WrittenComment};
-use crate::comments::{Answered, CommentState, StoredComment};
+use crate::comments::{AnsweredComment, CommentState, StoredComment};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::PostNumber;
@@ -109,7 +109,7 @@ impl InMemoryComments {
             state: kept.state,
         };
         let above = kept.hangs_under.and_then(|above| self.numbered(above));
-        let answered = Answered {
+        let answered = AnsweredComment {
             comment: stored(&kept),
             above: above.as_ref().map(stored),
         };
