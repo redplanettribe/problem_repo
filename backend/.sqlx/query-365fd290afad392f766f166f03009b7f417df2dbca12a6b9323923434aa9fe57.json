@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"replies!\" FROM comments\n           WHERE replies_to = (SELECT id FROM comments WHERE number = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "replies!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "365fd290afad392f766f166f03009b7f417df2dbca12a6b9323923434aa9fe57"
+}

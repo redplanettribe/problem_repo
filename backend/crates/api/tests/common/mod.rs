@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 mod backup;
+mod comments;
 mod images;
 mod logging;
 mod member_rows;
@@ -22,6 +23,8 @@ mod time;
 // A test file that uses nothing of a module leaves its re-export unused.
 #[allow(unused_imports)]
 pub use backup::*;
+#[allow(unused_imports)]
+pub use comments::*;
 #[allow(unused_imports)]
 pub use images::*;
 #[allow(unused_imports)]

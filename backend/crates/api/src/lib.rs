@@ -1,7 +1,7 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `images`, `members`, `problems`, `reports`, `solutions`) hold
-//! only their feature. Shared HTTP plumbing lives in `http`, process wiring in `platform`, and
+//! Feature modules (`comments`, `health`, `images`, `members`, `problems`, `reports`,
+//! `solutions`) hold only their feature. Shared HTTP plumbing lives in `http`, process wiring in `platform`, and
 //! `app` is the single composition root: it defines `AppState` and builds the router. `cleanup`
 //! runs each feature's hourly cleanup, `operator_arguments` reads what several features'
 //! Operator commands are given alike, and `sigv4` signs what several features' adapters ask of
@@ -9,6 +9,7 @@
 
 mod app;
 mod cleanup;
+mod comments;
 mod health;
 mod http;
 mod images;
@@ -23,6 +24,8 @@ mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
+// The repository is for the tests that write a Comment, since no route does yet.
+pub use comments::PgCommentRepository;
 // Which kind of Post a command is about, for `server`, which does not depend on `domain`.
 pub use domain::problems::PostKind;
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
