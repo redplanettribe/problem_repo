@@ -73,7 +73,7 @@ dev: _env _mountpoints
     @echo "Problem 4 is under three Categories and carries six Tags, 12 is under Otro, 16 under none; 'groseria' is a refused Tag."
     @echo "Problem 1 has three Solutions and 5 none; she may undo a statement on 20, and tendera one on 18; Solution 6 is Hidden, hers, 4 is posted by nobody, and her 2 has two Images."
     @echo "Solutions have Categories, Tags and Votes of their own; 12 is under no Category, and 15 was posted together with Problem 26; she voted for 4, 12 and 20."
-    @echo "Problem 1 and Solution 2 have Comments in every state, hers Hidden on 1; Problem 4 has more than a page of them, and Problem 11 one with 100 Replies. No page shows them yet."
+    @echo "Problem 1 and Solution 2 have Comments in every state, hers Hidden on 1; Problem 4 has more than a page of them, and Problem 11 one with 100 Replies; /problemas/4/comentarios/48 leads to its second page."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":

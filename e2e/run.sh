@@ -74,6 +74,9 @@
 # hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
 # ones, as the hourly cleanup does after a day.
 #
+# The threads of Comments are read logged out from the seed's, tendera having an Avatar for one read,
+# and the address of a Comment is followed into its page.
+#
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
 # searched for by its poster once before it is Hidden and once after, and the Solution the run
@@ -359,9 +362,9 @@ expect_member_header() {
     local body="${E2E_BODY}" letter="${member:0:1}"
     local control="<summary class=\"member-menu-control\"><span class=\"visually-hidden\">${member}</span>"
     if [[ -n "$2" ]]; then
-        control+="<img class=\"member-menu-avatar\" src=\"$2\" alt=\"\" width=\"256\" height=\"256\"/></summary>"
+        control+="<img class=\"avatar-circle\" src=\"$2\" alt=\"\" width=\"256\" height=\"256\"/></summary>"
     else
-        control+="<span class=\"member-menu-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
+        control+="<span class=\"avatar-circle avatar-circle-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
     fi
     look_within '<header class="site-header">' '</header>' 'site header'
     local row="${E2E_BODY%%<details*}"
@@ -933,6 +936,116 @@ done
 [[ "${E2E_BODY}" == *"${E2E_URL}/soluciones/3-paradas-de-quito</loc>"$'\n'"<lastmod>2026-12-13T15:30:00Z</lastmod>"* ]] ||
     fail "/sitemap.xml does not say when Solution 3 last changed"
 [[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
+pass
+
+# The threads of Comments the seed adds: on the Problem 1 and the Solution 2, both vecina's, one of
+# each state; on the Problem 4, 23 Comments, 27 to 49, so a second page of 3; and none on the
+# Problem 5 nor on the Solution 3.
+COMMENTED_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
+COMMENTED_SOLUTION="/soluciones/2-buses-en-vivo"
+
+# Narrows the page fetched last to the Comment numbered $1, without the Replies under it.
+look_within_comment() {
+    look_within "<li id=\"comentario-$1\">" '</div>' "Comment $1"
+}
+
+# The address $1 answers $2, a redirect, to exactly $3, its fragment included.
+expect_redirect() {
+    request GET "$1"
+    [[ "${E2E_STATUS}" == "$2" && "$(location_path "${E2E_LOCATION}")" == "$3" ]] ||
+        fail "$1 answered ${E2E_STATUS} to \"${E2E_LOCATION}\", not $2 to $3"
+}
+
+# The numbers of the Comments directly under the Post on the page fetched last, on one line.
+comments_shown() {
+    grep -oE '<li id="comentario-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' | paste -sd ' ' -
+}
+
+check "the thread stands under the Solutions of a Problem, and under the block for another Problem of a Solution, above the links at the foot"
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_BODY}" == *'id="proponer"'*'<section class="comment-thread" id="comentarios"'*'class="post-actions"'* ]] ||
+    fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
+open_page "${COMMENTED_SOLUTION}"
+[[ "${E2E_BODY}" == *'id="otro-problema"'*'<section class="comment-thread" id="comentarios"'*'class="post-actions"'* ]] ||
+    fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
+pass
+
+check "a Post with no Comments shows no thread"
+for page in /problemas/5 /soluciones/3; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'comment-thread'* && "${E2E_BODY}" != *'id="comentarios"'* ]] || fail "${E2E_PAGE} shows a thread"
+done
+pass
+
+check "a Comment shows who wrote it, with their Avatar or their letter, its date as a link to it, its last edit and its links"
+# The seed gives nobody an Avatar in this stack, which has no pictures: tendera has one for this read.
+run_sql "UPDATE members SET avatar_key = repeat('e2', 16) WHERE username = 'tendera'" "giving tendera an Avatar"
+open_page "${COMMENTED_PROBLEM}"
+run_sql "UPDATE members SET avatar_key = NULL WHERE username = 'tendera'" "taking tendera's Avatar back"
+page="${E2E_BODY}"
+look_within_comment 1
+expect_page '<a class="comment-member" href="/miembros/tendera"><img class="avatar-circle" loading="lazy" src="/api/v1/avatars/'"$(printf 'e2%.0s' {1..16})"'.jpg" alt=""' "tendera's Avatar, loaded lazily, in the link to her Public page"
+expect_page '<span>tendera</span></a>' 'Username tendera'
+expect_page "<a href=\"${COMMENTED_PROBLEM}#comentario-1\"><time dateTime=\"2026-12-14T" 'date as a link to the Comment'
+[[ "${E2E_BODY}" != *'Publicó este problema'* && "${E2E_BODY}" != *'editado'* ]] || fail "Comment 1 is marked as the poster's or as edited"
+E2E_BODY="${page}"
+look_within '<ol class="replies">' '</ol>' 'Replies to Comment 1'
+look_within_comment 3
+expect_page '<a class="comment-member" href="/miembros/vecina"><span class="avatar-circle avatar-circle-letter" aria-hidden="true">V</span><span>vecina</span></a>' "vecina's letter and Username"
+expect_page '>Publicó este problema</span>' 'label of whoever posted the Problem'
+E2E_BODY="${page}"
+look_within_comment 4
+expect_page '<span>alguien que dejó el sitio</span>' 'line of a Comment posted by nobody'
+[[ "${E2E_BODY}" != *'avatar-circle'* && "${E2E_BODY}" != *'/miembros/'* && "${E2E_BODY}" != *'Publicó'* ]] ||
+    fail "Comment 4, posted by nobody, shows an Avatar, a Public page or a label"
+E2E_BODY="${page}"
+look_within_comment 5
+expect_page 'editado el <time dateTime="2026-12-14T' 'date of the last edit'
+E2E_BODY="${page}"
+look_within_comment 6
+expect_outside_link https://horarios.example.org/quito https://horarios.example.org/quito
+expect_outside_link https://paradas.example.org/lista https://paradas.example.org/lista
+expect_page '</a>, pero nadie los actualiza.</p><p>Los vecinos' 'two paragraphs, the comma outside the link'
+open_page "${COMMENTED_SOLUTION}"
+look_within_comment 16
+expect_page '>Publicó esta solución</span>' 'label of whoever posted the Solution'
+pass
+
+check "the second page of a long thread is reached by its link, a page past the last leads to the last, and each names the Post's address as canonical"
+open_page /problemas/4
+long_thread="${E2E_PAGE}"
+[[ "$(comments_shown)" == "$(seq -s ' ' 27 46)" ]] || fail "${E2E_PAGE} shows the Comments $(comments_shown)"
+[[ "$(canonical)" == "${site_origin}${long_thread}" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_page 'Página 1 de 2' 'line "Página 1 de 2"'
+expect_page "<a class=\"page-links-next\" href=\"${long_thread}?pagina=2#comentarios\">" 'link to the second page'
+open_page "${long_thread}?pagina=2"
+[[ "$(comments_shown)" == "47 48 49" ]] || fail "${E2E_PAGE} shows the Comments $(comments_shown)"
+[[ "$(canonical)" == "${site_origin}${long_thread}" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_page "<a class=\"page-links-previous\" href=\"${long_thread}#comentarios\">" 'link to the first page'
+expect_page "<a href=\"${long_thread}?pagina=2#comentario-48\"><time" 'date of Comment 48 as a link to it on its page'
+expect_redirect "${long_thread}?pagina=9" 307 "${long_thread}?pagina=2"
+expect_redirect "${COMMENTED_SOLUTION}?pagina=2" 307 "${COMMENTED_SOLUTION}"
+request GET "${long_thread}?pagina=0"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${long_thread}?pagina=0 answered ${E2E_STATUS}, not 404"
+pass
+
+check "a Comment's address leads for now to its page of the thread, for good to the right Post when it names another, and answers 404 for no Comment"
+expect_redirect /problemas/4/comentarios/48 307 "${long_thread}?pagina=2#comentario-48"
+expect_redirect "${long_thread}/comentarios/27" 307 "${long_thread}#comentario-27"
+expect_redirect /problemas/1/comentarios/3 307 "${COMMENTED_PROBLEM}#comentario-3"
+expect_redirect /soluciones/2/comentarios/16 307 "${COMMENTED_SOLUTION}#comentario-16"
+expect_redirect /problemas/1/comentarios/48 308 "${long_thread}/comentarios/48"
+# The Solution 4 and the Problem 4 are not the same Post.
+expect_redirect /soluciones/4/comentarios/48 308 "${long_thread}/comentarios/48"
+expect_redirect /problemas/2/comentarios/16 308 "${COMMENTED_SOLUTION}/comentarios/16"
+for page in /problemas/4/comentarios/999999999 /soluciones/2/comentarios/999999999 /problemas/4/comentarios/048 \
+    /problemas/4/comentarios/48-a /problemas/no-hay/comentarios/48 /problemas/1/comentarios/10; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+open_page /soluciones/4/comentarios/48
+[[ "${E2E_PAGE}" == "${long_thread}?pagina=2#comentario-48" ]] || fail "Comment 48's address landed on ${E2E_PAGE}"
+expect_page '<li id="comentario-48">' 'Comment 48'
 pass
 
 # Narrows a list of Solutions fetched last to the card of the one numbered $1.

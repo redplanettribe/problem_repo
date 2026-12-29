@@ -519,6 +519,12 @@
     "askForIt": "Si es algo que hace falta en tu comunidad, publica el Problema: desde su página, cualquiera puede proponer una Solución.",
     "post": "Publicar un Problema"
   },
+  "CommentThread": {
+    "title": "{count, plural, one {# comentario} other {# comentarios}}",
+    "postedByNobody": "alguien que dejó el sitio",
+    "byThePoster": "{post, select, problem {Publicó este problema} other {Publicó esta solución}}",
+    "editedOn": "editado el <time>{date}</time>"
+  },
   "PageLinks": {
     "label": "Páginas",
     "previous": "← Anterior",

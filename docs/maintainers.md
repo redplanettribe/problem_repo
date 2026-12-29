@@ -266,7 +266,7 @@ A database backup restored later loses the merges made after it was taken: merge
 
 ### A bad Avatar
 
-An **Avatar** shows on its **Member's** **Public page**, which has no report form ([ADR 0021](adr/0021-a-members-public-page-lives-at-their-folded-username-and-is-not-indexed.md)), so a bad one reaches the **Operator** by email.
+An **Avatar** shows on its **Member's** **Public page** and beside their **Comments**, and the page has no report form ([ADR 0021](adr/0021-a-members-public-page-lives-at-their-folded-username-and-is-not-indexed.md)), so a bad one reaches the **Operator** by email.
 Remove it, in the production container:
 
 ```sh
