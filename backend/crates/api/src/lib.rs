@@ -24,8 +24,7 @@ mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
-// The repository is for the tests that write a Comment, and remove one as its Member, since no
-// route does yet.
+// The repository is for the tests that arrange a Comment, or ask its use cases without a page.
 pub use comments::{
     CommentCommandError, CommentRemovals, CommentToHide, CommentToRemove, CommentToUnhide,
     PgCommentRepository, ReapplyCommentRemovalsError, UnreadableCommentCommand,

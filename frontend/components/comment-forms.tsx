@@ -269,13 +269,13 @@ const reminder = cache(async () => {
   );
 });
 
-// Which page of the thread a form stands on, where a refusal leads back.
+// Which page of the thread a form was reached from, for the API to lead back to.
 function PageOfTheForm({ page }: { page: number }) {
   return <input type="hidden" name="page" value={page} />;
 }
 
 /**
- * What every form about a Comment holds: why the text was refused, the text, the reminder and the
+ * What every form that writes or edits a Comment holds: why the text was refused, the text, the reminder and the
  * button. The browser itself posts them to the Rust API, which answers 303 to the Comment or back to
  * the form with why.
  */

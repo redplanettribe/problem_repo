@@ -1,6 +1,6 @@
 //! What writing a **Comment** and a **Reply**, editing one and removing one leaves in the logs, done,
-//! refused and failed, through the router and the same subscriber the `backend` binary installs, writing to a buffer: never its
-//! text nor a **Username**.
+//! refused and failed, through the router and the same subscriber the `backend` binary installs,
+//! writing to a buffer: never its text nor a **Username**.
 //!
 //! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
