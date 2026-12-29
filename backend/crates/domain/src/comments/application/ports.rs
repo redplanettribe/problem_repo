@@ -191,9 +191,9 @@ pub trait CommentRepository {
     ) -> Result<CommentRemoving, RepositoryError>;
 
     /// Records `hiding` on the **Comment** numbered `number` and on the **Replies** that
-    /// [`CommentToHide::replies_to_hide`](crate::comments::CommentToHide::replies_to_hide) says,
+    /// [`CommentWithStates::replies_to_hide`](crate::comments::CommentWithStates::replies_to_hide) says,
     /// each of these marked as **Hidden** together with it, and answers how many those are. One
-    /// step, under the locks of [`Self::write`], so that a **Reply** written at the same moment is
+    /// step, under the locks of [`Self::write`] but the **Member's**, since it names nobody, so that a **Reply** written at the same moment is
     /// either there or refused. The **Post** may be **Hidden** itself.
     async fn hide(
         &self,
@@ -204,8 +204,9 @@ pub trait CommentRepository {
 
     /// Clears what was recorded when the **Comment** numbered `number` was **Hidden**, and on the
     /// **Replies** that
-    /// [`CommentToHide::replies_to_show`](crate::comments::CommentToHide::replies_to_show) says, in
-    /// one step under the same locks.
+    /// [`CommentWithStates::replies_to_show`](crate::comments::CommentWithStates::replies_to_show) says, in
+    /// one step under the same locks. A **Reply** left **Hidden** under it is from then on **Hidden**
+    /// for its own reason, no longer together with it.
     async fn unhide(
         &self,
         number: i64,

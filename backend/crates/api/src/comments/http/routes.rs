@@ -263,7 +263,7 @@ fn page_asked_for(
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
 }
 
-/// The page `page` of the thread of `post` for `reader`, who sees the **Post**, which `post_posted_by` posted.
+/// The page `page` of the thread of `post`, which `reader` sees and `post_posted_by` posted.
 async fn thread(
     pool: &PgPool,
     post: PostId,

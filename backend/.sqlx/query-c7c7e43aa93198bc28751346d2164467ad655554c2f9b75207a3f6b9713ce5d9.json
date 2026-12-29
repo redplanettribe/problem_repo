@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE comments SET hidden_with_comment = false\n                 WHERE hidden_with_comment\n                   AND replies_to = (SELECT id FROM comments WHERE number = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7c7e43aa93198bc28751346d2164467ad655554c2f9b75207a3f6b9713ce5d9"
+}

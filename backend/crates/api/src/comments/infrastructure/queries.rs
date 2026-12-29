@@ -113,7 +113,7 @@ pub async fn thread_page(
     ))
     .fetch_all(pool)
     .await?;
-    // Of a Comment the reader may not read, no column but its number leaves the database.
+    // Of a Comment the reader may not read, no text, name, Avatar or date leaves the database.
     let rows = visible_comments!(to reader, query_as!(
         ThreadRow,
         r#"SELECT comments.id, comments.number, comments.replies_to,

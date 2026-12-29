@@ -16,8 +16,8 @@ pub enum UnhideCommentError {
 /// A maintainer shows the **Hidden** **Comment** numbered `number`, a **Reply** or not, again, so a
 /// mistaken **Report** costs nothing (spec #480, "Commands"; ADR 0022): when, why and the note are
 /// cleared. With [`Reach::WithReplies`] so they are on each **Reply** **Hidden** together with it,
-/// and never on one **Hidden** for its own reason. Alone, those stay **Hidden**, and each can be
-/// shown by its own number.
+/// and never on one **Hidden** for its own reason. Alone, those stay **Hidden**, from then on each
+/// for its own reason, and each can be shown by its own number.
 ///
 /// Answers what had been recorded when it was hidden and how many **Replies** came back with it, for
 /// the maintainer's log.
@@ -93,6 +93,18 @@ mod tests {
             block_on(unhide_comment(&comments, reply, Reach::Alone)).unwrap();
         }
         assert_eq!(states(&comments), [Shown, Shown, Shown]);
+    }
+
+    #[test]
+    fn a_reply_left_hidden_does_not_come_back_with_a_later_hide_of_the_comment() {
+        let comments = hidden_together();
+        block_on(unhide_comment(&comments, 1, Reach::Alone)).unwrap();
+        block_on(hide_comment(&comments, 1, Reach::Alone, &hiding())).unwrap();
+
+        let shown = block_on(unhide_comment(&comments, 1, Reach::WithReplies)).unwrap();
+
+        assert_eq!(shown.replies, 0);
+        assert_eq!(states(&comments), [Shown, Hidden, Hidden]);
     }
 
     #[test]

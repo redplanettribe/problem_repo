@@ -460,7 +460,7 @@ It leaves the thread's count of **Comments**, still counts toward its **Member's
 - **`hide --with-replies`** hides them too, with the same reason and note; one that was already **Hidden** keeps its own.
   To hide the **Replies** of a **Comment** that is already **Hidden**, hide each by its own number.
 - **`unhide --with-replies`** shows the **Replies** that were **Hidden** together with the **Comment**, and never one **Hidden** for its own reason.
-  After an `unhide` without it, show each **Reply** by its own number.
+  An `unhide` without it leaves them **Hidden**, each from then on for its own reason: show each by its own number.
 
 It adds nothing for a **Reply**, which has none under it.
 

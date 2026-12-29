@@ -3,8 +3,8 @@
 //! and the records in `removed_comments` (ADR 0022).
 
 use domain::comments::{
-    CommentRemovalRecord, CommentState, CommentToHide, CommentToRecord, CommentWithReplies,
-    ReplyToHide, StoredComment,
+    CommentRemovalRecord, CommentState, CommentToRecord, CommentWithReplies, CommentWithStates,
+    ReplyState, StoredComment,
 };
 use domain::members::MemberId;
 use domain::problems::{Hiding, PostNumber};
@@ -99,13 +99,13 @@ impl LockedWithReplies {
     }
 
     /// The rows as the `domain` crate judges a hide of any of them, or showing it again.
-    pub fn to_hide(&self) -> CommentToHide {
-        CommentToHide {
+    pub fn states(&self) -> CommentWithStates {
+        CommentWithStates {
             comment: self.comment.stored(),
             replies: self
                 .replies
                 .iter()
-                .map(|reply| ReplyToHide {
+                .map(|reply| ReplyState {
                     reply: reply.stored(),
                     hidden_with_comment: reply.hidden_with_comment,
                 })

@@ -22,8 +22,8 @@
 //! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide`,
 //! `unhide`, `remove`, `removals` and `reapply-removals` do for a **Solution** what the `problem`
 //! ones do, and `backend solution stop-addressing` deletes the statement that one addresses a
-//! **Problem** (spec #333), and `backend comment hide`, `unhide` and `remove` do the same for a
-//! **Comment**, with its **Replies** when asked (spec #480).
+//! **Problem** (spec #333), and `backend comment hide`, `unhide` and `remove` hide a **Comment**,
+//! show it again and erase it, with its **Replies** when asked (spec #480).
 
 use std::io::Write;
 use std::net::SocketAddr;

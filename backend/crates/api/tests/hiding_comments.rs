@@ -108,7 +108,14 @@ async fn without_replies_each_command_leaves_them_as_they_are(pool: PgPool) {
         .await
         .unwrap();
     unhide_comment_by_command(&pool, comment).await.unwrap();
-    assert_eq!(hidden(&pool).await, [row(reply, "spam", true)]);
+    // Left so on purpose, it no longer comes back with a later hide of the Comment.
+    let left_hidden = [row(reply, "spam", false)];
+    assert_eq!(hidden(&pool).await, left_hidden);
+    hide_comment_by_command(&pool, comment).await.unwrap();
+    unhide_comment_with_replies_by_command(&pool, comment)
+        .await
+        .unwrap();
+    assert_eq!(hidden(&pool).await, left_hidden);
     // It is shown by its own number, as any other.
     unhide_comment_by_command(&pool, reply).await.unwrap();
     assert_eq!(hidden(&pool).await, []);

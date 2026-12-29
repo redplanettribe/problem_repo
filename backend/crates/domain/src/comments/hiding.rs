@@ -13,7 +13,7 @@ pub enum Reach {
 
 /// A **Reply**, as a hide is judged with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReplyToHide {
+pub struct ReplyState {
     pub reply: StoredComment,
     /// Whether it was **Hidden** together with the **Comment** above it, not for its own reason.
     pub hidden_with_comment: bool,
@@ -22,9 +22,9 @@ pub struct ReplyToHide {
 /// A **Comment** directly under a **Post**, or the placeholder in its place, with the **Replies**
 /// under it: the rows that hiding any of them, or showing it again, is judged with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommentToHide {
+pub struct CommentWithStates {
     pub comment: StoredComment,
-    pub replies: Vec<ReplyToHide>,
+    pub replies: Vec<ReplyState>,
 }
 
 /// Why a **Comment** cannot be hidden.
@@ -49,7 +49,7 @@ pub enum NotShowable {
     NotHidden,
 }
 
-impl CommentToHide {
+impl CommentWithStates {
     /// The numbers of the **Replies** that are hidden together with the one numbered `number`: with
     /// [`Reach::WithReplies`], those not **Hidden** yet, since one that is keeps its own reason. A
     /// **Reply** has none under it, so it is hidden alone either way.
@@ -95,7 +95,7 @@ impl CommentToHide {
         &self,
         number: i64,
         reach: Reach,
-        takes: impl Fn(&ReplyToHide) -> bool,
+        takes: impl Fn(&ReplyState) -> bool,
     ) -> Vec<i64> {
         if reach == Reach::Alone || number != self.comment.number {
             return Vec::new();
@@ -113,12 +113,12 @@ mod tests {
 
     /// The **Comment** numbered 4 in `state`, over a **Reply** in view, one **Hidden** for its own
     /// reason and one **Hidden** together with it: 7, 8 and 9.
-    fn comment(state: CommentState) -> CommentToHide {
-        let reply = |number, state, hidden_with_comment| ReplyToHide {
+    fn comment(state: CommentState) -> CommentWithStates {
+        let reply = |number, state, hidden_with_comment| ReplyState {
             reply: StoredComment { number, state },
             hidden_with_comment,
         };
-        CommentToHide {
+        CommentWithStates {
             comment: StoredComment { number: 4, state },
             replies: vec![
                 reply(7, Shown, false),
@@ -149,13 +149,13 @@ mod tests {
     #[test]
     fn what_is_hidden_already_what_is_shown_and_what_is_no_comment_are_refused() {
         for reach in [Alone, WithReplies] {
-            let hide = |rows: CommentToHide, number| rows.replies_to_hide(number, reach);
+            let hide = |rows: CommentWithStates, number| rows.replies_to_hide(number, reach);
             assert_eq!(hide(comment(Hidden), 4), Err(NotHideable::AlreadyHidden));
             assert_eq!(hide(comment(Shown), 8), Err(NotHideable::AlreadyHidden));
             assert_eq!(hide(comment(Placeholder), 4), Err(NotHideable::NoComment));
             assert_eq!(hide(comment(Shown), 5), Err(NotHideable::NoComment));
 
-            let show = |rows: CommentToHide, number| rows.replies_to_show(number, reach);
+            let show = |rows: CommentWithStates, number| rows.replies_to_show(number, reach);
             assert_eq!(show(comment(Shown), 4), Err(NotShowable::NotHidden));
             assert_eq!(show(comment(Hidden), 7), Err(NotShowable::NotHidden));
             assert_eq!(show(comment(Placeholder), 4), Err(NotShowable::NoComment));

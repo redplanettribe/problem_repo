@@ -1,8 +1,8 @@
 //! The dev seed's sample **Comments** (spec #480, "Local stack and docs"; story 47), on a freshly
 //! migrated Postgres per test: a thread under a **Problem** and one under a **Solution** in every
 //! state, a thread longer than a page, a **Comment** with 100 **Replies**, each text as the site
-//! would store it, and that seeding again changes nothing. Read from the rows: no route answers a
-//! thread yet.
+//! would store it, and that seeding again changes nothing. Read from the rows,
+//! which hold more than any reader is shown.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

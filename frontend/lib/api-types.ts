@@ -3244,8 +3244,8 @@ export interface components {
             page: number;
             /**
              * Format: int64
-             * @description How many pages the thread has for the person asking, and so which one is the last. A thread with no
-             *     **Comments** has one, which is empty.
+             * @description How many pages the thread has for the person asking, and so which one is the last. A thread
+             *     with no **Comments** has one, which is empty.
              */
             totalPages: number;
         };

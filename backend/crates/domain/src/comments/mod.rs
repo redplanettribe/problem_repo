@@ -10,7 +10,7 @@ mod reply;
 mod text_piece;
 
 pub use comment_text::{CommentText, CommentTextError};
-pub use hiding::{CommentToHide, NotHideable, NotShowable, Reach, ReplyToHide};
+pub use hiding::{CommentWithStates, NotHideable, NotShowable, Reach, ReplyState};
 pub use limits::{COMMENT_CAPS, COMMENT_FORM_CAPS};
 pub use removal::{CommentRemovalRecord, CommentToRecord, CommentWithReplies, LeftBehind};
 pub use reply::{

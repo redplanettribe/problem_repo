@@ -141,7 +141,7 @@ impl CommentRepository for PgCommentRepository<'_> {
             let Some((_, rows)) = lock_around(&mut transaction, number).await? else {
                 return Ok(Err(NotHideable::NoComment));
             };
-            let replies = match rows.to_hide().replies_to_hide(number, reach) {
+            let replies = match rows.states().replies_to_hide(number, reach) {
                 Ok(replies) => replies,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -177,7 +177,7 @@ impl CommentRepository for PgCommentRepository<'_> {
             let Some((_, rows)) = lock_around(&mut transaction, number).await? else {
                 return Ok(Err(NotShowable::NoComment));
             };
-            let replies = match rows.to_hide().replies_to_show(number, reach) {
+            let replies = match rows.states().replies_to_show(number, reach) {
                 Ok(replies) => replies,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -195,6 +195,16 @@ impl CommentRepository for PgCommentRepository<'_> {
                  WHERE number = $1 OR number = ANY($2)",
                 number,
                 &replies,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            // A Reply left Hidden was left so on purpose, so a later hide of the Comment, for
+            // another reason, must not bring it back when that one ends.
+            sqlx::query!(
+                "UPDATE comments SET hidden_with_comment = false
+                 WHERE hidden_with_comment
+                   AND replies_to = (SELECT id FROM comments WHERE number = $1)",
+                number,
             )
             .execute(&mut *transaction)
             .await?;

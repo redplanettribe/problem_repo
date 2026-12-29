@@ -12,8 +12,8 @@ use super::ports::{
     RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use crate::comments::{
-    AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToHide,
-    CommentToRecord, CommentWithReplies, NotHideable, NotShowable, Reach, ReplyToHide,
+    AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
+    CommentWithReplies, CommentWithStates, NotHideable, NotShowable, Reach, ReplyState,
     StoredComment,
 };
 use crate::members::application::RepositoryError;
@@ -128,7 +128,7 @@ impl InMemoryComments {
     }
 
     /// The one numbered `number` or the one above it, with its **Replies**, as a hide is judged.
-    fn to_hide(&self, number: i64) -> Option<CommentToHide> {
+    fn states(&self, number: i64) -> Option<CommentWithStates> {
         let kept = self.numbered(number)?;
         let comment = self.numbered(kept.hangs_under.unwrap_or(number))?;
         let stored = |kept: &KeptComment| StoredComment {
@@ -139,10 +139,10 @@ impl InMemoryComments {
         let replies = comments
             .iter()
             .filter(|reply| reply.hangs_under == Some(comment.number));
-        Some(CommentToHide {
+        Some(CommentWithStates {
             comment: stored(&comment),
             replies: replies
-                .map(|reply| ReplyToHide {
+                .map(|reply| ReplyState {
                     reply: stored(reply),
                     hidden_with_comment: reply.hide.as_ref().is_some_and(|hide| hide.with_comment),
                 })
@@ -425,7 +425,7 @@ impl CommentRepository for InMemoryComments {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        let Some(rows) = self.to_hide(number) else {
+        let Some(rows) = self.states(number) else {
             return Ok(Err(NotHideable::NoComment));
         };
         let replies = match rows.replies_to_hide(number, reach) {
@@ -449,7 +449,7 @@ impl CommentRepository for InMemoryComments {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        let Some(rows) = self.to_hide(number) else {
+        let Some(rows) = self.states(number) else {
             return Ok(Err(NotShowable::NoComment));
         };
         let replies = match rows.replies_to_show(number, reach) {
@@ -461,6 +461,10 @@ impl CommentRepository for InMemoryComments {
             if kept.number == number || replies.contains(&kept.number) {
                 kept.state = CommentState::Shown;
                 kept.hide = None;
+            } else if kept.hangs_under == Some(number)
+                && let Some(hide) = &mut kept.hide
+            {
+                hide.with_comment = false;
             }
         }
         Ok(Ok(CommentShownAgain {

@@ -25,8 +25,8 @@ pub struct ThreadPageResponse {
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
     pub page: u32,
-    /// How many pages the thread has for the person asking, and so which one is the last. A thread with no
-    /// **Comments** has one, which is empty.
+    /// How many pages the thread has for the person asking, and so which one is the last. A thread
+    /// with no **Comments** has one, which is empty.
     #[schema(minimum = 1)]
     pub total_pages: i64,
     /// How many **Comments** the thread holds across every page, **Replies** included, as everyone

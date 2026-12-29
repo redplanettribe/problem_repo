@@ -7119,7 +7119,7 @@
           "totalPages": {
             "type": "integer",
             "format": "int64",
-            "description": "How many pages the thread has for the person asking, and so which one is the last. A thread with no\n**Comments** has one, which is empty.",
+            "description": "How many pages the thread has for the person asking, and so which one is the last. A thread\nwith no **Comments** has one, which is empty.",
             "minimum": 1
           }
         }
