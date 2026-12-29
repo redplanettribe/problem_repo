@@ -741,7 +741,7 @@
       },
       "operator": {
         "title": "Quién responde por tus datos",
-        "body": "<p>Red Planet Tribe opera Problem Repository y responde por tus datos personales. La ley lo llama «responsable del tratamiento».</p><ul><li>Correo: <contact>{email}</contact></li><li>Dirección del domicilio legal: <pending>pendiente, la publicaremos aquí antes de que se pueda entrar al sitio</pending></li><li>Teléfono: <pending>pendiente, lo publicaremos aquí antes de que se pueda entrar al sitio</pending></li></ul>"
+        "body": "<p>Red Planet Tribe opera Problem Repository y responde por tus datos personales. La ley lo llama «responsable del tratamiento».</p><ul><li>Persona de contacto: {contactName}</li><li>Correo: <contact>{email}</contact></li><li>Dirección del domicilio legal: <pending>pendiente, la publicaremos aquí antes de que se pueda entrar al sitio</pending></li><li>Teléfono: <telephone>{phone}</telephone></li></ul>"
       },
       "officer": {
         "title": "Delegado de protección de datos",

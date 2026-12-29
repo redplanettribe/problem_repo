@@ -3,13 +3,17 @@ import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { OPERATOR_EMAIL } from "@/lib/operator";
+import {
+  OPERATOR_CONTACT_NAME,
+  OPERATOR_EMAIL,
+  OPERATOR_PHONE,
+} from "@/lib/operator";
 
 // The day this text took effect. A change that only fixes wording moves this date; a material
 // change (a new purpose, kind of data or recipient) also bumps the consent version the API
 // holds, in the same pull request (ADR 0014; CONTRIBUTING.md, "Changing the Privacy notice").
 // This page never sends a Member to the re-consent page: it is what they are asked to accept.
-const EFFECTIVE_FROM = "2026-12-18";
+const EFFECTIVE_FROM = "2026-12-28";
 
 const AUTHORITY_URL = "https://spdp.gob.ec";
 
@@ -38,6 +42,8 @@ const ARTICLE_12_ITEMS = [
 // What the tags in the catalogue's rich text become.
 const richText = {
   email: OPERATOR_EMAIL,
+  contactName: OPERATOR_CONTACT_NAME,
+  phone: OPERATOR_PHONE,
   p: (chunks: ReactNode) => <p>{chunks}</p>,
   ul: (chunks: ReactNode) => <ul>{chunks}</ul>,
   li: (chunks: ReactNode) => <li>{chunks}</li>,
@@ -45,6 +51,9 @@ const richText = {
   code: (chunks: ReactNode) => <code>{chunks}</code>,
   contact: (chunks: ReactNode) => (
     <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+  ),
+  telephone: (chunks: ReactNode) => (
+    <a href={`tel:${OPERATOR_PHONE}`}>{chunks}</a>
   ),
   authority: (chunks: ReactNode) => <a href={AUTHORITY_URL}>{chunks}</a>,
   rules: (chunks: ReactNode) => <Link href="/normas">{chunks}</Link>,
