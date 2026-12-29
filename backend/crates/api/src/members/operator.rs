@@ -249,8 +249,9 @@ pub async fn block_by_username(
 /// Lifts the block of the **Member** known by `username`, in any capitals or accents, so a
 /// mistake costs nothing (spec #202). Answers the id the Member has, for the log.
 ///
-/// A post the block hid stays **Hidden**: a maintainer shows each one that deserves it with
-/// `backend problem unhide` or `backend solution unhide`.
+/// A post or a **Comment** the block hid stays **Hidden**: a maintainer shows each one that
+/// deserves it with `backend problem unhide`, `backend solution unhide` or
+/// `backend comment unhide`.
 ///
 /// # Errors
 ///

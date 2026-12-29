@@ -353,6 +353,7 @@ The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-
 The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post one until the window rolls over, while reading and **Reports** stay open.
 **Solutions** have the same two caps, counted apart, and their email is "El sitio llegó a su límite de soluciones": either kind can close while the other stays open, and saying that a **Solution** already on the site addresses a **Problem** stays open too.
 The email is sent once per cap reached, and nothing is lost if it fails.
+**Comments**, **Replies** included, have caps of their own: 200 an hour and 600 a day across the site, under **Posts** of both kinds together, and their email is "El sitio llegó a su límite de comentarios".
 If the flood is abuse, hide what should not be there and block who posted it, as below.
 
 Two more limits are each **Member's** alone, so neither closes the site nor emails the **Operator**:

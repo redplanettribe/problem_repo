@@ -126,8 +126,9 @@ fn no_route_writes_edits_or_removes_a_comment() {
     let about_comments: Vec<_> = operations
         .filter(|(path, method, operation)| {
             let form = &operation["requestBody"]["content"];
-            let named = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
-            *method != "get" && (named.contains("comment") || named.contains("repl"))
+            let searched = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
+            let mut words = ["comment", "reply", "replies"].iter();
+            *method != "get" && words.any(|word| searched.contains(word))
         })
         .map(|(path, method, _)| (method, path))
         .collect();
