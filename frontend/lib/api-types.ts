@@ -131,6 +131,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member removes a Comment they posted, a Reply or not, which is erased at once, then the
+         *     browser is sent back to the thread.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here, so every answer but
+         *     a malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports
+         *     about it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other
+         *     Members' words and stay, under a place that says only that a Comment was removed; that place goes
+         *     with its last Reply. A record with none of the text is kept, so its number is never given again.
+         *     Neither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member
+         *     and one on an older consent remove too.
+         *
+         *     The Comment was removed, or this Member removed it a moment before, as when the button is pressed
+         *     twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
+         *     last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
+         *     `SolutionPageNotice`. It is the home page, `/`, when the Member sees no such Post, as when somebody
+         *     else's was Hidden.
+         *
+         *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+         *     it. No Comment this Member posted has the number, as when someone else posted it, whoever posted the
+         *     Post included, or it was removed long enough ago that its record no longer names them:
+         *     `/comentarios/<number>`, which renders the `404` page. Nothing changes on either.
+         */
+        post: operations["removeComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{number}/replies": {
         parameters: {
             query?: never;
@@ -2025,7 +2063,7 @@ export interface components {
             postedBy: components["schemas"]["PostedBy"] | null;
             /**
              * @description Whether the person asking is that **Member**; false when nobody is logged in. Only its own
-             *     **Member** edits it, while neither it nor its **Post** is **Hidden**.
+             *     **Member** edits it, while neither it nor its **Post** is **Hidden**, and removes it, always.
              */
             postedByMe: boolean;
             /**
@@ -2068,10 +2106,23 @@ export interface components {
             text?: string;
         };
         /**
-         * @description What was done to a **Comment** just before the browser was sent to it.
+         * @description What was done to a **Comment** just before the browser was sent to it, or to the thread it was in.
          * @enum {string}
          */
-        CommentNoticeCode: "comentario-publicado" | "respuesta-publicada" | "comentario-editado";
+        CommentNoticeCode: "comentario-publicado" | "respuesta-publicada" | "comentario-editado" | "comentario-eliminado";
+        /**
+         * @description What the confirmation page of removing a **Comment**, a **Reply** or not, posts: the thread that
+         *     "Eliminar" was pressed in, since a **Comment** already removed no longer tells it.
+         */
+        CommentRemovalForm: {
+            /** @description The page of that thread, read as that of `CommentForm`. */
+            page?: string;
+            /**
+             * @description The **Post** of that thread, `problem-<number>` or `solution-<number>`. It only says where to
+             *     go next: the number in the path is what is removed.
+             */
+            post?: string;
+        };
         /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
         CommentedPost: {
             kind: components["schemas"]["PostKind"];
@@ -3777,6 +3828,69 @@ export interface operations {
         };
         responses: {
             /** @description The edit was saved, or changed nothing, and `Location` is the Comment's place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, or the `404` page. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentRemovalForm"];
+            };
+        };
+        responses: {
+            /** @description The Comment was removed, or already was by this Member, and `Location` is the thread with an `aviso`, or the home page; or nothing changed and `Location` is the login page or the `404` one. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

@@ -110,7 +110,7 @@ impl From<CommentTextError> for CommentEditPageError {
     }
 }
 
-/// What was done to a **Comment** just before the browser was sent to it.
+/// What was done to a **Comment** just before the browser was sent to it, or to the thread it was in.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum CommentNoticeCode {
     /// The **Member** wrote it directly under the **Post**, or the same one within the last 10
@@ -123,4 +123,8 @@ pub enum CommentNoticeCode {
     /// The **Member** saved its edit form, whether or not it changed anything; a **Reply** too.
     #[serde(rename = "comentario-editado")]
     Edited,
+    /// The **Member** removed it, now or by an earlier press; a **Reply** too. The thread it stood in
+    /// says so.
+    #[serde(rename = "comentario-eliminado")]
+    Removed,
 }

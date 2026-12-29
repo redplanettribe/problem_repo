@@ -1,7 +1,7 @@
 //! The HTTP adapter: the routes a page of a **Post's** thread is read from, one per kind of
 //! **Post**, the route one **Comment** is read from by its number, the routes that write a **Comment**
-//! under a **Post** of each kind and a **Reply** and that edit one, where the browser goes after each, how a
-//! **Comment** looks on the wire, and its addresses on the site.
+//! under a **Post** of each kind and a **Reply**, that edit one and that remove one, where the browser goes
+//! after each, how a **Comment** looks on the wire, and its addresses on the site.
 //!
 //! This layer calls `infrastructure`'s read queries and builds its responses from what they
 //! fill, and hands what is written to its use case with `infrastructure`'s adapter; nothing flows the
@@ -11,6 +11,8 @@ mod address;
 mod edit_outcome;
 mod editing;
 mod outcome_codes;
+mod removal_outcome;
+mod removing;
 mod requests;
 mod responses;
 mod routes;

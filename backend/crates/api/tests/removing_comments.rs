@@ -1,8 +1,8 @@
 //! **Removing** a **Comment** (spec #480, "Removing" and "Commands"; ADR 0022; stories 10, 25 and
 //! 38), on a freshly migrated Postgres per test: the use case and the function the `backend` binary
-//! calls, over the adapter production uses, and the rows they leave. No route calls the use case
-//! yet. What the thread then shows is in `thread.rs`, and that the caps go on counting a removed
-//! one in `commenting_limits.rs`.
+//! calls, over the adapter production uses, and the rows they leave. The route a **Member** presses is
+//! in `removing_comments_from_the_thread.rs`, what the thread then shows in `thread.rs`, and that the
+//! caps go on counting a removed one in `commenting_limits.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

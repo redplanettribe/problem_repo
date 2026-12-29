@@ -343,6 +343,97 @@
         ]
       }
     },
+    "/api/v1/comments/{number}/remove": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "The logged-in Member removes a Comment they posted, a Reply or not, which is erased at once, then the\nbrowser is sent back to the thread.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here, so every answer but\na malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports\nabout it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other\nMembers' words and stay, under a place that says only that a Comment was removed; that place goes\nwith its last Reply. A record with none of the text is kept, so its number is never given again.\nNeither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member\nand one on an older consent remove too.\n\nThe Comment was removed, or this Member removed it a moment before, as when the button is pressed\ntwice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the\nlast one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of\n`SolutionPageNotice`. It is the home page, `/`, when the Member sees no such Post, as when somebody\nelse's was Hidden.\n\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. No Comment this Member posted has the number, as when someone else posted it, whoever posted the\nPost included, or it was removed long enough ago that its record no longer names them:\n`/comentarios/<number>`, which renders the `404` page. Nothing changes on either.",
+        "operationId": "removeComment",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentRemovalForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Comment was removed, or already was by this Member, and `Location` is the thread with an `aviso`, or the home page; or nothing changed and `Location` is the login page or the `404` one.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/comments/{number}/replies": {
       "post": {
         "tags": [
@@ -5028,7 +5119,7 @@
           },
           "postedByMe": {
             "type": "boolean",
-            "description": "Whether the person asking is that **Member**; false when nobody is logged in. Only its own\n**Member** edits it, while neither it nor its **Post** is **Hidden**."
+            "description": "Whether the person asking is that **Member**; false when nobody is logged in. Only its own\n**Member** edits it, while neither it nor its **Post** is **Hidden**, and removes it, always."
           },
           "text": {
             "type": "array",
@@ -5098,12 +5189,27 @@
       },
       "CommentNoticeCode": {
         "type": "string",
-        "description": "What was done to a **Comment** just before the browser was sent to it.",
+        "description": "What was done to a **Comment** just before the browser was sent to it, or to the thread it was in.",
         "enum": [
           "comentario-publicado",
           "respuesta-publicada",
-          "comentario-editado"
+          "comentario-editado",
+          "comentario-eliminado"
         ]
+      },
+      "CommentRemovalForm": {
+        "type": "object",
+        "description": "What the confirmation page of removing a **Comment**, a **Reply** or not, posts: the thread that\n\"Eliminar\" was pressed in, since a **Comment** already removed no longer tells it.",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page of that thread, read as that of `CommentForm`."
+          },
+          "post": {
+            "type": "string",
+            "description": "The **Post** of that thread, `problem-<number>` or `solution-<number>`. It only says where to\ngo next: the number in the path is what is removed."
+          }
+        }
       },
       "CommentedPost": {
         "type": "object",

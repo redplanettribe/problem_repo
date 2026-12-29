@@ -17,6 +17,7 @@ import {
   commentAnchor,
   commentEditFormPath,
   type CommentNoticeCode,
+  commentRemovalFormPath,
   type CommentedPost,
   type CommentingState,
   THREAD_ANCHOR,
@@ -27,11 +28,12 @@ import { commentReportFormPath } from "@/lib/api/reports";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import type { Query } from "@/lib/typed-in-query";
 
-/** What the thread says of a Comment or a Reply just written or edited. */
+/** What the thread says of a Comment or a Reply just written, edited or removed. */
 export const COMMENT_NOTICES = {
   "comentario-publicado": "notices.written",
   "respuesta-publicada": "notices.replyWritten",
   "comentario-editado": "notices.edited",
+  "comentario-eliminado": "notices.removed",
 } as const satisfies OutcomeCopy<CommentNoticeCode>;
 
 /** The Post whose page shows the thread. */
@@ -82,7 +84,7 @@ function whatCloses(
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, that one was just
- * written or edited, those of the page oldest first, each with its Replies indented under it, the page links,
+ * written, edited or removed, those of the page oldest first, each with its Replies indented under it, the page links,
  * and the form that writes one, which a Post with no Comments shows too. A removed Comment with a
  * Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden one,
  * to everyone but its own Member.
@@ -195,6 +197,7 @@ export async function CommentThread({
 // A Comment or a Reply of the thread, with what may be done with it. A Hidden one, or one under a
 // Hidden Post, which only its own Member or the Post's poster reads, offers no Report and no edit: the
 // API takes neither. "Editar" shows to a Blocked Member too, as on a Post: its page says the block.
+// "Eliminar" stands under each of the reader's own, whatever its state.
 async function CommentInThread({
   post,
   page,
@@ -215,16 +218,24 @@ async function CommentInThread({
   return (
     <>
       <CommentBody post={post} page={page} comment={comment} />
-      {(form !== null || reportable) && (
+      {(form !== null || reportable || comment.postedByMe) && (
         <div className="comment-actions">
           {form}
-          {/* Neither is fetched ahead: a page may hold hundreds, and few are ever followed. */}
+          {/* None is fetched ahead: a page may hold hundreds, and few are ever followed. */}
           {editable && (
             <Link
               href={commentEditFormPath(post, comment.number)}
               prefetch={false}
             >
               {t("edit")}
+            </Link>
+          )}
+          {comment.postedByMe && (
+            <Link
+              href={commentRemovalFormPath(post, comment.number)}
+              prefetch={false}
+            >
+              {t("remove")}
             </Link>
           )}
           {reportable && (

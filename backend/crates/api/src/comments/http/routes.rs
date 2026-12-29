@@ -12,7 +12,10 @@ use utoipa_axum::routes;
 
 use super::editing;
 use super::outcome_codes::CommentEditPageError;
-use super::requests::{CommentEditForm, CommentForm, ReplyForm, ThreadPageParams};
+use super::removing;
+use super::requests::{
+    CommentEditForm, CommentForm, CommentRemovalForm, ReplyForm, ThreadPageParams,
+};
 use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
 use super::seen_comment::comment_seen_by;
 use super::writing::{self, SentForm};
@@ -48,13 +51,14 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The routes of one **Comment**, which read it, answer it and edit it, relative to where `app` nests the
-/// Comments' own routes: its number is unique across the site, so it names no **Post** (ADR 0029).
+/// The routes of one **Comment**, which read it, answer it, edit it and remove it, relative to where
+/// `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post** (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(read_comment))
         .routes(routes!(write_reply))
         .routes(routes!(edit_comment))
+        .routes(routes!(remove_comment))
 }
 
 /// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
@@ -560,6 +564,87 @@ async fn edit_comment(
     };
     let Form(form) = form?;
     editing::edit(&state, &member, number, &form).await
+}
+
+/// The logged-in Member removes a Comment they posted, a Reply or not, which is erased at once, then the
+/// browser is sent back to the thread.
+///
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here, so every answer but
+/// a malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports
+/// about it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other
+/// Members' words and stay, under a place that says only that a Comment was removed; that place goes
+/// with its last Reply. A record with none of the text is kept, so its number is never given again.
+/// Neither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member
+/// and one on an older consent remove too.
+///
+/// The Comment was removed, or this Member removed it a moment before, as when the button is pressed
+/// twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
+/// last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
+/// `SolutionPageNotice`. It is the home page, `/`, when the Member sees no such Post, as when somebody
+/// else's was Hidden.
+///
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it. No Comment this Member posted has the number, as when someone else posted it, whoever posted the
+/// Post included, or it was removed long enough ago that its record no longer names them:
+/// `/comentarios/<number>`, which renders the `404` page. Nothing changes on either.
+#[utoipa::path(
+    post,
+    path = "/{number}/remove",
+    tag = "comments",
+    operation_id = "removeComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentRemovalForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Comment was removed, or already was by this Member, and \
+                           `Location` is the thread with an `aviso`, or the home page; or \
+                           nothing changed and `Location` is the login page or the `404` one.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn remove_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentRemovalForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    removing::remove(&state.pool, member.id(), number, &form).await
 }
 
 /// What the forms at the end of the thread of a **Post** of either kind share.

@@ -24,6 +24,10 @@ pub fn thread_page_path(post_page: &str, page: i64) -> String {
     }
 }
 
+/// The fragment of the thread on the page of its **Post**, whose head says what was done to a
+/// **Comment** that is no longer there.
+pub const THREAD: &str = "#comentarios";
+
 /// The fragment of the **Comment** numbered `number` on the page of the thread that holds it.
 pub fn comment_fragment(number: i64) -> String {
     format!("#comentario-{number}")

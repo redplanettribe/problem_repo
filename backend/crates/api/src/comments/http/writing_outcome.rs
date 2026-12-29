@@ -36,6 +36,15 @@ impl ThreadPageAddress {
     fn path(&self) -> String {
         thread_page_path(&post_path(self.post, &self.post_title), self.page)
     }
+
+    /// The page, which says `notice` at the head of the thread.
+    pub fn saying(&self, notice: CommentNoticeCode) -> String {
+        let path = self.path();
+        match self.post.kind {
+            PostKind::Problem => with_code(&path, ProblemPageNotice::Comment(notice)),
+            PostKind::Solution => with_code(&path, SolutionPageNotice::Comment(notice)),
+        }
+    }
 }
 
 /// Which form of a thread the **Member** is sent back to.
@@ -93,12 +102,11 @@ pub fn at_the_comment(
     number: i64,
     notice: CommentNoticeCode,
 ) -> Response {
-    let path = page.path();
-    let address = match page.post.kind {
-        PostKind::Problem => with_code(&path, ProblemPageNotice::Comment(notice)),
-        PostKind::Solution => with_code(&path, SolutionPageNotice::Comment(notice)),
-    };
-    see_other(format!("{address}{}", comment_fragment(number)))
+    see_other(format!(
+        "{}{}",
+        page.saying(notice),
+        comment_fragment(number)
+    ))
 }
 
 /// To the address of the **Comment** numbered `number` under `post`, which the **Member** no longer

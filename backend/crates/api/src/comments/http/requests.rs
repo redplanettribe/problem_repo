@@ -51,12 +51,7 @@ pub struct ReplyForm {
 impl ReplyForm {
     /// The **Post** the form names, or `None` when what it names could not be one.
     pub fn post(&self) -> Option<PostNumber> {
-        let (kind, number) = self.post.split_once('-')?;
-        let kind = [PostKind::Problem, PostKind::Solution]
-            .into_iter()
-            .find(|known| known.name() == kind)?;
-        let number = post_number(number)?;
-        Some(PostNumber { kind, number })
+        post_named(&self.post)
     }
 
     /// The page the form says it is on.
@@ -71,6 +66,41 @@ pub struct CommentEditForm {
     /// The text that replaces the one stored, by the rules of `CommentForm`.
     #[serde(default)]
     pub text: String,
+}
+
+/// What the confirmation page of removing a **Comment**, a **Reply** or not, posts: the thread that
+/// "Eliminar" was pressed in, since a **Comment** already removed no longer tells it.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CommentRemovalForm {
+    /// The **Post** of that thread, `problem-<number>` or `solution-<number>`. It only says where to
+    /// go next: the number in the path is what is removed.
+    #[serde(default)]
+    pub post: String,
+    /// The page of that thread, read as that of `CommentForm`.
+    #[serde(default)]
+    pub page: String,
+}
+
+impl CommentRemovalForm {
+    /// The **Post** the form names, or `None` when what it names could not be one.
+    pub fn post(&self) -> Option<PostNumber> {
+        post_named(&self.post)
+    }
+
+    /// The page the form names.
+    pub fn page(&self) -> i64 {
+        page_named(&self.page)
+    }
+}
+
+/// The **Post** that `field` names, `problem-<number>` or `solution-<number>`.
+fn post_named(field: &str) -> Option<PostNumber> {
+    let (kind, number) = field.split_once('-')?;
+    let kind = [PostKind::Problem, PostKind::Solution]
+        .into_iter()
+        .find(|known| known.name() == kind)?;
+    let number = post_number(number)?;
+    Some(PostNumber { kind, number })
 }
 
 /// The page of a thread that `field` names, or the first when it names none.

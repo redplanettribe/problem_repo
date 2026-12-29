@@ -1,6 +1,7 @@
 //! What the routes that write a **Comment** share, under a **Problem**, under a **Solution** and in
 //! answer to another: the one use case, the log line each answer leaves, and which page of the thread
-//! the browser goes to next. An edit takes from here where nobody logged in goes and that page.
+//! the browser goes to next. An edit takes from here where nobody logged in goes and that page, and a removal where nobody
+//! logged in goes and the page of a thread it leads back to.
 
 use axum::response::Response;
 use domain::comments::application::{
@@ -196,6 +197,32 @@ pub async fn page_that_holds(
     })
 }
 
+/// The page `page` of the thread of `post`, or the last one when `reader` has fewer; or `None` when
+/// they see no such **Post**.
+///
+/// The site leads a page past the last to the last one too, but drops the query string, which holds
+/// what the page has to say.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn thread_page_seen_by(
+    pool: &PgPool,
+    reader: MemberId,
+    post: PostNumber,
+    page: i64,
+) -> Result<Option<ThreadPageAddress>, AppError> {
+    let Some((id, post_title)) = post_seen_by(pool, post, Some(reader)).await? else {
+        return Ok(None);
+    };
+    let thread = infrastructure::count_thread(pool, id, Some(reader)).await?;
+    Ok(Some(ThreadPageAddress {
+        post,
+        post_title,
+        page: page.min(thread.pages_of(COMMENTS_PER_PAGE.into())),
+    }))
+}
+
 /// Back to the form `reader` sent, told the `refusal`: the one under a **Comment** on the page that
 /// holds it now, while they still see it and may answer it; else the one at the end of the thread.
 async fn back_to_the_form(
@@ -220,15 +247,8 @@ async fn back_to_the_form(
         (Some(post), _) | (None, SentTo::Post(post)) => post,
         (None, SentTo::Comment(number)) => return Ok(writing_outcome::no_comment(number)),
     };
-    let Some((id, post_title)) = post_seen_by(pool, post, Some(reader)).await? else {
+    let Some(page) = thread_page_seen_by(pool, reader, post, form.page).await? else {
         return Ok(writing_outcome::no_post(post));
-    };
-    // The site leads a page past the last to the last one and drops the query string, text and all.
-    let thread = infrastructure::count_thread(pool, id, Some(reader)).await?;
-    let page = ThreadPageAddress {
-        post,
-        post_title,
-        page: form.page.min(thread.pages_of(COMMENTS_PER_PAGE.into())),
     };
     let at_the_end = ThreadForm::AtTheEnd;
     Ok(writing_outcome::refused(

@@ -188,12 +188,7 @@ export async function ReplyForm({
         action={writeReplyPath(number)}
       >
         {/* Where a refusal leads once the Comment answered is gone. */}
-        <input
-          type="hidden"
-          name="post"
-          value={`${post.kind}-${post.number}`}
-        />
-        <PageOfTheForm page={page} />
+        <ThreadOfTheForm post={post} page={page} />
         <TextAndSubmit
           fieldId={`respuesta-${number}`}
           label={t("replyLabel")}
@@ -202,6 +197,25 @@ export async function ReplyForm({
         />
       </form>
     </details>
+  );
+}
+
+/**
+ * The fields that name the thread a form about a Comment was reached from, for the API to lead back to
+ * once the Comment is gone and no longer tells it.
+ */
+export function ThreadOfTheForm({
+  post,
+  page,
+}: {
+  post: CommentedPost;
+  page: number;
+}) {
+  return (
+    <>
+      <input type="hidden" name="post" value={`${post.kind}-${post.number}`} />
+      <PageOfTheForm page={page} />
+    </>
   );
 }
 

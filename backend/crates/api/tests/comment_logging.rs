@@ -1,6 +1,5 @@
-//! What writing a **Comment** and a **Reply** and editing one leaves in the logs, done, refused and
-//! failed, through
-//! the router and the same subscriber the `backend` binary installs, writing to a buffer: never its
+//! What writing a **Comment** and a **Reply**, editing one and removing one leaves in the logs, done,
+//! refused and failed, through the router and the same subscriber the `backend` binary installs, writing to a buffer: never its
 //! text nor a **Username**.
 //!
 //! A binary of its own with one test, for the reason `common/logging.rs` gives.
@@ -15,12 +14,12 @@ use time::Duration;
 
 use common::{
     PROBLEM, ana_and_two_posts, block, capture_logs, hide_comment_by_command, let_comments_age,
-    logged_in_member, refuse_comments, send_comment_as, send_comment_edit_as, send_reply_as,
-    with_comment, with_comments_ago,
+    logged_in_member, press_remove_comment_as, refuse_comments, send_comment_as,
+    send_comment_edit_as, send_reply_as, with_comment, with_comments_ago,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_comment_written_edited_refused_or_failed_logs_neither_its_text_nor_a_username(
+async fn a_comment_written_edited_removed_refused_or_failed_logs_neither_its_text_nor_a_username(
     pool: PgPool,
 ) {
     let ana = ana_and_two_posts(&pool).await;
@@ -61,6 +60,10 @@ async fn a_comment_written_edited_refused_or_failed_logs_neither_its_text_nor_a_
     refuse_comments(&pool).await;
     let failed = send_comment_as(&pool, &anacleta, PROBLEM, "text=Llamen+a+Rosa").await;
     let edit_failed = send_comment_edit_as(&pool, &anacleta, own, "text=Llamen+a+Sol").await;
+    // Removed, a second press, and somebody else's.
+    for remover in [&anacleta, &anacleta, &beto] {
+        answers.push(press_remove_comment_as(&pool, remover, own, PROBLEM, 1).await);
+    }
     drop(guard);
 
     for answer in answers {
@@ -82,6 +85,7 @@ async fn a_comment_written_edited_refused_or_failed_logs_neither_its_text_nor_a_
         ("a Member edited a Comment", 1),
         ("a Blocked Member's edit of a Comment was refused", 1),
         ("cannot edit the Comment", 1),
+        ("a Member removed a Comment", 1),
     ] {
         assert_eq!(
             buffer.lines_saying(message).len(),

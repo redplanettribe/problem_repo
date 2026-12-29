@@ -6,6 +6,7 @@ import {
   commentEditFormPath,
   commentInThreadPath,
   commentPath,
+  commentRemovalFormPath,
   logInToReplyPath,
   readComment,
   readThread,
@@ -13,6 +14,7 @@ import {
   type ThreadPage,
   threadPath,
 } from "@/lib/api/comments";
+import { currentMember } from "@/lib/api/members";
 import { commentReportFormPath } from "@/lib/api/reports";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { pageNumber } from "@/lib/page-number";
@@ -120,6 +122,8 @@ type CommentShown = {
   postHidden: boolean;
   page: number;
   comment: Comment;
+  /** How many Replies the person asking reads under it; a Reply has none. */
+  replyCount: number;
   /** Whether the person asking may write, as the thread says it. */
   commenting: ThreadPage["commenting"];
 };
@@ -146,11 +150,14 @@ async function commentShownAt(
     // The read of one Comment has its text alone; its page has who wrote it and when.
     readThread(post, page),
   ]);
-  const comment = thread?.comments
-    .flatMap((place) =>
-      place.kind === "comment" ? [place, ...place.replies] : place.replies,
-    )
-    .find((shown) => shown.number === number);
+  const place = thread?.comments.find((one) =>
+    [one, ...one.replies].some((shown) => shown.number === number),
+  );
+  const directlyUnderThePost =
+    place?.kind === "comment" && place.number === number;
+  const comment = directlyUnderThePost
+    ? place
+    : place?.replies.find((reply) => reply.number === number);
   if (!thread || !comment) notFound();
   return {
     post,
@@ -158,6 +165,7 @@ async function commentShownAt(
     postHidden: hidden,
     page,
     comment,
+    replyCount: directlyUnderThePost ? place.replies.length : 0,
     commenting: thread.commenting,
   };
 }
@@ -235,5 +243,38 @@ export const editableCommentAt = cache(
     if (!member) redirect(logInToReplyPath(post, comment.number));
     if (!comment.postedByMe) notFound();
     return { post, page, comment, closed: whatClosesTheEdit(shown) };
+  },
+);
+
+/** A Comment of the Member asking, and how many Replies stay when it is removed. */
+export type RemovableComment = Pick<
+  CommentShown,
+  "post" | "page" | "comment" | "replyCount"
+>;
+
+/**
+ * The Comment that a confirmation page is for, at its address followed by /eliminar; read once per
+ * request for the metadata and the page.
+ *
+ * Only its own Member has one, Hidden or not and Blocked or not, since removing only takes content off
+ * the site (ADR 0020): anybody else's is the 404 page, to whoever posted the Post too. Nobody logged in
+ * is sent to log in and come back to the Comment.
+ *
+ * The Member is read without asking for consent to the Privacy notice in force, as on the page that
+ * removes a Post: the API removes for a Member on an older consent too.
+ */
+export const removableCommentAt = cache(
+  async (
+    kind: CommentedPost["kind"],
+    postSegment: string,
+    commentSegment: string,
+  ): Promise<RemovableComment> => {
+    const [{ post, page, comment, replyCount }, member] = await Promise.all([
+      commentShownAt(kind, postSegment, commentSegment, commentRemovalFormPath),
+      currentMember(),
+    ]);
+    if (!member) redirect(logInToReplyPath(post, comment.number));
+    if (!comment.postedByMe) notFound();
+    return { post, page, comment, replyCount };
   },
 );

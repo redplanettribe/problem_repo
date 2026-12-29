@@ -15,10 +15,9 @@
 //! feature of its kind, which erases every one under it. The features of both kinds also take from here
 //! how many **Comments** each **Post** of a list has, for its card.
 //!
-//! A **Member** writes one from a form of the thread, and edits theirs from a page of its own, each
-//! through its use case of the `domain` crate and the adapter of its `CommentRepository` port. Removing their own has its use case and that adapter,
-//! and no route yet (spec #480), so `PgCommentRepository` is re-exported for the tests that remove
-//! one, and for those that arrange one.
+//! A **Member** writes one from a form of the thread, and edits and removes theirs from pages of their
+//! own, each through its use case of the `domain` crate and the adapter of its `CommentRepository` port,
+//! `PgCommentRepository`, which is re-exported for the tests that arrange one.
 
 mod cleanup;
 mod http;

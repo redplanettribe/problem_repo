@@ -216,8 +216,26 @@ pub async fn with_comment_edited_at(
     assert_eq!(edited, CommentEditing::Edited, "the Comment {number}");
 }
 
-/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, now: the use case, over the
-/// adapter production uses, since no route calls it yet.
+/// Where the confirmation page of removing the **Comment** numbered `number` posts.
+pub fn comment_removal_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/remove")
+}
+
+/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, on the confirmation page
+/// reached from page `page` of the thread of `post`.
+pub async fn press_remove_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    post: PostNumber,
+    page: i64,
+) -> TestResponse {
+    let body = format!("post={}-{}&page={page}", post.kind.name(), post.number);
+    press(on, &comment_removal_uri(number), body, Some(&member.cookie)).await
+}
+
+/// `member` removes the **Comment** numbered `number`, now: the use case, over the adapter production
+/// uses, for a test about what it answers and not about the page the browser is sent to.
 pub async fn remove_comment_as(
     pool: &PgPool,
     member: &LoggedIn,

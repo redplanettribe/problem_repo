@@ -79,9 +79,10 @@
 # its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on
 # their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
 # `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
-# on the Problem the run posts, and edits two, before they are Blocked, and those are removed with
-# `backend comment remove` within the same checks. Two more are written in the `prod-db` container
-# for one read each, of the edit page under a Hidden Solution and of a Blocked Member's.
+# on the Problem the run posts, and edits two, before they are Blocked, and those are removed from
+# the thread or with `backend comment remove` within the same checks. Two more are written in the
+# `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, and one
+# that a Blocked Member may not edit and removes.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -1522,6 +1523,35 @@ expect_page '>Hola</textarea>' 'text refused'
 for page in "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" "${COMMENTED_PROBLEM}/comentarios/999999999"; do
     request GET "${page}/editar"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/editar answered ${E2E_STATUS}, not 404"
+done
+pass
+
+# The page at $1/eliminar confirms removing the Comment at $1, saying $2, over the Comment.
+expect_comment_removal() {
+    open_page "$1/eliminar"
+    [[ "${E2E_PAGE}" == "$1/eliminar" ]] || fail "$1/eliminar led to ${E2E_PAGE}"
+    expect_page "<h1>¿Eliminar este comentario?</h1><p>$2</p>" "question, and \"$2\""
+    expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+    expect_page '<div class="comment-to-remove"><p class="comment-byline">' 'the Comment'
+    expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+}
+
+check "each Comment and Reply of a Member offers \"Eliminar\", a Hidden one included, and its confirmation page says how many Replies stay, and is the 404 page for anybody else"
+open_page "${COMMENTED_PROBLEM}"
+for own in 7 9 13; do
+    expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/${own}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Hidden ${own}, of vecina"
+done
+# Of tendera, of nobody, and a line in the place of a removed one.
+for number in 1 4 10; do
+    [[ "${E2E_BODY}" != *"/comentarios/${number}/eliminar\""* ]] || fail "${E2E_PAGE} offers to remove ${number}"
+done
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/7" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/9" "No se puede deshacer."
+expect_redirect "/soluciones/4/comentarios/7/eliminar" 308 "${COMMENTED_PROBLEM}/comentarios/7/eliminar"
+# The first two are under the Problem she posted.
+for page in "${COMMENTED_PROBLEM}/comentarios/1" "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" "${COMMENTED_PROBLEM}/comentarios/999999999"; do
+    request GET "${page}/eliminar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/eliminar answered ${E2E_STATUS}, not 404"
 done
 pass
 
@@ -4933,8 +4963,40 @@ expect_page "Prueba bajo una Solución ${run}" 'text of the Comment'
 open_page /soluciones
 look_within 'id="solucion-3"' '</article>' "card of Solution 3"
 expect_page "<a href=\"${commented_solution}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Solution's card"
-"${E2E_COMPOSE[@]}" exec -T prod backend comment remove --number "${solution_comment}" --reason spam >/dev/null ||
-    fail "'backend comment remove' failed in the prod container"
+pass
+
+check "a Member removes a Comment from the thread, whose Reply stays under a line with nothing of theirs, and then the Reply"
+age_comments 15
+open_page "${commented_solution}"
+look_within_reply_form "${solution_comment}" folded
+read_form text
+fill text "Una respuesta que se queda ${run}"
+press
+expect_location "^${commented_solution}\\?aviso=respuesta-publicada#comentario-([1-9][0-9]*)\$"
+solution_reply="${BASH_REMATCH[1]}"
+follow
+# The next check sends one more, and a removed one still counts among the 2 a minute.
+age_comments 15
+expect_page "<a href=\"${commented_solution}/comentarios/${solution_comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${solution_comment}"
+expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_page "<a href=\"${commented_solution}#comentario-${solution_comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
+read_form post
+press
+expect_location "^${commented_solution}\\?aviso=comentario-eliminado#comentarios\$"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+[[ "${E2E_BODY}" != *"Prueba bajo una Solución ${run}"* ]] || fail "${E2E_PAGE} still shows the text removed"
+look_within "<li id=\"comentario-${solution_comment}\">" '<ol class="replies">' "place of the Comment ${solution_comment}"
+expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
+[[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+    fail "the place of the Comment ${solution_comment} shows a link, a date or an Avatar"
+expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "No se puede deshacer."
+read_form post
+press
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+expect_page '>0 comentarios</h2>' 'count of no Comments'
+[[ "${E2E_BODY}" != *'class="comment-gone"'* ]] || fail "${E2E_PAGE} keeps a line for the Comment ${solution_comment}"
 pass
 
 # Said in place of the form at the end and of each "Responder" of the seed's Problem 1.
@@ -5057,10 +5119,32 @@ blocked_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_b
     SELECT gen_random_uuid(), problems.id, 'De antes', members.id, now() FROM problems, members
     WHERE problems.number = 1 AND username = '${username}' RETURNING number" "writing a Comment of the run's Member")"
 open_page "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}/editar?error=comentario-bloqueado&text=Hola"
-run_sql "DELETE FROM comments WHERE number = ${blocked_comment}" "deleting the Comment of the run's Member"
 expect_page 'role="alert">No puedes editar: tu acceso para publicar, comentar y editar está bloqueado. Escríbenos a <a href="mailto:' 'sentence of the block'
 expect_page '>Hola</textarea>' 'text refused'
 [[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
+pass
+
+# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
+# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
+# container, as a Member who consented before a material change to the notice would hold it.
+move_consent() {
+    local moved
+    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
+        fail "moving the consent of ${username} failed in the prod-db container"
+    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
+}
+
+check "a Blocked Member on an older consent removes their Comment from its confirmation page"
+move_consent -1
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}" "No se puede deshacer."
+read_form post
+press
+move_consent 1
+expect_location "^${COMMENTED_PROBLEM}\\?aviso=comentario-eliminado#comentarios\$"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+[[ "${E2E_BODY}" != *"id=\"comentario-${blocked_comment}\""* ]] || fail "${E2E_PAGE} still shows the Comment ${blocked_comment}"
 pass
 
 check "a Blocked Member reads the same sentence at /publicar/solucion, in place of the field"
@@ -5275,17 +5359,6 @@ expect_location "^/entrar\\?destino=problema-${number}\$"
 open_page "${problem}"
 expect_page "<h1>${edited_title}</h1>" "<h1> of the Problem, still there"
 pass
-
-# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
-# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
-# container, as a Member who consented before a material change to the notice would hold it.
-move_consent() {
-    local moved
-    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
-        fail "moving the consent of ${username} failed in the prod-db container"
-    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
-}
 
 check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar, which shows one generic line at its top for an unknown error"
 move_consent -1

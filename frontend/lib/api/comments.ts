@@ -19,7 +19,7 @@ export type SingleComment = components["schemas"]["SingleComment"];
 
 /**
  * The outcome codes about Comments, which the pages of a Problem and of a Solution both receive:
- * why one was not written, as `error`, and that one was, or was edited, as `aviso`.
+ * why one was not written, as `error`, and that one was, or was edited or removed, as `aviso`.
  */
 export type CommentCode = components["schemas"]["CommentCode"];
 export type CommentNoticeCode = components["schemas"]["CommentNoticeCode"];
@@ -56,6 +56,7 @@ const WRITE_COMMENT_PATHS = {
 const WRITE_REPLY_PATH =
   "/api/v1/comments/{number}/replies" satisfies keyof paths;
 const SAVE_EDIT_PATH = "/api/v1/comments/{number}/edit" satisfies keyof paths;
+const REMOVE_PATH = "/api/v1/comments/{number}/remove" satisfies keyof paths;
 
 /** Where the form at the end of the thread of `post` posts. */
 export function writeCommentPath({ kind, number }: CommentedPost): string {
@@ -70,6 +71,11 @@ export function writeReplyPath(number: number): string {
 /** Where the edit form of the Comment with the public `number`, a Reply or not, posts. */
 export function saveCommentEditPath(number: number): string {
   return SAVE_EDIT_PATH.replace("{number}", String(number));
+}
+
+/** Where "Sí, eliminar" posts, for the Comment with the public `number`, a Reply or not. */
+export function removeCommentPath(number: number): string {
+  return REMOVE_PATH.replace("{number}", String(number));
 }
 
 // The destinations of a thread are written after that of its Post.
@@ -90,7 +96,7 @@ export function logInToCommentPath(post: CommentedPost): string {
 /**
  * The login page, told to come back to the Comment with the public `answered`, a Reply or not,
  * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to,
- * and a logged-out edit of that Comment.
+ * and a logged-out edit or removal of that Comment.
  */
 export function logInToReplyPath(
   post: CommentedPost,
@@ -138,6 +144,14 @@ export function commentEditFormPath(
   number: number,
 ): string {
   return `${commentPath(post, number)}/editar`;
+}
+
+/** The address of the page that confirms removing the Comment with the public `number`. */
+export function commentRemovalFormPath(
+  post: CommentedPost,
+  number: number,
+): string {
+  return `${commentPath(post, number)}/eliminar`;
 }
 
 /**

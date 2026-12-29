@@ -56,6 +56,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/avatars/{file}",
             "/api/v1/comments/{number}",
             "/api/v1/comments/{number}/edit",
+            "/api/v1/comments/{number}/remove",
             "/api/v1/comments/{number}/replies",
             "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
@@ -115,7 +116,7 @@ fn the_document_describes_every_endpoint() {
 }
 
 #[test]
-fn writing_a_comment_and_a_reply_and_editing_one_takes_a_form_and_answers_303() {
+fn writing_a_comment_and_a_reply_editing_one_and_removing_one_takes_a_form_and_answers_303() {
     let document = document();
     let form = "application/x-www-form-urlencoded";
 
@@ -140,6 +141,11 @@ fn writing_a_comment_and_a_reply_and_editing_one_takes_a_form_and_answers_303() 
             "editComment",
             "CommentEditForm",
         ),
+        (
+            "/api/v1/comments/{number}/remove",
+            "removeComment",
+            "CommentRemovalForm",
+        ),
     ] {
         let write = &document["paths"][path]["post"];
         assert_eq!(write["operationId"], operation);
@@ -159,6 +165,7 @@ fn writing_a_comment_and_a_reply_and_editing_one_takes_a_form_and_answers_303() 
     };
     assert_eq!(fields("CommentForm"), ["page", "text"]);
     assert_eq!(fields("CommentEditForm"), ["text"]);
+    assert_eq!(fields("CommentRemovalForm"), ["page", "post"]);
     assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
 }
 
@@ -2038,10 +2045,11 @@ const COMMENT_ERRORS: [&str; 11] = [
     "limite-comentarios-primer-dia",
     "limite-comentarios-diario",
 ];
-const COMMENT_NOTICES: [&str; 3] = [
+const COMMENT_NOTICES: [&str; 4] = [
     "comentario-publicado",
     "respuesta-publicada",
     "comentario-editado",
+    "comentario-eliminado",
 ];
 
 #[test]

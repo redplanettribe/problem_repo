@@ -263,7 +263,7 @@ pub struct CommentResponse {
     /// the site.
     pub by_the_poster: bool,
     /// Whether the person asking is that **Member**; false when nobody is logged in. Only its own
-    /// **Member** edits it, while neither it nor its **Post** is **Hidden**.
+    /// **Member** edits it, while neither it nor its **Post** is **Hidden**, and removes it, always.
     pub posted_by_me: bool,
     /// When it was written. RFC 3339.
     #[serde(with = "time::serde::rfc3339")]

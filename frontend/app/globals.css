@@ -1769,8 +1769,9 @@ a {
   border-top: 1px solid var(--border);
 }
 
-/* The Comment a Report form is about, above it. */
-.reported-comment {
+/* The Comment a Report form, or the page that confirms its removal, is about, above the form. */
+.reported-comment,
+.comment-to-remove {
   max-width: 32rem;
   margin-bottom: 1.5rem;
   padding-left: 1rem;
