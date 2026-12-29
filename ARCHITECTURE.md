@@ -120,7 +120,9 @@ crates/domain/src/
                            Reply itself, whose hangs_under() keeps one level of Replies and whose
                            judge() refuses one to a placeholder, to a Hidden Comment or under
                            one, and past REPLIES_PER_COMMENT_MAX (100), Hidden ones counted
-                           (NotAnswerable); CommentState, Shown, Hidden or Placeholder
+                           (NotAnswerable), and whose judge_open() is that without the count,
+                           which a write asks before it looks for a repeat; CommentState, Shown,
+                           Hidden or Placeholder
     text_piece.rs          text_pieces, the stored text of a Comment split into its TextPieces,
                            Plain or Link: only an http:// or https:// address is a Link, without
                            the punctuation after it or a closing bracket it did not open; and
@@ -130,10 +132,10 @@ crates/domain/src/
                            or a Reply, the one use case for all of them, refused unless their
                            consent is current, may_write lets them, the text keeps its rules,
                            and the port answers that the Post, then the Comment answered, are
-                           there and take one more, that it is no repeat and that no cap is
-                           reached; how old the Post is does not count; a repeat within
-                           REPEAT_WINDOW leads to the first, and the one that fills a site-wide
-                           cap tells the Operator (CommentWritten); and its unit tests
+                           there and open, that it is no repeat, that the Comment takes one more
+                           Reply and that no cap is reached; how old the Post is does not count; a
+                           repeat within REPEAT_WINDOW leads to the first, and the one that fills a
+                           site-wide cap tells the Operator (CommentWritten); and its unit tests
       commenting_state.rs  commenting_state: whether a Member may write now, which the thread
                            will ask before it shows its forms (CommentingState): Blocked, or the
                            cap of COMMENT_FORM_CAPS reached with its wait; and its unit tests
@@ -2361,7 +2363,7 @@ So are `SolutionRepository::say_it_addresses` and `withdraw_statement`: the firs
 So is `SolutionRepository::edit`: it locks the **Member's** row, then the **Solution's** when it is theirs, and answers `SolutionEditing::Hidden`, `Refused`, `Unchanged` or `TagCapReached` by name before it writes the text, the **Categories**, the **Tags**, `edited_at` and `updated_at`, and no column of the **Repository**.
 So is `SolutionRepository::remove`: it locks the rows of the **Members** its records will name, who posted it and who wrote a **Comment** under it, for a maintainer too, so that a removal and their leaving never deadlock, then locks the **Solution's**, inserts the record of the removal, erases the **Comments** under it, and deletes its **Votes** and then every statement about it, in the order a **Member's** leaving takes them, its **Reports**, its links to its **Categories** and **Tags**, each **Tag** no post carries any more, and the row, which frees its **Repository**; `remove_again` is the same transaction.
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then those its records will name, as a **Solution's** does, then locks the **Problem's**, erases the **Comments** under it, deletes its **Votes**, its **Reports**, every statement that a **Solution** addresses it and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
-So is `CommentRepository::write`: it locks the **Member's** row, then the **Post's**, shared, so that a hide or a removal of it waits while other **Members** write there, then the **Comment** answered and the one above it by ascending number, a **Reply's** number being always higher than its **Comment's**; it counts the **Replies** once it holds those, so two at once never pass the cap and none is left with nothing above it, then looks for the same text by the **Member** in the same place and has the caps judge, and answers `NotWritten` by name.
+So is `CommentRepository::write`: it locks the **Member's** row, then the **Post's**, shared, so that a hide or a removal of it waits while other **Members** write there, then the **Comment** answered and the one above it by ascending number, a **Reply's** number being always higher than its **Comment's**; once it holds those, so that no **Reply** is left with nothing above it, it looks for the same text by the **Member** in the same place, then counts the **Replies**, so two at once never pass the cap of 100 and that last one sent twice is a repeat, and has the caps on commenting judge, and answers `NotWritten` by name.
 So is `CommentRepository::remove`: it takes the same locks in the same order, for a maintainer those of the **Members** its records will name, then the **Post's**, **Hidden** or not, the **Comment** directly under it and, by a statement of its own so that a **Reply** stored meanwhile is seen, every **Reply** under that; then `erase` stores a record of each one removed, deletes their **Reports**, and leaves a placeholder or no row as `CommentWithReplies::after_removing` says; `remove_again` is the same transaction, as a maintainer's of one **Comment** alone.
 So are `CommentRepository::hide` and `unhide`: they take the locks of a removal but the **Member's**, since they name nobody and count toward no cap, and write the columns of the hide on the rows that `CommentWithStates` of the `domain` crate says; a **Reply** that an `unhide` leaves **Hidden** loses its mark of having been **Hidden** with the **Comment**.
 Removing a **Post** calls `erase` for every **Comment** under it at once, by `erase_comments_under`, so what a removed one leaves is decided by that rule and `CommentRemovalRecord` of the `domain` crate alone.

@@ -84,13 +84,13 @@ pub enum NotWritten {
     /// The **Comment** answered is **Hidden**, or the one the **Reply** would hang under is.
     #[error("the Comment answered is Hidden")]
     HiddenComment,
-    /// The **Comment** the **Reply** would hang under takes no more **Replies**.
-    #[error("the Comment has as many Replies as it takes")]
-    Full,
     /// The **Member** already wrote the same text in the same place, directly under the **Post** or
     /// under the one **Comment**, and it is still there.
     #[error("the Member already wrote this Comment there")]
     AlreadyWritten(EarlierComment),
+    /// The **Comment** the **Reply** would hang under takes no more **Replies**.
+    #[error("the Comment has as many Replies as it takes")]
+    Full,
     /// A cap of the whole site or of the **Member** is reached (ADR 0019).
     #[error("a cap on commenting is reached")]
     CapReached(CapReached),
@@ -149,10 +149,13 @@ pub trait CommentRepository {
     /// Writes `comment` where `sent_to` says, posted by the **Member** `posted_by`, in one step
     /// that locks the **Member**, then the **Post**, then the **Comments** answered by ascending
     /// number, the order every write on **Comments** takes. The checks run under those locks, in
-    /// the order of [`NotWritten`], and the first that fails answers, with nothing written: a
-    /// **Reply** is judged by [`AnsweredComment::judge`](crate::comments::AnsweredComment::judge) and hangs
-    /// where [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number no
-    /// **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
+    /// the order of [`NotWritten`], and the first that fails answers, with nothing written. A
+    /// **Reply** is judged by [`AnsweredComment::judge_open`](crate::comments::AnsweredComment::judge_open)
+    /// before the repeat is looked for and by
+    /// [`AnsweredComment::judge`](crate::comments::AnsweredComment::judge) after it, so that the last
+    /// **Reply** a **Comment** takes, sent twice, is a repeat and not one too many. It hangs where
+    /// [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number
+    /// no **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
     ///
     /// A text is compared as stored, with the latest of the **Member's** in the same place that is
     /// still there, a **Hidden** one included. `caps` then judge one more against what

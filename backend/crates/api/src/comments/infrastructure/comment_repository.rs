@@ -52,17 +52,28 @@ impl CommentRepository for PgCommentRepository<'_> {
                 return Ok(Err(NotWritten::NoMember));
             }
             let judged = match sent_to {
-                SentTo::Post(post) => lock_open_post(&mut transaction, post).await?,
-                SentTo::Comment(number) => lock_answered(&mut transaction, number).await?,
+                SentTo::Post(post) => lock_open_post(&mut transaction, post)
+                    .await?
+                    .map(|destination| (destination, None)),
+                SentTo::Comment(number) => lock_answered(&mut transaction, number)
+                    .await?
+                    .map(|(destination, answered)| (destination, Some(answered))),
             };
-            let destination = match judged {
-                Ok(destination) => destination,
+            let (destination, answered) = match judged {
+                Ok(open) => open,
                 Err(refused) => return Ok(Err(refused)),
             };
             let earlier =
                 earlier_comment(&mut transaction, comment, destination, posted_by).await?;
             if let Some(earlier) = earlier {
                 return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+            }
+            // After the repeat: the last Reply a Comment takes, sent twice, is no error.
+            if let Some(answered) = answered {
+                let replies = count_replies(&mut transaction, answered.hangs_under()).await?;
+                if let Err(refused) = answered.judge(replies) {
+                    return Ok(Err(refused.into()));
+                }
             }
             let counted =
                 counted_comments(&mut transaction, posted_by, caps.counted_after()).await?;
@@ -496,11 +507,12 @@ async fn lock_open_post(
 }
 
 /// Locks the **Post** of the **Comment** numbered `number`, then that **Comment** and the one
-/// above it, until the transaction ends, and answers where a **Reply** to it goes, if it takes one.
+/// above it, until the transaction ends, and answers where a **Reply** to it goes and the
+/// **Comment** answered, if both are open. How many **Replies** it has is not judged here.
 async fn lock_answered(
     transaction: &mut PgConnection,
     number: i64,
-) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
+) -> Result<Result<(Destination, AnsweredComment), NotWritten>, sqlx::Error> {
     let Some((post, above)) = place_of(transaction, number).await? else {
         return Ok(Err(NotWritten::NoComment));
     };
@@ -511,27 +523,33 @@ async fn lock_answered(
     let Some(answered) = lock_comments(transaction, number, above).await? else {
         return Ok(Err(NotWritten::NoComment));
     };
-    let hangs_under = answered.hangs_under();
-    // Counted by a statement that starts once the lock is had, so it sees the Reply another
-    // write stored while this one waited for it.
+    if let Err(refused) = answered.judge_open() {
+        return Ok(Err(refused.into()));
+    }
+    let place = ReplyPlace {
+        hangs_under: answered.hangs_under(),
+        sent_to: number,
+    };
+    let destination = Destination {
+        reply: Some(place),
+        ..under_the_post
+    };
+    Ok(Ok((destination, answered)))
+}
+
+/// How many **Replies** hang under the **Comment** numbered `number`, **Hidden** ones counted.
+///
+/// Called once the lock on that **Comment** is had, so its statement sees the **Reply** another
+/// write stored while this one waited.
+async fn count_replies(transaction: &mut PgConnection, number: i64) -> Result<usize, sqlx::Error> {
     let replies = sqlx::query_scalar!(
         r#"SELECT count(*) AS "replies!" FROM comments
            WHERE replies_to = (SELECT id FROM comments WHERE number = $1)"#,
-        hangs_under,
+        number,
     )
     .fetch_one(transaction)
     .await?;
-    let place = ReplyPlace {
-        hangs_under,
-        sent_to: number,
-    };
-    Ok(answered
-        .judge(usize::try_from(replies).unwrap_or(usize::MAX))
-        .map(|()| Destination {
-            reply: Some(place),
-            ..under_the_post
-        })
-        .map_err(NotWritten::from))
+    Ok(usize::try_from(replies).unwrap_or(usize::MAX))
 }
 
 /// The **Post** of the row numbered `number` and the number of the **Comment** above it, if it is

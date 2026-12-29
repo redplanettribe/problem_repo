@@ -282,8 +282,8 @@ impl InMemoryComments {
         }
     }
 
-    /// The **Post** and the place of a **Reply** sent to `number`.
-    fn judge_reply(&self, number: i64) -> Result<(PostNumber, ReplyPlace), NotWritten> {
+    /// The **Post** of a **Reply** sent to `number` and the **Comment** it answers, if both are open.
+    fn judge_answered(&self, number: i64) -> Result<(PostNumber, AnsweredComment), NotWritten> {
         let kept = self.numbered(number).ok_or(NotWritten::NoComment)?;
         self.judge_post(kept.post)?;
         let stored = |kept: &KeptComment| StoredComment {
@@ -295,17 +295,17 @@ impl InMemoryComments {
             comment: stored(&kept),
             above: above.as_ref().map(stored),
         };
-        let hangs_under = answered.hangs_under();
-        let replies = self.comments.borrow();
-        let replies = replies
+        answered.judge_open()?;
+        Ok((kept.post, answered))
+    }
+
+    /// How many **Replies** hang under the **Comment** numbered `number`, **Hidden** ones counted.
+    fn replies_under(&self, number: i64) -> usize {
+        let comments = self.comments.borrow();
+        let replies = comments
             .iter()
-            .filter(|kept| kept.hangs_under == Some(hangs_under));
-        answered.judge(replies.count())?;
-        let place = ReplyPlace {
-            hangs_under,
-            sent_to: number,
-        };
-        Ok((kept.post, place))
+            .filter(|kept| kept.hangs_under == Some(number));
+        replies.count()
     }
 
     /// The latest **Comment** `posted_by` wrote with the text of `comment` at the place `reply`
@@ -379,15 +379,25 @@ impl CommentRepository for InMemoryComments {
         let judged = match sent_to {
             SentTo::Post(post) => self.judge_post(post).map(|()| (post, None)),
             SentTo::Comment(number) => self
-                .judge_reply(number)
-                .map(|(post, place)| (post, Some(place))),
+                .judge_answered(number)
+                .map(|(post, answered)| (post, Some(answered))),
         };
-        let (post, reply) = match judged {
-            Ok(place) => place,
+        let (post, answered) = match judged {
+            Ok(open) => open,
             Err(refused) => return Ok(Err(refused)),
         };
+        let reply = answered.map(|answered| ReplyPlace {
+            hangs_under: answered.hangs_under(),
+            sent_to: answered.comment.number,
+        });
         if let Some(earlier) = self.earlier(comment, post, reply, posted_by) {
             return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+        }
+        if let Some(answered) = answered {
+            let replies = self.replies_under(answered.hangs_under());
+            if let Err(refused) = answered.judge(replies) {
+                return Ok(Err(refused.into()));
+            }
         }
         let counted = self.counted(posted_by, caps.counted_after());
         let fills_site_cap = match caps.judge(counted.stored()) {

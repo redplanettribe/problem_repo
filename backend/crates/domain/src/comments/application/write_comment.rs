@@ -64,8 +64,9 @@ pub enum WriteCommentError {
     /// What was typed breaks a rule of the text.
     #[error(transparent)]
     Text(#[from] CommentTextError),
-    /// The **Post** or the **Comment** answered does not take it, the **Member** already wrote it
-    /// there before the [`REPEAT_WINDOW`], or a cap is reached.
+    /// The **Post** or the **Comment** answered is not there or not open, the **Member** already
+    /// wrote it there before the [`REPEAT_WINDOW`], the **Comment** takes no more **Replies**, or a
+    /// cap is reached.
     #[error(transparent)]
     NotWritten(#[from] NotWritten),
     /// Storage failed.
@@ -78,11 +79,12 @@ pub enum WriteCommentError {
 ///
 /// The checks run in this order, and the first that fails answers: the **Member's** consent is to
 /// the **Privacy notice** in force; they may write, as [`may_write`] answers; the text keeps its
-/// rules, once cleaned; the **Post**, then the **Comment** answered, are there and take one more;
-/// the **Member** has not written the same text in the same place already; and no cap of
-/// [`COMMENT_CAPS`] is reached, the site-wide ones first, then the **Member's**, whose first day
-/// starts when they consented. The last three are as [`CommentRepository::write`] judges them. How
-/// old the **Post** is does not count: no thread closes with time.
+/// rules, once cleaned; the **Post**, then the **Comment** answered, are there and not **Hidden**;
+/// the **Member** has not written the same text in the same place already; the **Comment** a
+/// **Reply** would hang under takes one more; and no cap of [`COMMENT_CAPS`] is reached, the
+/// site-wide ones first, then the **Member's**, whose first day starts when they consented. The
+/// last four are as [`CommentRepository::write`] judges them. How old the **Post** is does not
+/// count: no thread closes with time.
 ///
 /// The same text written again within the [`REPEAT_WINDOW`] is answered as
 /// [`CommentWritten::Repeat`], and later refused as [`NotWritten::AlreadyWritten`].
@@ -467,7 +469,7 @@ mod tests {
             comments = comments.with_comment(PROBLEM, Some(1), Hidden);
         }
 
-        let hundredth = write(&comments, SentTo::Comment(1));
+        let hundredth = write_at(&comments, SentTo::Comment(1), "La última", NOW);
 
         assert!(hundredth.is_ok(), "{hundredth:?}");
         assert_reply_refused(&comments, 1, NotWritten::Full);
@@ -521,6 +523,29 @@ mod tests {
             assert_eq!(duplicate, refused(NotWritten::AlreadyWritten(earlier)));
             assert_eq!(comments.comments(), before);
         }
+    }
+
+    #[test]
+    fn the_hundredth_reply_sent_again_leads_to_the_first_and_later_is_refused_naming_it() {
+        let mut comments = posts().with_comment(PROBLEM, None, Shown);
+        for _ in 0..99 {
+            comments = comments.with_comment(PROBLEM, Some(1), Shown);
+        }
+        let hundredth = write(&comments, SentTo::Comment(1)).unwrap().comment();
+        let before = comments.comments();
+
+        let repeat = write(&comments, SentTo::Comment(1));
+        let duplicate = write_at(&comments, SentTo::Comment(1), TEXT, NOW + REPEAT_WINDOW);
+
+        assert_eq!(repeat, Ok(CommentWritten::Repeat(hundredth)));
+        let earlier = EarlierComment {
+            comment: hundredth,
+            written_at: NOW,
+        };
+        assert_eq!(duplicate, refused(NotWritten::AlreadyWritten(earlier)));
+        assert_eq!(comments.comments(), before);
+        comments.hide(1);
+        assert_reply_refused(&comments, 1, NotWritten::HiddenComment);
     }
 
     #[test]
