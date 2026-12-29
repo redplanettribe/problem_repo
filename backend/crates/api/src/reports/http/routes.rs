@@ -340,7 +340,7 @@ impl Subject {
     }
 
     /// Back to the form, told why the **Report** was refused. Only the one about a **Comment** comes
-    /// back with what was typed in it, `form` (spec #480).
+    /// back with what was typed in it, `form` (ADR 0019).
     fn refused(&self, error: ReportPageError, form: &ReportForm) -> Response {
         let typed = match self.reported {
             Reported::Comment(_) => Some(form),

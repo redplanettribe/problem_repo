@@ -28,7 +28,7 @@ const ERRORS = {
 >;
 
 /** What is reported, by the kind the words of the page agree with. */
-export type ReportSubject = "Problem" | "Solution" | "Comment";
+export type ReportedKind = "Problem" | "Solution" | "Comment";
 
 /** What was typed in a form about a Comment, which a refusal brings back (`typed_in_query.rs`). */
 type TypedReport = {
@@ -63,7 +63,7 @@ export async function ReportForm({
   typed,
   children,
 }: {
-  subject: ReportSubject;
+  subject: ReportedKind;
   /** The title or the name of the post, the one a Comment is under included. */
   title: string;
   action: string;

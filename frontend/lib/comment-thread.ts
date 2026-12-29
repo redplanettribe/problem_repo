@@ -85,6 +85,17 @@ export async function redirectToComment(
   redirect(commentInThreadPath(post, page, number));
 }
 
+// The title or the name of the Post of kind `kind` that `segment` names, and whether it is Hidden.
+async function postAt(
+  kind: CommentedPost["kind"],
+  segment: string,
+  currentPath: () => string,
+): Promise<{ title: string; hidden: boolean }> {
+  if (kind === "problem") return problemAt(segment, currentPath);
+  const { name, hidden } = await solutionAt(segment, currentPath);
+  return { title: name, hidden };
+}
+
 /** A Comment anyone may report, where it is read now, and the title or the name of its Post. */
 export type ReportableComment = {
   post: CommentedPost;
@@ -114,13 +125,8 @@ export const reportableCommentAt = cache(
       commentReportFormPath,
     );
     const formPath = () => commentReportFormPath(post, number);
-    const [{ hidden, title: postTitle }, thread] = await Promise.all([
-      kind === "problem"
-        ? problemAt(postSegment, formPath)
-        : solutionAt(postSegment, formPath).then(({ hidden, name }) => ({
-            hidden,
-            title: name,
-          })),
+    const [{ hidden, title }, thread] = await Promise.all([
+      postAt(kind, postSegment, formPath),
       // The read of one Comment has its text alone; its page has who wrote it and when.
       readThread(post, page),
     ]);
@@ -130,6 +136,6 @@ export const reportableCommentAt = cache(
       )
       .find((shown) => shown.number === number);
     if (hidden || !comment || comment.hidden) notFound();
-    return { post, postTitle, page, comment };
+    return { post, postTitle: title, page, comment };
   },
 );

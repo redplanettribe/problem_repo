@@ -4,7 +4,7 @@
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a code of [`ReportPageError`] in the query string. The page picks the
 //! Spanish copy for the code. The form about a **Comment** comes back with what the person typed,
-//! which travels in the query string (spec #480), and the one about a post comes back empty.
+//! which travels in the query string (ADR 0019), and the one about a post comes back empty.
 //!
 //! `address` is the path of what the **Report** is about: the page of a post, or the address of a
 //! **Comment** that redirects to it. The form hangs from it.

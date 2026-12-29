@@ -70,9 +70,9 @@
 # removes it from its confirmation page near the end, Blocked and on an older consent. The
 # confirmations that count more are read as vecina, of her sample posts, and never pressed.
 #
-# Nobody logged in reports that Solution, the run's Problem and the seed's Comment 48. One client may
-# send three Reports an hour, which those are, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
-# ones, as the hourly cleanup does after a day.
+# Nobody logged in reports that Solution, the run's Problem and the seed's Comment 48. One client
+# may send three Reports an hour, which those are, so a run starts by forgetting, in the `prod-db`
+# container, which client sent the earlier ones, as the hourly cleanup does after a day.
 #
 # The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
 # the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
@@ -174,6 +174,8 @@ restore_the_pairing
 # And the Problems 2 and 9, which the walk of the form at /publicar/solucion/formulario hides for a moment.
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null 2>&1 || true
+# And the Solution 2, which a check of the Reports on Comments hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 2 >/dev/null 2>&1 || true
 # And the Comment 1, which a check of the threads hides for a moment.
 "${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null 2>&1 || true
 
@@ -1351,6 +1353,22 @@ for page in "${COMMENTED_PROBLEM}/comentarios/7" "${COMMENTED_PROBLEM}/comentari
     request GET "${page}/reportar"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/reportar answered ${E2E_STATUS}, not 404"
 done
+# A Reply in view takes one, though the Comment over it is Hidden or removed.
+for number in 8 11; do
+    open_page "${COMMENTED_PROBLEM}/comentarios/${number}/reportar"
+    expect_page "action=\"/api/v1/comments/${number}/reports\"" "form about the Reply ${number}"
+done
+# Under a Hidden Post, which vecina posted and still reads, no Comment does.
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number 2 --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+request GET "${COMMENTED_SOLUTION}/comentarios/16/reportar"
+hidden_post_status="${E2E_STATUS}"
+open_page "${COMMENTED_SOLUTION}"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 2 >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+[[ "${hidden_post_status}" == 404 ]] || fail "the Report form of a Comment under a Hidden Solution answered ${hidden_post_status}, not 404"
+expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
+[[ "${E2E_BODY}" != *'/reportar"'* ]] || fail "${E2E_PAGE}, Hidden, offers a Report"
 expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 pass

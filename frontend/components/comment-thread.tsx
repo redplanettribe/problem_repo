@@ -12,6 +12,9 @@ import {
 } from "@/lib/api/comments";
 import { commentReportFormPath } from "@/lib/api/reports";
 
+/** The Post whose page shows the thread. */
+type ThreadPost = CommentedPost & { hidden: boolean };
+
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, those of the page
  * oldest first, each with its Replies indented under it, and the page links. A removed Comment with
@@ -22,7 +25,7 @@ export async function CommentThread({
   post,
   thread,
 }: {
-  post: CommentedPost & { hidden: boolean };
+  post: ThreadPost;
   thread: ThreadPage;
 }) {
   if (thread.comments.length === 0) return null;
@@ -74,7 +77,7 @@ async function CommentInThread({
   page,
   comment,
 }: {
-  post: CommentedPost & { hidden: boolean };
+  post: ThreadPost;
   page: number;
   comment: Comment;
 }) {
