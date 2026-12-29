@@ -2,16 +2,16 @@ import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { AvatarCircle } from "@/components/avatar-circle";
-import { Lines } from "@/components/lines";
+import { Lines, PARAGRAPH_BREAK } from "@/components/lines";
 import { OutsideLink } from "@/components/outside-link";
 import { PageLinks } from "@/components/page-links";
 import {
   type Comment,
-  commentId,
+  commentAnchor,
   type CommentedPost,
   commentInThreadPath,
   type TextPiece,
-  THREAD_ID,
+  THREAD_ANCHOR,
   type ThreadPage,
   threadPath,
 } from "@/lib/api/comments";
@@ -35,7 +35,7 @@ export async function CommentThread({
   return (
     <section
       className="comment-thread"
-      id={THREAD_ID}
+      id={THREAD_ANCHOR}
       aria-labelledby="comentarios-titulo"
     >
       <h2 id="comentarios-titulo">
@@ -43,12 +43,12 @@ export async function CommentThread({
       </h2>
       <ol className="comments">
         {thread.comments.map((comment) => (
-          <li key={comment.number} id={commentId(comment.number)}>
+          <li key={comment.number} id={commentAnchor(comment.number)}>
             <CommentBody post={post} page={page} comment={comment} />
             {comment.replies.length > 0 && (
               <ol className="replies">
                 {comment.replies.map((reply) => (
-                  <li key={reply.number} id={commentId(reply.number)}>
+                  <li key={reply.number} id={commentAnchor(reply.number)}>
                     <CommentBody post={post} page={page} comment={reply} />
                   </li>
                 ))}
@@ -60,7 +60,7 @@ export async function CommentThread({
       <PageLinks
         page={page}
         last={thread.totalPages}
-        pathOf={(to) => `${threadPath(post, to)}#${THREAD_ID}`}
+        pathOf={(to) => `${threadPath(post, to)}#${THREAD_ANCHOR}`}
       />
     </section>
   );
@@ -148,9 +148,6 @@ function CommentText({ text }: { text: TextPiece[] }) {
     </div>
   );
 }
-
-// One or more blank lines, or lines holding only spaces, end a paragraph.
-const PARAGRAPH_BREAK = /\n(?:[ \t]*\n)+/;
 
 // The pieces of each paragraph of a text. Only a plain piece can hold a break, since an address
 // holds no space.

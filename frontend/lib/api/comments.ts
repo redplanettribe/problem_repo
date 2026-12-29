@@ -15,10 +15,10 @@ export type CommentedPost = components["schemas"]["CommentedPost"];
 export type SingleComment = components["schemas"]["SingleComment"];
 
 /** The id of the thread on its Post's page, which an address names as its fragment. */
-export const THREAD_ID = "comentarios";
+export const THREAD_ANCHOR = "comentarios";
 
 /** The id on its Post's page of the Comment with the public `number`. */
-export function commentId(number: number): string {
+export function commentAnchor(number: number): string {
   return `comentario-${number}`;
 }
 
@@ -44,7 +44,7 @@ export function commentInThreadPath(
   page: number,
   number: number,
 ): string {
-  return `${threadPath(post, page)}#${commentId(number)}`;
+  return `${threadPath(post, page)}#${commentAnchor(number)}`;
 }
 
 /**

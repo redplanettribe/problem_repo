@@ -1813,8 +1813,8 @@ frontend/
                            each Comment, or the first letter of the Username without one (ADR
                            0021); comment-thread.tsx, a page of the thread of a Post of either
                            kind, its Comments with their Replies, or nothing when it has none;
-                           lines.tsx, a text with its line breaks, for a description and a
-                           Comment; page-links.tsx, "← Anterior",
+                           lines.tsx, a text with its line breaks and what ends a paragraph
+                           of it, for a description and a Comment; page-links.tsx, "← Anterior",
                            "Página N de M" and "Siguiente →" under a list of more than one page,
                            which any list can take with its own addresses; vote-pill.tsx, the
                            count of Votes of a Problem or a Solution, told which, which for a
@@ -1905,8 +1905,8 @@ frontend/
       comments.ts          the Comments API module: readThread(), a page of the thread of a Post
                            of either kind, and readComment(), where one is read; threadPath(),
                            a page's address, commentInThreadPath(), a Comment's place on it, and
-                           commentPath(), the address of a Comment that keeps working; THREAD_ID
-                           and commentId(), the ids those name
+                           commentPath(), the address of a Comment that keeps working; THREAD_ANCHOR
+                           and commentAnchor(), the ids those name
       votes.ts             the Votes API module: votePath(), where the pill of either kind of
                            post posts to cast a Vote or withdraw one, and VotedFrom, the fields
                            that name where it was pressed: `desde`, and of a narrowed or later

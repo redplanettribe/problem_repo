@@ -1,7 +1,4 @@
-import { Lines } from "@/components/lines";
-
-// A blank line, or one holding only spaces, ends a paragraph.
-const PARAGRAPH_BREAK = /\n[ \t]*\n/;
+import { Lines, PARAGRAPH_BREAK } from "@/components/lines";
 
 // The description of a Problem or a Solution as the Member wrote it, in plain text: a blank line
 // separates paragraphs and a single line break stays a line break. No Markdown, and an address in
