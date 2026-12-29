@@ -280,14 +280,15 @@
     }
   },
   "ReportPage": {
-    "title": "Reportar «{title}»",
-    "reasonLegend": "{post, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
+    "title": "{subject, select, Comment {Reportar un comentario en «{title}»} other {Reportar «{title}»}}",
+    "reasonLegend": "{subject, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
     "reasons": {
       "personalData": "Contiene datos personales míos o de otra persona",
       "spam": "Es spam o publicidad",
-      "offensiveOrIllegal": "{post, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
+      "offensiveOrIllegal": "{subject, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
       "other": "Otro"
     },
+    "textMissing": "Una parte de lo que escribiste era demasiado larga para traerla de vuelta. Prueba a volver atrás en tu navegador: algunos la recuperan.",
     "textLabel": "Cuéntanos más (opcional)",
     "replyAddressLabel": "Tu correo (opcional)",
     "replyAddressHint": "Solo lo usamos para responderte.",
@@ -524,6 +525,7 @@
     "postedByNobody": "alguien que dejó el sitio",
     "removed": "Comentario eliminado",
     "unavailable": "Este comentario no está disponible",
+    "report": "Reportar",
     "hidden": "Oculto",
     "hiddenNotice": "Este comentario fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "byThePoster": "{post, select, problem {Publicó este problema} other {Publicó esta solución}}",

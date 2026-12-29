@@ -116,7 +116,10 @@ export interface paths {
          *     number, since it was never given, or the Comment was removed, or it or its post is Hidden: `303`
          *     to `/comentarios/<number>`, which renders the `404` page whichever it was. A refusal is answered
          *     to the form, `/problemas/<number>-<slug>/comentarios/<number>/reportar` or the same under
-         *     `/soluciones/`, with an `error` of `ReportPageError`.
+         *     `/soluciones/`, with an `error` of `ReportPageError` and, after it, what was sent in the form's
+         *     fields that are not empty, by their names here, for the page to fill them in again. When the
+         *     address would pass 28 KiB, the longest texts are left out, no more of them than needed, and it
+         *     ends with `incompleto=1`.
          */
         post: operations["sendCommentReport"];
         delete?: never;

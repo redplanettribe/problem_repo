@@ -21,10 +21,10 @@ import { solutionAt } from "@/lib/solution-address";
 import {
   backInTheForm,
   filingValues,
-  isTextMissing,
   textCameBack,
   typedSolutionIn,
 } from "@/lib/solution-form-values";
+import { isTextMissing } from "@/lib/typed-in-query";
 
 // The Solution an edit page is for, by the rules of a Problem's: only the Member who posted it,
 // and never once it is Hidden, so a Hidden one, and anyone else's, is the 404 page. Nobody logged

@@ -1717,6 +1717,23 @@ a {
   margin-top: 0.6rem;
 }
 
+/* What may be done with a Comment, under its text, in one row while it fits. */
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+}
+
+/* The Comment a Report form is about, above it. */
+.reported-comment {
+  max-width: 32rem;
+  margin-bottom: 1.5rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+}
+
 /* At the foot of a Problem's or a Solution's page, small: few readers need them. The Report, and
    for its poster the edit and the removal, side by side while they fit. */
 .post-actions {

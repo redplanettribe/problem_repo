@@ -5,6 +5,7 @@ import { UnknownRefusal } from "@/components/unknown-refusal";
 import type { ReportPageError } from "@/lib/api/reports";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
+import { fieldIn, isTextMissing, type Query } from "@/lib/typed-in-query";
 
 // The reasons in the order the form lists them: the name the API takes for each, and its copy.
 const REASONS = [
@@ -26,25 +27,53 @@ const ERRORS = {
   { copy: string; field: "reason" | "text" | "reply_address" | null }
 >;
 
+/** What is reported, by the kind the words of the page agree with. */
+export type ReportSubject = "Problem" | "Solution" | "Comment";
+
+/** What was typed in a form about a Comment, which a refusal brings back (`typed_in_query.rs`). */
+type TypedReport = {
+  reason: string;
+  text: string;
+  replyAddress: string;
+  /** Whether a text too long for the address was left out of it. */
+  textMissing: boolean;
+};
+
+/** What a refusal brought back in `query`, under the names of the form's fields. */
+export function typedReportIn(query: Query): TypedReport {
+  return {
+    reason: fieldIn(query, "reason"),
+    text: fieldIn(query, "text"),
+    replyAddress: fieldIn(query, "reply_address"),
+    textMissing: isTextMissing(query),
+  };
+}
+
 /**
- * The page with the Report form of one post and the way back to the post's own: the same for a
- * Problem and a Solution, but for `post`, the kind, with which the words agree in gender. Anyone
- * may send it, logged in or not, and nothing here asks who they are.
+ * The page with the Report form of one Problem, Solution or Comment and the way back to it: the same
+ * for the three, but for `subject`, with which the words agree. Anyone may send it, logged in or
+ * not, and nothing here asks who they are.
  */
 export async function ReportForm({
-  post,
+  subject,
   title,
   action,
   cancelHref,
   error,
+  typed,
+  children,
 }: {
-  post: "Problem" | "Solution";
-  /** The post's title or name. */
+  subject: ReportSubject;
+  /** The title or the name of the post, the one a Comment is under included. */
   title: string;
   action: string;
   cancelHref: string;
   /** The query string's `error`, as the page received it. */
   error: string | string[] | undefined;
+  /** What the form opens with; empty when absent, as the form about a post comes back. */
+  typed?: TypedReport;
+  /** What is reported, shown above the form. */
+  children?: ReactNode;
 }) {
   const t = await getTranslations("ReportPage");
   const { copy: refusal, unknown } = readOutcome(ERRORS, error);
@@ -67,8 +96,9 @@ export async function ReportForm({
     <main className="page">
       {unknown && <UnknownRefusal />}
       <header className="page-header">
-        <h1>{t("title", { title })}</h1>
+        <h1>{t("title", { subject, title })}</h1>
       </header>
+      {children}
       {formError && (
         <p className="form-error" role="alert">
           {formError}
@@ -77,21 +107,29 @@ export async function ReportForm({
       {/* A plain form the browser itself posts to the Rust API, which answers 303 to the
         post's page or back here with why; it works without JavaScript. `noValidate`
         leaves every check to the API, so the message is the same Spanish one in every
-        browser. A refused form comes back empty: nothing typed travels in the URL. */}
+        browser. */}
       <form
         className="form report-form"
         method="post"
         action={action}
         noValidate
       >
+        {typed?.textMissing && (
+          <p className="form-notice form-notice-near">{t("textMissing")}</p>
+        )}
         <fieldset
           aria-describedby={reasonError ? "report-reason-error" : undefined}
         >
-          <legend>{t("reasonLegend", { post })}</legend>
+          <legend>{t("reasonLegend", { subject })}</legend>
           {REASONS.map((reason) => (
             <label key={reason.name} className="form-check">
-              <input type="radio" name="reason" value={reason.name} />
-              <span>{t(reason.copy, { post })}</span>
+              <input
+                type="radio"
+                name="reason"
+                value={reason.name}
+                defaultChecked={typed?.reason === reason.name}
+              />
+              <span>{t(reason.copy, { subject })}</span>
             </label>
           ))}
         </fieldset>
@@ -107,6 +145,7 @@ export async function ReportForm({
           id="report-text"
           name="text"
           rows={5}
+          defaultValue={typed?.text}
           aria-invalid={textError ? true : undefined}
           aria-describedby={textError ? "report-text-error" : undefined}
         />
@@ -121,6 +160,7 @@ export async function ReportForm({
           name="reply_address"
           type="email"
           autoComplete="email"
+          defaultValue={typed?.replyAddress}
           aria-invalid={replyAddressError ? true : undefined}
           aria-describedby={
             replyAddressError
@@ -167,7 +207,9 @@ export async function ReportForm({
         <button type="submit">{t("submit")}</button>
       </form>
       <div className="form-links">
-        <Link href={cancelHref}>{t("cancel")}</Link>
+        {/* A plain link: following a next/link to a fragment leaves `:target` as it was, so the
+            Comment it leads back to would not be outlined. */}
+        <a href={cancelHref}>{t("cancel")}</a>
       </div>
     </main>
   );

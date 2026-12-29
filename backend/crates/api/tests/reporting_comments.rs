@@ -155,24 +155,72 @@ async fn each_thing_a_report_on_a_post_is_refused_for_sends_back_to_the_comments
     let ana = ana_and_two_posts(&pool).await;
     let site = Site::new(&pool);
     let too_long = format!("reason=spam&text={}", "a".repeat(1_001));
+    let too_long_back = format!("largo&text={}&reason=spam", "a".repeat(1_001));
     for (post, page) in [(PROBLEM, PROBLEM_PAGE), (SOLUTION, SOLUTION_PAGE)] {
         let number = with_comment(&pool, &ana, post, "Uno").await;
-        for (body, outcome) in [
-            ("text=Es+spam.", "motivo"),
-            ("reason=abuse", "motivo"),
-            (too_long.as_str(), "largo"),
-            ("reason=spam&reply_address=ana%40correo", "correo"),
+        for (body, back) in [
+            ("reason=abuse", "motivo&reason=abuse"),
+            (too_long.as_str(), too_long_back.as_str()),
+            (
+                "reason=spam&reply_address=ana%40correo",
+                "correo&reply_address=ana%40correo&reason=spam",
+            ),
+            ("", "motivo"),
         ] {
             let response = report(&site, number, body).await;
 
             assert_sent_to(
                 &response,
-                &format!("{page}/comentarios/{number}/reportar?error={outcome}"),
+                &format!("{page}/comentarios/{number}/reportar?error={back}"),
             );
         }
     }
     assert_eq!(count(&pool, "reports").await, 0);
     assert_eq!(site.emails.sent_to_operator(), []);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn what_was_typed_travels_back_to_the_form_whole_as_the_values_of_its_own_fields(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let number = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+
+    let response = report(
+        &Site::new(&pool),
+        number,
+        "text=Dice+mi+tel%C3%A9fono%26m%C3%A1s%0D%0A%23error%3Dlargo&reply_address=ana%40correo.com",
+    )
+    .await;
+
+    assert_sent_to(
+        &response,
+        &format!(
+            "{PROBLEM_PAGE}/comentarios/{number}/reportar?error=motivo\
+             &text=Dice%20mi%20tel%C3%A9fono%26m%C3%A1s%0D%0A%23error%3Dlargo\
+             &reply_address=ana%40correo.com"
+        ),
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_text_too_long_for_an_address_is_left_out_of_it_and_the_address_says_so(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let number = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let body = format!(
+        "reason=spam&reply_address=ana%40correo.com&text={}",
+        "a".repeat(30_000)
+    );
+
+    let response = report(&Site::new(&pool), number, &body).await;
+
+    assert_sent_to(
+        &response,
+        &format!(
+            "{PROBLEM_PAGE}/comentarios/{number}/reportar?error=largo\
+             &reply_address=ana%40correo.com&reason=spam&incompleto=1"
+        ),
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -328,7 +376,10 @@ async fn a_clients_reports_about_posts_and_comments_count_toward_one_cap(pool: P
 
     assert_sent_to(
         &comment,
-        &format!("{SOLUTION_PAGE}/comentarios/{third}/reportar?error=limite"),
+        &format!(
+            "{SOLUTION_PAGE}/comentarios/{third}/reportar?error=limite\
+             &text=Es%20publicidad%20de%20una%20tienda.&reply_address=Ana%40Correo.com&reason=spam"
+        ),
     );
     assert_sent_to(&solution, &format!("{SOLUTION_PAGE}/reportar?error=limite"));
     assert_eq!(count(&pool, "reports").await, 3);

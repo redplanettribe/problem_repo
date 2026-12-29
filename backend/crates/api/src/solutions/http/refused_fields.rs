@@ -28,7 +28,7 @@ impl RefusedFields {
         typed: &TypedSolution,
     ) -> Response {
         let refused = with_parameter(with_code(form, in_set(self.code)), self.parameter);
-        see_other(with_what_was_typed(refused, typed))
+        see_other(with_what_was_typed(&refused, typed))
     }
 }
 

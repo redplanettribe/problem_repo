@@ -70,8 +70,8 @@
 # removes it from its confirmation page near the end, Blocked and on an older consent. The
 # confirmations that count more are read as vecina, of her sample posts, and never pressed.
 #
-# Nobody logged in reports that Solution and the run's Problem. One client may send three Reports an
-# hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
+# Nobody logged in reports that Solution, the run's Problem and the seed's Comment 48. One client may
+# send three Reports an hour, which those are, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
 # ones, as the hourly cleanup does after a day.
 #
 # The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
@@ -1320,6 +1320,39 @@ expect_page 'Comentario eliminado' 'line "Comentario eliminado"'
 expect_redirect "${COMMENTED_PROBLEM}/comentarios/9" 307 "${COMMENTED_PROBLEM}#comentario-9"
 open_page "${COMMENTED_SOLUTION}"
 expect_unavailable 19
+pass
+
+check "every Comment and Reply that anyone may see offers \"Reportar\", and a line in the place of one, or a Hidden one, does not"
+for shown in "${COMMENTED_PROBLEM} 1 2 3 4 5 6 8 11" "${COMMENTED_SOLUTION} 16 20 24"; do
+    read -r post numbers <<<"${shown}"
+    open_page "${post}"
+    for number in ${numbers}; do
+        expect_page "<a href=\"${post}/comentarios/${number}/reportar\">Reportar</a>" "\"Reportar\" of the Comment ${number}"
+    done
+    # The Hidden 7, 9 and 13 are vecina's, who reads them; 10, 12, 19 and 23 are lines to her.
+    for number in 7 9 10 12 13 19 23; do
+        [[ "${E2E_BODY}" != *"/comentarios/${number}/reportar\""* ]] || fail "${E2E_PAGE} offers to report ${number}"
+    done
+done
+pass
+
+check "the page that reports a Comment shows it over the form to a Member, and is the 404 page for one that takes no Report"
+open_page "${COMMENTED_SOLUTION}/comentarios/16/reportar"
+expect_page '<h1>Reportar un comentario en «Buses en vivo»</h1>' 'heading'
+expect_page '<legend>¿Por qué lo reportas?</legend>' 'question'
+read_form reason
+[[ "${E2E_FORM_ACTION}" == /api/v1/comments/16/reports ]] || fail "the form posts to ${E2E_FORM_ACTION}"
+look_within '<div class="reported-comment">' '<form' 'the Comment reported'
+expect_page '<span>vecina</span></a>' 'who wrote it'
+expect_page '<div class="comment-text"><p>' 'text of the Comment'
+# Her own Hidden Comment, the places of a removed one and of somebody else's Hidden one, and none.
+for page in "${COMMENTED_PROBLEM}/comentarios/7" "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" \
+    "${COMMENTED_PROBLEM}/comentarios/999999999" "${COMMENTED_PROBLEM}/comentarios/01"; do
+    request GET "${page}/reportar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/reportar answered ${E2E_STATUS}, not 404"
+done
+expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 pass
 
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
@@ -3941,6 +3974,49 @@ check "nobody logged in reports a Problem, and then a Solution, which is answere
 E2E_COOKIES=()
 expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
 expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
+pass
+
+check "nobody logged in reports a Comment from its thread, refused with what was typed kept, and is thanked at the Comment"
+open_page "${long_thread}?pagina=2"
+report_page="${long_thread}/comentarios/48/reportar"
+expect_page "<a href=\"${report_page}\">Reportar</a>" '"Reportar" of the Comment 48'
+open_page "${report_page}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page '<div class="reported-comment">' 'the Comment reported'
+expect_page "<a href=\"${long_thread}?pagina=2#comentario-48\">Cancelar</a>" '"Cancelar" back to the Comment'
+expect_unknown_refusal "${report_page}?error=no-existe"
+typed_text=$'Una prueba "automática" & del sitio.\r\nCon dos líneas.'
+read_form reason
+fill text "${typed_text}"
+fill reply_address "e2e@example.test"
+press
+expect_location "^${report_page}\\?error=motivo&text="
+follow
+expect_page 'role="alert">Elige un motivo.</p>' 'sentence "Elige un motivo."'
+expect_page '<div class="reported-comment">' 'the Comment reported, after the refusal'
+read_form reason
+form_has text
+[[ "${E2E_FORM_VALUES[${E2E_FIELD}]//$'\r'/}" == "${typed_text//$'\r'/}" ]] || fail "the form came back with the text \"${E2E_FORM_VALUES[${E2E_FIELD}]}\""
+form_has reply_address
+[[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "e2e@example.test" ]] || fail "the form came back with the address \"${E2E_FORM_VALUES[${E2E_FIELD}]}\""
+# The reason picked is kept too, when something else is what is refused.
+pick reason spam
+fill reply_address "e2e@example"
+press
+expect_location "^${report_page}\\?error=correo&"
+follow
+expect_page 'role="alert">Escribe un correo válido o deja el campo vacío.</p>' 'sentence about the address'
+read_form reason
+[[ "$(sent_fields | while read -r i; do printf '%s=%s ' "${E2E_FORM_NAMES[${i}]}" "${E2E_FORM_VALUES[${i}]}"; done)" == "reason=spam "* ]] ||
+    fail "the form came back without the reason picked"
+fill reply_address ""
+press
+expect_location "^${long_thread}\\?pagina=2&aviso=reporte#comentario-48\$"
+follow
+expect_notice "Gracias. Recibimos tu reporte."
+expect_page '<li id="comentario-48">' 'the Comment 48'
+open_page "${report_page}?error=largo&reason=spam&incompleto=1"
+expect_page 'Una parte de lo que escribiste era demasiado larga' 'sentence about a text left out of the address'
 take_session_back
 pass
 

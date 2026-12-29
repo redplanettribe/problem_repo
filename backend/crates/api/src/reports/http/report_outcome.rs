@@ -3,19 +3,20 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a code of [`ReportPageError`] in the query string. The page picks the
-//! Spanish copy for the code. Nothing the person typed travels in a URL, so the form comes back
-//! empty.
+//! Spanish copy for the code. The form about a **Comment** comes back with what the person typed,
+//! which travels in the query string (spec #480), and the one about a post comes back empty.
 //!
 //! `address` is the path of what the **Report** is about: the page of a post, or the address of a
 //! **Comment** that redirects to it. The form hangs from it.
 
 use axum::response::Response;
 use domain::problems::PostKind;
-use domain::reports::ReportError;
 
 use super::outcome_codes::ReportPageError;
+use super::requests::ReportForm;
 use crate::comments::{comment_fragment, comment_number_path, thread_page_path};
-use crate::http::redirect::{see_other, see_other_with_code, with_code};
+use crate::http::redirect::{see_other, with_code};
+use crate::http::typed_in_query::with_typed;
 use crate::problems::{ProblemPageNotice, problem_number_path};
 use crate::solutions::{SolutionPageNotice, solution_number_path};
 
@@ -36,19 +37,21 @@ pub fn thanks_at_comment(kind: PostKind, post_page: &str, page: i64, number: i64
     format!("{thanks}{}", comment_fragment(number))
 }
 
-/// Back to the **Report** form, naming the rule what was typed breaks.
-pub fn refused(address: &str, error: ReportError) -> Response {
-    back_to_form(address, error.into())
-}
-
-/// Back to the **Report** form: the client already sent as many **Reports** as its cap
-/// allows, so nothing was stored.
-pub fn too_many(address: &str) -> Response {
-    back_to_form(address, ReportPageError::TooMany)
-}
-
-fn back_to_form(address: &str, error: ReportPageError) -> Response {
-    see_other_with_code(&format!("{address}/reportar"), error)
+/// Back to the **Report** form about what is at `address`, told why nothing was stored, with what was
+/// `typed` in it when the form comes back filled in.
+pub fn refused(address: &str, error: ReportPageError, typed: Option<&ReportForm>) -> Response {
+    let form = with_code(&format!("{address}/reportar"), error);
+    see_other(match typed {
+        Some(typed) => with_typed(
+            &form,
+            [
+                ("text", typed.text.as_str()),
+                ("reply_address", &typed.reply_address),
+            ],
+            [("reason", typed.reason.as_str())],
+        ),
+        None => form,
+    })
 }
 
 /// To the page of the number the **Report** named, which renders the `404` page: no visible
