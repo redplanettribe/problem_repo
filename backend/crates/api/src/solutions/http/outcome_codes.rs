@@ -40,7 +40,7 @@ impl OutcomeCode for SolutionPageError {
 pub enum SolutionPageNotice {
     /// Something about the **Solution** itself.
     Post(SolutionNoticeCode),
-    /// A **Comment** was written in its thread.
+    /// A **Comment** was written, edited or removed in its thread.
     Comment(CommentNoticeCode),
 }
 

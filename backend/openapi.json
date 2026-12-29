@@ -6791,7 +6791,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentNoticeCode",
-            "description": "A **Comment** was written in its thread."
+            "description": "A **Comment** was written, edited or removed in its thread."
           }
         ],
         "description": "What was done just before the browser was sent to the page of a **Problem**."
@@ -7729,7 +7729,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentNoticeCode",
-            "description": "A **Comment** was written in its thread."
+            "description": "A **Comment** was written, edited or removed in its thread."
           }
         ],
         "description": "What was done just before the browser was sent to the page of a **Solution**."

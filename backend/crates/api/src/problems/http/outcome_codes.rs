@@ -77,7 +77,7 @@ impl OutcomeCode for ProblemPageError {
 pub enum ProblemPageNotice {
     /// Something about the **Problem** itself.
     Post(ProblemNoticeCode),
-    /// A **Comment** was written in its thread.
+    /// A **Comment** was written, edited or removed in its thread.
     Comment(CommentNoticeCode),
 }
 
