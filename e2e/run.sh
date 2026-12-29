@@ -76,10 +76,11 @@
 #
 # The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
 # the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
-# its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on their
-# first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
-# own Hidden ones. The run's first Member writes theirs on the Problem the run posts, before they are
-# Blocked, and those are removed with `backend comment remove` within the same checks.
+# its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on
+# their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
+# `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
+# on the Problem the run posts, before they are Blocked, and those are removed with `backend comment
+# remove` within the same checks.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -988,9 +989,9 @@ expect_full_thread() {
         fail "${E2E_PAGE} does not show the sentence under the Comment and each of its 100 Replies"
 }
 
-# Every "Responder" on the page fetched last, of the Post whose login codes start with $1, leads to log
-# in and back to the Comment it is under, those being the numbers after it. A Reply under a Hidden
-# Comment, where nobody writes, has none.
+# Every "Responder" on the page fetched last, of the Post whose login destinations start with $1,
+# leads to log in and back to the Comment it is under, those being the numbers after it. A Reply under
+# a Hidden Comment, where nobody writes, has none.
 expect_log_in_to_reply() {
     local code="$1" number
     shift

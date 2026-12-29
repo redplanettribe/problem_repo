@@ -87,9 +87,9 @@ function whatCloses(
  *
  * "Responder" under each Comment unfolds the form that answers it. A block, a limit and a Comment with
  * 100 Replies put their sentence in the place of each form they close. To nobody logged in, the form at
- * the end is "Entra para comentar" and "Responder" a link, which lead to log in and back; under a
- * Comment with 100 Replies, where logging in would change nothing, they read its sentence too. `query`
- * is the page's, where the API says what became of what was sent.
+ * the end is "Entra para comentar" and "Responder" a link, which lead to log in and back; a Comment
+ * with 100 Replies shows its sentence to them too, since logging in would change nothing. `query` is
+ * the page's, where the API says what became of what was sent.
  */
 export async function CommentThread({
   post,
@@ -128,7 +128,11 @@ export async function CommentThread({
     const form = await formAt(number, place);
     return form && <ReplyForm number={number} {...form} />;
   };
-  const newCommentForm = commenting === null ? null : await formAt(null, null);
+  const newCommentForm = async () => {
+    if (commenting === null) return <LogInToComment post={post} />;
+    const form = await formAt(null, null);
+    return form && <NewCommentForm {...form} />;
+  };
 
   return (
     <section
@@ -181,8 +185,7 @@ export async function CommentThread({
         last={thread.totalPages}
         pathOf={(to) => `${threadPath(post, to)}#${THREAD_ANCHOR}`}
       />
-      {commenting === null && <LogInToComment post={post} />}
-      {newCommentForm && <NewCommentForm {...newCommentForm} />}
+      {await newCommentForm()}
     </section>
   );
 }

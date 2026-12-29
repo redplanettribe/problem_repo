@@ -1,7 +1,7 @@
 import type { components, paths } from "../api-types";
 import { api } from "./client";
-import { problemPath } from "./problems";
-import { solutionPath } from "./solutions";
+import { logInToProblemPath, problemPath } from "./problems";
+import { logInToSolutionPath, solutionPath } from "./solutions";
 
 /**
  * One page of the thread of a Post: the Comments directly under it and the lines in the place of
@@ -63,18 +63,19 @@ export function writeReplyPath(number: number): string {
   return WRITE_REPLY_PATH.replace("{number}", String(number));
 }
 
-// How the codes of the places a login returns to name each kind of Post.
-const LOGIN_CODE_PREFIXES = {
-  problem: "problema",
-  solution: "solucion",
-} as const satisfies Record<CommentedPost["kind"], string>;
+// The destinations of a thread are written after that of its Post.
+function logInToPostPath({ kind, number }: CommentedPost): string {
+  return kind === "problem"
+    ? logInToProblemPath(number)
+    : logInToSolutionPath(number);
+}
 
 /**
  * The login page, told to come back to the form at the end of the thread of `post` once logged in:
  * a destination the API keeps, and the one it sends a logged-out Comment to.
  */
-export function logInToCommentPath({ kind, number }: CommentedPost): string {
-  return `/entrar?destino=${LOGIN_CODE_PREFIXES[kind]}-${number}-comentar`;
+export function logInToCommentPath(post: CommentedPost): string {
+  return `${logInToPostPath(post)}-comentar`;
 }
 
 /**
@@ -82,10 +83,10 @@ export function logInToCommentPath({ kind, number }: CommentedPost): string {
  * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to.
  */
 export function logInToReplyPath(
-  { kind, number }: CommentedPost,
+  post: CommentedPost,
   answered: number,
 ): string {
-  return `/entrar?destino=${LOGIN_CODE_PREFIXES[kind]}-${number}-comentario-${answered}`;
+  return `${logInToPostPath(post)}-comentario-${answered}`;
 }
 
 function postPath(post: CommentedPost): string {
