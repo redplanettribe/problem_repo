@@ -1,6 +1,6 @@
 //! A **Comment's** addresses on the site (ADR 0029). Each hangs from the page of the **Post** the
-//! **Comment** is under, whose path the caller has; `lib/api/comments.ts` in the frontend builds the
-//! same ones.
+//! **Comment** is under, whose path the caller has; `lib/api/comments.ts` in the frontend builds
+//! those the site links to.
 
 /// The path to keep of the **Comment** numbered `number`, under the **Post** whose page is at
 /// `post_page`: it redirects to where the **Comment** is read, whichever page of the thread that is.

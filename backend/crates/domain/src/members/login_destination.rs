@@ -1,8 +1,7 @@
 use crate::problems::PostKind;
 
 /// Where a login returns the person to once they are logged in, when they logged in on the way
-/// to somewhere other than the home page (specs #202, #237, #333, #402 and
-/// #480).
+/// to somewhere other than the home page (specs #202, #237, #333, #402 and #480).
 ///
 /// A fixed list of pages, so that login cannot be used as an open redirect: a login attempt
 /// keeps the code of one of them, never an address, and a code that names none of them is
@@ -71,7 +70,7 @@ const COMMENT_FORM: &str = "-comentar";
 const COMMENT: &str = "-comentario-";
 
 /// What the code of the page of a post of `kind` starts with, before its number.
-const fn post_page(kind: PostKind) -> &'static str {
+const fn post_page_prefix(kind: PostKind) -> &'static str {
     match kind {
         PostKind::Problem => PROBLEM_PAGE,
         PostKind::Solution => SOLUTION_PAGE,
@@ -91,7 +90,7 @@ impl LoginDestination {
             Self::AddressingBlock(number) => format!("{ADDRESSING_BLOCK}{}", number.get()),
             Self::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
             Self::CommentForm(kind, post) => {
-                format!("{}{}{COMMENT_FORM}", post_page(kind), post.get())
+                format!("{}{}{COMMENT_FORM}", post_page_prefix(kind), post.get())
             }
             Self::Comment {
                 kind,
@@ -99,7 +98,7 @@ impl LoginDestination {
                 comment,
             } => format!(
                 "{}{}{COMMENT}{}",
-                post_page(kind),
+                post_page_prefix(kind),
                 post.get(),
                 comment.get()
             ),
@@ -129,7 +128,7 @@ impl LoginDestination {
 
     /// The form for a **Comment** or the **Comment** that `code` names under a post of `kind`.
     fn about_comments(kind: PostKind, code: &str) -> Option<Self> {
-        let under_post = code.strip_prefix(post_page(kind))?;
+        let under_post = code.strip_prefix(post_page_prefix(kind))?;
         if let Some(post) = under_post.strip_suffix(COMMENT_FORM) {
             return DestinationNumber::parse(post).map(|post| Self::CommentForm(kind, post));
         }

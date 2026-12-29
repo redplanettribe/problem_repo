@@ -459,8 +459,8 @@ async fn check_login_code(
                            `/problemas/<number>`, `/problemas/<number>#proponer`, \
                            `/soluciones/<number>`, `/soluciones/<number>#otro-problema`, or, \
                            under `/problemas/<number>` or `/soluciones/<number>`, `#comentar` or \
-                           `/comentarios/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or \
-                           `/entrar` with an `error`.",
+                           `/comentarios/<number>`); or nobody became a Member, and \
+                           `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),
                 (

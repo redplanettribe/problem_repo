@@ -3536,6 +3536,48 @@ async fn the_first_release_with_comments_carries_a_login_on_the_way_to_one_to_it
     assert_eq!(count(&pool, "login_attempts").await, 0);
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_deletes_a_login_on_the_way_to_one_whatever_ends_it(
+    pool: PgPool,
+) {
+    insert_member(&pool).await;
+    sqlx::query(
+        "INSERT INTO logins (member_id, issuer, subject)
+         VALUES ($1::uuid, 'email', 'vecina@example.test')",
+    )
+    .bind(MEMBER)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (what_ends_it, older_delete) in [
+        (
+            "the person becomes a Member",
+            "DELETE FROM login_attempts
+             WHERE token_hash = sha256(convert_to('problema-12-comentario-57', 'UTF8'))",
+        ),
+        (
+            "the hourly cleanup",
+            "DELETE FROM login_attempts WHERE coalesce(hold_expires_at, code_expires_at) <= now()",
+        ),
+        (
+            "the Member leaves the site",
+            "DELETE FROM login_attempts
+             WHERE address IN (SELECT subject FROM logins
+                               WHERE member_id = '019af5a0-6c00-7000-8000-0000000000a1'
+                                 AND issuer = 'email')",
+        ),
+    ] {
+        start_login(&pool, "problema-12-comentario-57")
+            .await
+            .unwrap();
+
+        let deleted = sqlx::query(older_delete).execute(&pool).await.unwrap();
+
+        assert_eq!(deleted.rows_affected(), 1, "{what_ends_it}");
+    }
+}
+
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search"; spec #402, "Commands,
 // locally, docs").
 

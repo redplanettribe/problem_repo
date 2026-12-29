@@ -2110,9 +2110,10 @@ export interface components {
              *     another Problem; `publicar-solucion`, the form a Member posts a Solution with from no
              *     Problem's page; `problema-<number>-comentar` or `solucion-<number>-comentar`, the form for
              *     a Comment at the end of that post's thread; or `problema-<number>-comentario-<number>` or
-             *     `solucion-<number>-comentario-<number>`, the Comment with the second number. It is a code, never an address. Any other value is ignored, never refused.
-             *     Without one on the list, the destination of the login attempt this browser's code replaces
-             *     is kept, else the home page.
+             *     `solucion-<number>-comentario-<number>`, the Comment with the second number. It is a
+             *     code, never an address. Any other value is ignored, never refused. Without one on the
+             *     list, the destination of the login attempt this browser's code replaces is kept, else the
+             *     home page.
              */
             destination?: string | null;
             /**
