@@ -92,8 +92,9 @@ A request to remove one, from them or from a person whose data it holds, or a **
    The reason is one of the four a hide takes.
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
-The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
-So is every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
+The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and the **Comments** under it, its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
+Each **Comment**, **Hidden** or shown and whoever posted it, leaves the record that [removing one](#a-request-to-remove-a-comment) leaves, with the same reason, and its **Reports** go with it.
+So is deleted every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
 The same transaction deletes the row of each of its **Tags** that no other **Problem** and no **Solution** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
@@ -101,7 +102,7 @@ What stays is a record with no content: the number, that it was a **Problem**, w
 The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
 The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
 
-The command's log line is its output: the number, the reason and how many **Votes**, **Reports** and **Images** went with it, never the text.
+The command's log line is its output: the number, the reason and how many **Comments**, **Votes**, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted, never the text.
 It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a reason it cannot read is refused before it connects to the database.
 
 A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
@@ -114,7 +115,7 @@ A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is,
 backend solution remove --number <n> --reason <reason>
 ```
 
-It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with its **Votes**, every statement that it addresses a **Problem**, whoever made it, its **Reports**, its links to its **Categories** and **Tags**, the row of each **Tag** no other post carries, and its **Images**, whose objects are deleted from the store right after.
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with the **Comments** under it, as with a **Problem**, its **Votes**, every statement that it addresses a **Problem**, whoever made it, its **Reports**, its links to its **Categories** and **Tags**, the row of each **Tag** no other post carries, and its **Images**, whose objects are deleted from the store right after.
 The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
@@ -622,6 +623,7 @@ backend member leave --username <name>
 It runs the same erasure as the "Sí, dejar el sitio" button ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)), all of it or nothing, and logs the id the Member had.
 The name is matched as the site matches one, so its capitals and accents do not matter.
 When no Member has that Username it changes nothing and exits with a failure.
+What they posted stays without their name, their **Comments** included, and only a maintainer can remove one of those afterwards, with [`backend comment remove`](#a-request-to-remove-a-comment).
 
 Record the request in the Operator's log with the date received, the right asked for, the date answered, the outcome and that id; never the email address or the Username.
 
@@ -685,7 +687,7 @@ Every command below runs in the production container, like the one above.
 
    Each is fed as step 5 is, Ctrl-D included, and refuses the other's list.
    First it keeps every number up to the highest listed taken, so a new post cannot be given a **Removed** one's number.
-   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes**, its **Reports** and the statements that **Solutions** address it, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
+   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with the **Comments** under it, its **Votes**, its **Reports** and the statements that **Solutions** address it, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
    Each listed **Solution** is erased again the same way, as `backend solution remove` erases one.
    Each log line says how many removals were listed and how many posts were removed again.
    A line it cannot read stops the command before it changes anything, and the error names the line.

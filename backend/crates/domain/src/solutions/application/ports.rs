@@ -324,12 +324,15 @@ pub enum SolutionEditing {
 /// What went with a **Solution** that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedSolution {
+    /// How many **Comments** were under it, **Replies** and **Hidden** ones included, erased
+    /// with it, each leaving a record of its own.
+    pub comments: u64,
     /// How many **Votes** it held, deleted with it.
     pub votes: u64,
     /// How many statements said that it addresses a **Problem**, a **Hidden** one included,
     /// deleted with it whoever made them.
     pub statements: u64,
-    /// How many **Reports** were about it, deleted with it.
+    /// How many **Reports** were about it or a **Comment** under it, deleted with it.
     pub reports: u64,
     /// The keys of the **Images** it held, whose rows were deleted with it and whose objects
     /// are deleted next.

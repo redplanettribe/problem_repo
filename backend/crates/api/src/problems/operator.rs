@@ -80,7 +80,8 @@ pub enum ProblemCommandError {
 /// **Problem**, **Hidden** or shown, posted by a **Member** or by nobody. The record keeps the
 /// reason, and the hide's date and reason when it was **Hidden**; it names the poster as a
 /// removal by them would, so the **Problem** still counts toward their caps. Its **Images** go
-/// with it, their objects deleted from `store` at once. Answers how many **Votes** and
+/// with it, their objects deleted from `store` at once, and so do the
+/// **Comments** under it, whoever posted them. Answers how many **Comments**, **Votes** and
 /// **Reports** went with it, and the keys of its Images.
 ///
 /// It logs the number, the reason and those counts, and never the **Problem's** text: the log
@@ -127,6 +128,7 @@ pub async fn remove_problem_by_number(
     tracing::info!(
         number,
         reason = problem.reason(),
+        comments = removed.comments,
         votes = removed.votes,
         reports = removed.reports,
         images = removed.images.len(),

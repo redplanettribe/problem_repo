@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE removed_comments SET posted_by = NULL WHERE posted_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9fa88acf11630809a06b78264dd76b08958240c1f71b2e1b328e554dbed35c26"
+}

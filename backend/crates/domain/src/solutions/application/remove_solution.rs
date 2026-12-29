@@ -31,7 +31,8 @@ pub enum RemoveSolutionError {
 }
 
 /// `remover` erases the **Solution** numbered `number` at `now` (spec #333, ADR 0022): its
-/// content, its **Votes**, every statement that it addresses a **Problem**, whoever made it, and
+/// content, its **Votes**, the **Comments** under it, whoever posted them, which each leave a
+/// record of their own, every statement that it addresses a **Problem**, whoever made it, and
 /// its **Reports** are deleted at once, and a record with no content is left, as
 /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it. Its address answers like
 /// a number never assigned from then on (ADR 0018), and its **Repository** may be posted again at
@@ -146,6 +147,7 @@ mod tests {
 
     fn removed(statements: u64, reports: u64) -> Result<SolutionRemoved, RemoveSolutionError> {
         Ok(SolutionRemoved::Removed(RemovedSolution {
+            comments: 0,
             votes: 0,
             statements,
             reports,

@@ -19,7 +19,7 @@ use time::OffsetDateTime;
 
 use common::{
     NewProblem, NewReport, NewSolution, capture_logs, logged_in_member, said, vote_on_solution_as,
-    with_problems, with_report, with_solutions,
+    with_comment, with_problems, with_report, with_solutions,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -39,6 +39,13 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
         let report = NewReport::for_reason("spam").saying("Mapita vende rifas");
         with_report(&pool, PostNumber::solution(solution), report).await;
         vote_on_solution_as(&pool, &ana, solution, "").await;
+        with_comment(
+            &pool,
+            &ana,
+            PostNumber::solution(solution),
+            "Llamen a don Luis",
+        )
+        .await;
     }
     // At `debug`, below production's `info`, so nothing the commands log at any level holds text.
     let (guard, buffer) = capture_logs("debug");
@@ -66,6 +73,7 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
         "rifas",
         "alumbrado",
         "marzo",
+        "Luis",
         &id,
     ] {
         assert!(!logs.contains(text), "{text:?} in {logs}");
@@ -88,6 +96,7 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
                 "message": "a maintainer removed a Solution",
                 "number": 1,
                 "reason": "personal-data",
+                "comments": 1,
                 "votes": 1,
                 "statements": 1,
                 "reports": 1,

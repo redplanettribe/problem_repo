@@ -406,6 +406,7 @@ impl InMemoryProblems {
         *self.images.borrow_mut() = kept;
         self.drop_unused_tags(Some(&taken_off.unwrap_or_default()));
         RemovedProblem {
+            comments: 0,
             votes,
             reports,
             images: images.into_iter().map(|(_, key)| key).collect(),

@@ -9,6 +9,7 @@ import {
   solutionPath,
   solutionRemovalFormPath,
 } from "@/lib/api/solutions";
+import { commentsGoingWith } from "@/lib/comment-thread";
 import { solutionAt } from "@/lib/solution-address";
 
 // The Solution a confirmation page is for, by the rules of a Problem's: only the Member who
@@ -42,7 +43,8 @@ export async function generateMetadata({
 
 // The confirmation page of removing a Solution, at its address followed by /eliminar, which
 // answers 308 and 404 by the same rules as the Solution's page. It says how many Votes go
-// with the Solution, and how many visible Problems it addresses, which lose it from their pages.
+// with the Solution, how many visible Problems it addresses, which lose it from their pages, and
+// how many Comments go, as a Problem's does.
 export default async function SolutionRemovalPage({
   params,
 }: PageProps<"/soluciones/[address]/eliminar">) {
@@ -51,6 +53,10 @@ export default async function SolutionRemovalPage({
     removableAt(address),
     getTranslations("RemovalPage"),
   ]);
+  const comments = await commentsGoingWith({
+    kind: "solution",
+    number: solution.number,
+  });
 
   return (
     <RemovalConfirmation
@@ -58,6 +64,7 @@ export default async function SolutionRemovalPage({
       question={t("solutionQuestion", {
         votes: solution.votes,
         problems: solution.problemCount,
+        comments,
       })}
       action={confirmSolutionRemovalPath(solution.number)}
       cancelHref={solutionPath(solution)}

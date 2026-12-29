@@ -31,7 +31,8 @@ pub enum RemoveProblemError {
 }
 
 /// `remover` erases the **Problem** numbered `number` at `now` (spec #249, ADR 0022): its
-/// title, description, **Place**, **Votes** and **Reports** are deleted at once, with every
+/// title, description, **Place**, **Votes** and **Reports** are deleted at once, with the
+/// **Comments** under it, whoever posted them, which each leave a record of their own, and every
 /// statement that a **Solution** addresses it, while each Solution stays, and a record with no
 /// content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
 /// builds it. Its address answers like a number never assigned from then on (ADR 0018).
@@ -138,6 +139,7 @@ mod tests {
 
     fn removed(votes: u64, reports: u64) -> Result<ProblemRemoved, RemoveProblemError> {
         Ok(ProblemRemoved::Removed(RemovedProblem {
+            comments: 0,
             votes,
             reports,
             images: vec![],
@@ -370,6 +372,7 @@ mod tests {
         assert_eq!(
             removal,
             Ok(ProblemRemoved::Removed(RemovedProblem {
+                comments: 0,
                 votes: 0,
                 reports: 0,
                 images: vec![key(1), key(2)],

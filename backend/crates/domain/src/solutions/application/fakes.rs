@@ -589,6 +589,7 @@ impl InMemorySolutions {
         let held = votes.len();
         votes.retain(|(on, _)| *on != kept.number);
         RemovedSolution {
+            comments: 0,
             votes: u64::try_from(held - votes.len()).unwrap_or(u64::MAX),
             statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
             reports: self.reports.take(),

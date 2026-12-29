@@ -39,6 +39,19 @@ export async function threadAt(
 }
 
 /**
+ * How many Comments, Replies included, go with `post` when it is removed, or the 404 page when it
+ * went meanwhile. It is the count its thread shows everyone, so a Hidden one, which goes too, is
+ * left out: whoever posted the Post is not told of it.
+ */
+export async function commentsGoingWith(
+  post: Pick<CommentedPost, "kind" | "number">,
+): Promise<number> {
+  const thread = await readThread(post, 1);
+  if (!thread) notFound();
+  return thread.commentCount;
+}
+
+/**
  * The Comment that the address of the Post of kind `kind` named by `postSegment`, followed by the
  * number `commentSegment` holds, is about, with that number (ADR 0029).
  *

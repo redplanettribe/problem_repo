@@ -3,8 +3,8 @@ use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{CountedPosts, ProblemRepository};
 use domain::problems::{
-    CapsInForce, Hiding, ListedRemoval, NewTagCap, PostKind, Problem, RemovalRecord, Remover,
-    StoredPosts,
+    CapsInForce, Hiding, ListedRemoval, NewTagCap, PostKind, PostNumber, Problem, RemovalRecord,
+    Remover, StoredPosts,
 };
 use domain::solutions::application::{
     Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::filing;
 use super::queries::lock_visible_solution;
 use super::storage::{failed, lock_member};
+use crate::comments;
 use crate::problems::{
     self, NotPostable, PgProblemRepository, claim_tags, delete_unused_tags, store_problem,
 };
@@ -307,9 +308,9 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                 {
                     return Ok(SolutionRemoving::AlreadyRemoved);
                 }
-            } else {
-                lock_poster_of(&mut transaction, number).await?;
             }
+            let post = PostNumber::solution(number);
+            comments::lock_members_recorded_with(&mut transaction, post).await?;
             let solution = lock_to_remove(&mut transaction, number, poster).await?;
             let Some(solution) = solution else {
                 return Ok(SolutionRemoving::NoSolution);
@@ -337,7 +338,8 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             if problems::removed(&mut *transaction, PostKind::Solution, number).await? {
                 return Ok(false);
             }
-            lock_poster_of(&mut transaction, number).await?;
+            let post = PostNumber::solution(number);
+            comments::lock_members_recorded_with(&mut transaction, post).await?;
             let Some(solution) = lock_to_remove(&mut transaction, number, None).await? else {
                 return Ok(false);
             };
@@ -576,22 +578,6 @@ struct SolutionToErase {
     hiding: Option<Hiding>,
 }
 
-/// Locks the row of the **Member** who posted the **Solution** numbered `number`, if one did, for
-/// a removal that is not theirs. The record names them, so storing it needs their row, which a
-/// poster who is leaving holds while they wait for the Solution: whoever removes it takes the two
-/// in the same order.
-async fn lock_poster_of(transaction: &mut PgConnection, number: i64) -> Result<(), sqlx::Error> {
-    let poster = sqlx::query_scalar!("SELECT posted_by FROM solutions WHERE number = $1", number)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .flatten();
-    if let Some(poster) = poster {
-        // One who left meanwhile is no longer the poster once the Solution is read again.
-        lock_member(transaction, MemberId::new(poster)).await?;
-    }
-    Ok(())
-}
-
 /// Locks the **Solution** numbered `number` to be removed, which makes a hide, an edit or a
 /// statement wait for the removal, and answers what its record needs. With a `poster`, only
 /// theirs.
@@ -625,7 +611,8 @@ async fn lock_to_remove(
     }))
 }
 
-/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, its
+/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, the
+/// **Comments** under it, which each leave a record of their own, its
 /// **Votes**, every statement that it addresses a **Problem**, its **Reports**, the rows of its
 /// **Images** and its links to its **Categories** and **Tags** first, with every Tag no other
 /// post carries, by themselves rather than through the references, as a **Problem's** removal does.
@@ -636,9 +623,9 @@ async fn erase(
     solution_id: Uuid,
     record: &RemovalRecord,
 ) -> Result<RemovedSolution, sqlx::Error> {
-    // Before the statements: storing it waits for a poster who is removing a Problem, and who may
-    // themselves be waiting for a statement deleted here.
     problems::store_removal(transaction, record).await?;
+    // Before the Votes, the order in which the erasure of a Member locks the two.
+    let under_it = comments::erase_comments_under(transaction, solution_id, record).await?;
     // Before the statements, the order in which the erasure of a Member locks the two.
     let votes = sqlx::query!(
         "DELETE FROM solution_votes WHERE solution_id = $1",
@@ -686,9 +673,10 @@ async fn erase(
         .execute(transaction)
         .await?;
     Ok(RemovedSolution {
+        comments: under_it.comments,
         votes,
         statements,
-        reports,
+        reports: reports + under_it.reports,
         images,
     })
 }

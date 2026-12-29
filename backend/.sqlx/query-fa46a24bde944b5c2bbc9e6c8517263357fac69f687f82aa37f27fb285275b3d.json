@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,\n                hidden_note, hidden_with_comment\n         FROM comments WHERE problem_id = $1 OR solution_id = $2\n         ORDER BY number FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "replies_to",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "replies_to"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "posted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "posted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "written_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "written_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "hidden_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "hidden_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "hidden_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "hidden_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "hidden_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "hidden_note"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "hidden_with_comment",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "hidden_with_comment"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "fa46a24bde944b5c2bbc9e6c8517263357fac69f687f82aa37f27fb285275b3d"
+}

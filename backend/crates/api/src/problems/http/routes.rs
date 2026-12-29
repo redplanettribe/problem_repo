@@ -1088,8 +1088,8 @@ async fn vote(
 ///
 /// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
 /// so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
-/// row, its Votes, every statement that a Solution addresses it and the Reports about it are
-/// deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
+/// row, its Votes, the Comments under it, whoever posted them, every statement that a Solution
+/// addresses it and the Reports about it or a Comment under it are deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
 /// even one left addressing no Problem. A record with none of the Problem's text is kept, so its
 /// number is never given again; its address answers the `404` of a number never assigned from then
 /// on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
@@ -1165,6 +1165,7 @@ async fn remove_problem(
             tracing::info!(
                 %member_id,
                 number,
+                comments = removed.comments,
                 votes = removed.votes,
                 reports = removed.reports,
                 images = removed.images.len(),

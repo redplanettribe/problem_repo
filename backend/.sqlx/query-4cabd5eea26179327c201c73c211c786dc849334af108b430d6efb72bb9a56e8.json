@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM members\n         WHERE id IN (\n             SELECT posted_by FROM problems WHERE number = $1\n             UNION ALL\n             SELECT posted_by FROM solutions WHERE number = $2\n             UNION ALL\n             SELECT posted_by FROM comments\n             WHERE problem_id = (SELECT id FROM problems WHERE number = $1)\n                OR solution_id = (SELECT id FROM solutions WHERE number = $2)\n         )\n         ORDER BY id FOR KEY SHARE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4cabd5eea26179327c201c73c211c786dc849334af108b430d6efb72bb9a56e8"
+}

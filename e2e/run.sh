@@ -1407,11 +1407,11 @@ open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
 expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
 pass
 
-check "the confirmation of removing a Solution counts its Votes and the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
-expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. No se puede deshacer."
+check "the confirmation of removing a Solution counts its Votes, the Problems it addresses and the Comments that go with it, and that of a Problem its Votes, the Solutions proposed for it and its Comments"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. También se eliminarán 6 comentarios. No se puede deshacer."
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
-    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
+    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. También se eliminarán 9 comentarios. No se puede deshacer."
 E2E_COOKIES=()
 pass
 

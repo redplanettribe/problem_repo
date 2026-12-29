@@ -114,6 +114,7 @@ impl CommentRepository for PgCommentRepository<'_> {
             }
             let numbers = rows.judged().reached_from(number, reach);
             let reason = remover.reason();
+            let rows = [rows];
             let erased = erase(&mut transaction, post, &rows, &numbers, reason, removed_at).await?;
             transaction.commit().await?;
             Ok(CommentRemoving::Removed(RemovedComment {

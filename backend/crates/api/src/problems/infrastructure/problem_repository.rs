@@ -6,8 +6,8 @@ use domain::problems::application::{
     Revision,
 };
 use domain::problems::{
-    CapReached, CapsInForce, CategoryChoice, ListedRemoval, NewTagCap, PostKind, PostingCap,
-    Problem, RemovalRecord, Remover, Tag, Tags,
+    CapReached, CapsInForce, CategoryChoice, ListedRemoval, NewTagCap, PostKind, PostNumber,
+    PostingCap, Problem, RemovalRecord, Remover, Tag, Tags,
 };
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::removal_records::{removed, removed_by, store_removal, stored_hiding};
 use super::storage::{classify, delete_unused_tags, failed};
 use super::tags_of_a_post::claim_tags;
+use crate::comments;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -110,14 +111,18 @@ impl ProblemRepository for PgProblemRepository<'_> {
             let poster = remover.poster();
             if let Some(member_id) = poster {
                 // Locking the Member's row waits for a departure under way, as a post does,
-                // so a Member who just left is answered as one, and not as someone else.
-                if !lock_member(&mut transaction, member_id).await? {
+                // so a Member who just left is answered as one, and not as someone else. No
+                // stronger than for a Comment: another Member may be removing a Post this one
+                // commented under, whose records name them.
+                if !comments::lock_member(&mut transaction, member_id).await? {
                     return Ok(Removing::NoMember);
                 }
                 if removed_by(&mut transaction, PostKind::Problem, number, member_id).await? {
                     return Ok(Removing::AlreadyRemoved);
                 }
             }
+            let post = PostNumber::problem(number);
+            comments::lock_members_recorded_with(&mut transaction, post).await?;
             // Locking the Problem's row makes a Vote, a Report or a hide wait for the removal,
             // and a departure too, which clears `posted_by` before it deletes the Member's row,
             // so the record never names a Member who is gone. With a poster, only theirs.
@@ -258,6 +263,8 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if removed(&mut *transaction, PostKind::Problem, removal.number).await? {
                 return Ok(false);
             }
+            let post = PostNumber::problem(removal.number);
+            comments::lock_members_recorded_with(&mut transaction, post).await?;
             // Locking the Problem's row orders this with a removal, a Vote, a Report or a hide
             // under way, as a removal does.
             let problem = sqlx::query!(
@@ -315,10 +322,10 @@ impl ProblemRepository for PgProblemRepository<'_> {
     }
 }
 
-/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes**, its **Reports**,
-/// every statement that a **Solution** addresses it, the rows of its **Images** and its links to
-/// its **Categories** and **Tags** first, by
-/// themselves rather than through the references, as the erase of a **Member** handles every
+/// Deletes the **Problem** `problem_id` with a real `DELETE`, the **Comments** under it, which
+/// each leave a record of their own, its **Votes**, its **Reports**, every statement that a
+/// **Solution** addresses it, the rows of its **Images** and its links to its **Categories** and
+/// **Tags** first, by themselves rather than through the references, as the erase of a **Member** handles every
 /// reference itself, and every Tag no other post carries; then stores `record`. Answers what
 /// went, the keys of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
@@ -326,6 +333,8 @@ async fn erase(
     problem_id: Uuid,
     record: &RemovalRecord,
 ) -> Result<RemovedProblem, sqlx::Error> {
+    // First of all, the order in which the erasure of a Member locks them and the Votes.
+    let under_it = comments::erase_comments_under(connection, problem_id, record).await?;
     let votes = sqlx::query!("DELETE FROM votes WHERE problem_id = $1", problem_id)
         .execute(&mut *connection)
         .await?
@@ -370,8 +379,9 @@ async fn erase(
         .await?;
     store_removal(connection, record).await?;
     Ok(RemovedProblem {
+        comments: under_it.comments,
         votes,
-        reports,
+        reports: reports + under_it.reports,
         images,
     })
 }

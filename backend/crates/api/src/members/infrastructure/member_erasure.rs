@@ -5,13 +5,14 @@ use time::OffsetDateTime;
 
 use super::EMAIL_ISSUER;
 use super::block_list::{BlockListKey, list_blocks_of};
+use crate::comments;
 
 /// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers what
 /// was erased if there was such a Member (ADR 0017).
 ///
 /// Every row that is about the Member or the address of their email **Login** is deleted, each
-/// **Problem** and each **Solution** they posted is kept as **posted by** nobody, what they said
-/// a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes with their
+/// **Problem**, each **Solution** and each **Comment** they posted is kept as **posted by**
+/// nobody, what they said a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes with their
 /// row, the folded form of their **Username** joins the retired ones and the departure is
 /// recorded.
 /// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
@@ -76,8 +77,8 @@ pub async fn erase_member_again(
 }
 
 /// Deletes every row that is about the **Member** `member_id` or the address of their email
-/// **Login**, keeps each **Problem** and each **Solution** they posted, and the record of each
-/// **Removed** one, as posted by nobody, and what they said a Solution **addresses** as said by
+/// **Login**, keeps each **Problem**, each **Solution** and each **Comment** they posted, and the
+/// record of each **Removed** one, as posted by nobody, and what they said a Solution **addresses** as said by
 /// nobody, lists each Login **Blocked** at `departed_at` and retires the folded form of their
 /// **Username**. Answers what was erased, with the key of their **Avatar**, if there was such a
 /// Member; when there was none, nothing changes.
@@ -114,6 +115,41 @@ async fn erase_what_is_kept_of(
     sqlx::query!("DELETE FROM logins WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;
+    leave_what_they_posted_by_nobody(connection, member_id).await?;
+    delete_their_votes(connection, member_id).await?;
+    // After the Votes, the order in which the removal of a Problem or of a Solution locks the
+    // two, so that a removal and a leave at once never deadlock over them.
+    clear_who_made_their_statements(connection, member_id).await?;
+    sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query!("DELETE FROM repository_checks WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query!("DELETE FROM members WHERE id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    // The name cannot be retired already while a Member holds it, unless a restored backup
+    // brought the Member back; leaving must work either way.
+    sqlx::query!(
+        "INSERT INTO retired_usernames (username_folded) VALUES ($1) ON CONFLICT DO NOTHING",
+        username_folded,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(Some(erased))
+}
+
+/// Keeps every **Comment**, **Problem** and **Solution** the **Member** posted, and the record of each
+/// **Removed** one, as posted by nobody. The caller holds the lock on the Member.
+async fn leave_what_they_posted_by_nobody(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<(), sqlx::Error> {
+    let id = member_id.as_uuid();
+    // The Member, the Posts, then the Comments: the order of every write on Comments (spec #480).
+    comments::lock_posts_of(connection, member_id).await?;
+    comments::forget_who_commented(connection, member_id).await?;
     // What a Member posted belongs to the community and stays, posted by nobody (ADR 0017).
     // Done here, as for every other reference to a Member; the reference's ON DELETE SET NULL
     // is for an older release after a rollback, which does not know `posted_by`.
@@ -139,28 +175,7 @@ async fn erase_what_is_kept_of(
     )
     .execute(&mut *connection)
     .await?;
-    delete_their_votes(connection, member_id).await?;
-    // After the Votes, the order in which the removal of a Problem or of a Solution locks the
-    // two, so that a removal and a leave at once never deadlock over them.
-    clear_who_made_their_statements(connection, member_id).await?;
-    sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query!("DELETE FROM repository_checks WHERE member_id = $1", id)
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query!("DELETE FROM members WHERE id = $1", id)
-        .execute(&mut *connection)
-        .await?;
-    // The name cannot be retired already while a Member holds it, unless a restored backup
-    // brought the Member back; leaving must work either way.
-    sqlx::query!(
-        "INSERT INTO retired_usernames (username_folded) VALUES ($1) ON CONFLICT DO NOTHING",
-        username_folded,
-    )
-    .execute(&mut *connection)
-    .await?;
-    Ok(Some(erased))
+    Ok(())
 }
 
 /// Deletes the **Votes** of the **Member** `member_id`, on **Problems** and on **Solutions**, so

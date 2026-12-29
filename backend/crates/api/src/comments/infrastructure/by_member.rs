@@ -1,16 +1,18 @@
-//! Hiding every **Comment** of a **Member** at once, within the transaction that blocks them
-//! (ADR 0020), which the Members feature owns.
+//! What happens to every **Comment** of a **Member** at once, within a transaction the Members
+//! feature owns: the block that hides them (ADR 0020), and the leave after which they are posted by
+//! nobody (ADR 0017).
 
 use domain::members::MemberId;
 use domain::problems::Hiding;
 use sqlx::PgConnection;
 
 /// Locks every **Post** that the **Member** `member_id` posted or wrote a **Comment** under,
-/// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`], and before
-/// the caller hides the **Posts** of the Member, which is why theirs are locked here too.
+/// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`] and
+/// [`forget_who_commented`], and before the caller writes on the **Posts** of the Member, which is
+/// why theirs are locked here too.
 ///
 /// All at once, the **Problems** before the **Solutions** and each by ascending number, so that two
-/// blocks at the same moment never wait for each other. The caller holds the lock on the Member, so
+/// blocks or leaves at the same moment never wait for each other. The caller holds the lock on the Member, so
 /// that no **Comment** of theirs is stored under another **Post** meanwhile.
 pub async fn lock_posts_of(
     transaction: &mut PgConnection,
@@ -67,4 +69,38 @@ pub async fn hide_comments_of(
     .execute(transaction)
     .await?;
     Ok(hidden.rows_affected())
+}
+
+/// Leaves every **Comment** and **Reply** the **Member** `member_id` wrote as posted by nobody, and
+/// so the record of each one **Removed**, which then counts toward nobody's caps (ADR 0022). The
+/// caller, who erases the Member, holds the locks on them and, by [`lock_posts_of`], on the
+/// **Posts**.
+///
+/// Done here, as for every other reference to a Member; the references' ON DELETE SET NULL is for
+/// an older release after a rollback, which knows neither table.
+pub async fn forget_who_commented(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<(), sqlx::Error> {
+    let id = member_id.as_uuid();
+    // By ascending number, as in `hide_comments_of`.
+    sqlx::query!(
+        "SELECT FROM comments WHERE posted_by = $1 ORDER BY number FOR UPDATE",
+        id,
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "UPDATE comments SET posted_by = NULL WHERE posted_by = $1",
+        id
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "UPDATE removed_comments SET posted_by = NULL WHERE posted_by = $1",
+        id
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
 }

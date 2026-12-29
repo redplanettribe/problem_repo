@@ -1,18 +1,22 @@
 //! Locking a **Comment** with its **Replies**, for whatever changes what becomes of them, and erasing
 //! them within a transaction: what a removal leaves of the rows, as the `domain` crate decides it,
-//! and the records in `removed_comments` (ADR 0022).
+//! and the records in `removed_comments` (ADR 0022). So go every one under a **Post** within the
+//! transaction that removes it, which the feature of that **Post** owns.
+
+use std::collections::HashMap;
 
 use domain::comments::{
     CommentRemovalRecord, CommentState, CommentToRecord, CommentWithReplies, CommentWithStates,
     ReplyState, StoredComment,
 };
 use domain::members::MemberId;
-use domain::problems::{Hiding, PostNumber};
+use domain::problems::{Hiding, PostId, PostKind, PostNumber, RemovalRecord};
 use domain::reports::ReportReason;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::comment_repository::post_columns;
 use crate::problems::stored_hiding;
 
 /// A row of `comments`, locked: a **Comment**, a **Reply** or a placeholder, without its text.
@@ -150,58 +154,187 @@ pub async fn lock_with_replies(
     Ok(Some(LockedWithReplies { comment, replies }))
 }
 
-/// What an erasure did beside the records and the rows it was asked for.
+/// Locks the rows of the **Members** whom the records of a removal of `post` will name, whoever
+/// posted it and whoever wrote a **Comment** under it, until the transaction ends. It goes before the
+/// lock on the **Post**.
+///
+/// Storing a record that names a **Member** waits while they are leaving, which in turn waits for the
+/// **Posts** they commented under: locked first, the two never wait for each other. No stronger, so
+/// that they may write meanwhile. The caller must hold no **Member** in a way that this waits for,
+/// or two who remove **Posts** the other commented under would wait for each other. One who first
+/// commented between this and the lock on the **Post** is not locked here; should they be leaving at
+/// that very moment, the database refuses one of the two and nothing is half done.
+pub async fn lock_members_recorded_with(
+    transaction: &mut PgConnection,
+    post: PostNumber,
+) -> Result<(), sqlx::Error> {
+    let (problem, solution) = match post.kind {
+        PostKind::Problem => (Some(post.number), None),
+        PostKind::Solution => (None, Some(post.number)),
+    };
+    sqlx::query!(
+        "SELECT FROM members
+         WHERE id IN (
+             SELECT posted_by FROM problems WHERE number = $1
+             UNION ALL
+             SELECT posted_by FROM solutions WHERE number = $2
+             UNION ALL
+             SELECT posted_by FROM comments
+             WHERE problem_id = (SELECT id FROM problems WHERE number = $1)
+                OR solution_id = (SELECT id FROM solutions WHERE number = $2)
+         )
+         ORDER BY id FOR KEY SHARE",
+        problem,
+        solution,
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
+}
+
+/// What went from under a **Post** that was **Removed**.
+pub struct ErasedUnderPost {
+    /// How many **Comments** went, **Replies** and **Hidden** ones included, and no placeholder.
+    pub comments: u64,
+    /// How many **Reports** about them went.
+    pub reports: u64,
+}
+
+/// Erases every **Comment** under the **Post** `post_id`, whoever posted it, with the removal that
+/// `record` is of: each leaves a record of its own with the date and the reason of that one, and a
+/// placeholder, which left one already, goes with them. The caller holds the lock on the **Post**,
+/// so that nobody writes there meanwhile, and before it that of [`lock_members_recorded_with`].
+pub async fn erase_comments_under(
+    transaction: &mut PgConnection,
+    post_id: Uuid,
+    record: &RemovalRecord,
+) -> Result<ErasedUnderPost, sqlx::Error> {
+    let kind = record.kind();
+    let threads = lock_all_under(transaction, PostId { kind, id: post_id }).await?;
+    let numbers: Vec<i64> = threads
+        .iter()
+        .flat_map(LockedWithReplies::rows)
+        .map(|row| row.number)
+        .collect();
+    let number = record.number();
+    let erased = erase(
+        transaction,
+        PostNumber { kind, number },
+        &threads,
+        &numbers,
+        record.removed_reason(),
+        record.removed_at(),
+    )
+    .await?;
+    Ok(ErasedUnderPost {
+        comments: erased.comments,
+        reports: erased.reports,
+    })
+}
+
+/// Locks every row under `post` by ascending number, until the transaction ends, and answers each
+/// one directly under it with its **Replies**.
+async fn lock_all_under(
+    transaction: &mut PgConnection,
+    post: PostId,
+) -> Result<Vec<LockedWithReplies>, sqlx::Error> {
+    let (problem_id, solution_id) = post_columns(post);
+    let rows = sqlx::query!(
+        "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
+                hidden_note, hidden_with_comment
+         FROM comments WHERE problem_id = $1 OR solution_id = $2
+         ORDER BY number FOR UPDATE",
+        problem_id,
+        solution_id,
+    )
+    .fetch_all(transaction)
+    .await?;
+    let mut directly_under = Vec::new();
+    let mut replies: HashMap<Uuid, Vec<LockedComment>> = HashMap::new();
+    for row in rows {
+        let locked = LockedComment {
+            id: row.id,
+            number: row.number,
+            posted_by: row.posted_by,
+            written_at: row.written_at,
+            hidden_at: row.hidden_at,
+            hidden_reason: row.hidden_reason,
+            hidden_note: row.hidden_note,
+            hidden_with_comment: row.hidden_with_comment,
+        };
+        match row.replies_to {
+            Some(above) => replies.entry(above).or_default().push(locked),
+            None => directly_under.push(locked),
+        }
+    }
+    Ok(directly_under
+        .into_iter()
+        .map(|comment| LockedWithReplies {
+            replies: replies.remove(&comment.id).unwrap_or_default(),
+            comment,
+        })
+        .collect())
+}
+
+/// What an erasure did.
 pub struct Erased {
+    /// How many **Comments** were **Removed**, each of which left a record.
+    pub comments: u64,
     /// How many **Reports** went.
     pub reports: u64,
-    /// Whether the **Comment** became a placeholder.
+    /// Whether a **Comment** became a placeholder.
     pub leaves_placeholder: bool,
 }
 
-/// Removes the ones of `rows`, under `post`, whose numbers `removed` holds, at `removed_at`, for
+/// Removes the ones of `threads`, under `post`, whose numbers `removed` holds, at `removed_at`, for
 /// `reason` when a maintainer does: a record of each is stored, their **Reports** go, and of their
 /// rows stays what [`CommentWithReplies::after_removing`] says. A placeholder is not removed again.
 pub async fn erase(
     transaction: &mut PgConnection,
     post: PostNumber,
-    rows: &LockedWithReplies,
+    threads: &[LockedWithReplies],
     removed: &[i64],
     reason: Option<ReportReason>,
     removed_at: OffsetDateTime,
 ) -> Result<Erased, sqlx::Error> {
     let mut ids = Vec::with_capacity(removed.len());
-    for row in rows.rows().filter(|row| removed.contains(&row.number)) {
-        let Some(comment) = row.to_record(post)? else {
-            continue;
-        };
-        let record = CommentRemovalRecord::new(&comment, reason, removed_at);
-        store_record(transaction, &record).await?;
-        ids.push(row.id);
+    let mut placeholders = Vec::new();
+    let mut gone = Vec::with_capacity(removed.len());
+    for thread in threads {
+        for row in thread.rows().filter(|row| removed.contains(&row.number)) {
+            let Some(comment) = row.to_record(post)? else {
+                continue;
+            };
+            let record = CommentRemovalRecord::new(&comment, reason, removed_at);
+            store_record(transaction, &record).await?;
+            ids.push(row.id);
+        }
+        let left = thread.judged().after_removing(removed);
+        placeholders.extend(left.placeholder);
+        gone.extend(left.gone);
     }
     // By themselves rather than through the reference, which a placeholder's row would keep.
     let reports = sqlx::query!("DELETE FROM reports WHERE comment_id = ANY($1)", &ids)
         .execute(&mut *transaction)
         .await?
         .rows_affected();
-    let left = rows.judged().after_removing(removed);
-    if let Some(number) = left.placeholder {
-        sqlx::query!(
-            "UPDATE comments
-             SET text = NULL, posted_by = NULL, written_at = NULL, edited_at = NULL,
-                 hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
-             WHERE number = $1",
-            number,
-        )
-        .execute(&mut *transaction)
-        .await?;
-    }
+    sqlx::query!(
+        "UPDATE comments
+         SET text = NULL, posted_by = NULL, written_at = NULL, edited_at = NULL,
+             hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
+         WHERE number = ANY($1)",
+        &placeholders,
+    )
+    .execute(&mut *transaction)
+    .await?;
     // One statement, so the reference of a Reply to the row above it is checked once both went.
-    sqlx::query!("DELETE FROM comments WHERE number = ANY($1)", &left.gone)
+    sqlx::query!("DELETE FROM comments WHERE number = ANY($1)", &gone)
         .execute(transaction)
         .await?;
     Ok(Erased {
+        comments: ids.len() as u64,
         reports,
-        leaves_placeholder: left.placeholder.is_some(),
+        leaves_placeholder: !placeholders.is_empty(),
     })
 }
 
