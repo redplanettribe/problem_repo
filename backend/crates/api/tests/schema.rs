@@ -3482,6 +3482,499 @@ async fn a_member_erased_by_the_first_release_with_comments_leaves_theirs_posted
     assert_eq!(removed, [false], "that release never removes them");
 }
 
+// The first release with Comments goes on showing, hiding and removing them once this one was
+// serving (ADR 0007, spec #480 "Rollback"). The statements are those of that release, copied here,
+// so none of them changes when the code does.
+
+/// What that release puts between the columns and the conditions of every read of a thread: which
+/// rows the reader `$1` is shown, and whether they may read each.
+const OLDER_VISIBLE_COMMENTS: &str = " FROM comments
+    CROSS JOIN LATERAL (
+        SELECT comments.text IS NOT NULL
+               AND (comments.hidden_at IS NULL
+                    OR COALESCE(comments.posted_by = $1, false)) AS readable
+    ) AS seen
+    WHERE (seen.readable
+           OR EXISTS (SELECT 1 FROM comments AS reply
+                      WHERE reply.replies_to = comments.id
+                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) ";
+
+/// A read of a thread by that release: `columns`, then its rule above, then `conditions`.
+fn older_read(columns: &str, conditions: &str) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(format!("{columns}{OLDER_VISIBLE_COMMENTS}{conditions}"))
+}
+
+fn id(id: &str) -> uuid::Uuid {
+    id.parse().unwrap()
+}
+
+/// A row of a thread as that release reads it.
+#[derive(Debug, PartialEq)]
+struct OlderThreadRow {
+    id: uuid::Uuid,
+    posted_by: Option<String>,
+    text: Option<String>,
+    edited: bool,
+    hidden: bool,
+    stored_replies: i64,
+}
+
+impl OlderThreadRow {
+    /// `comment` with its text, posted by the **Member** above, neither edited nor **Hidden**.
+    fn shown(comment: &str, text: &str, stored_replies: i64) -> Self {
+        Self {
+            id: id(comment),
+            posted_by: Some("vecina".to_owned()),
+            text: Some(text.to_owned()),
+            edited: false,
+            hidden: false,
+            stored_replies,
+        }
+    }
+
+    /// The line in the place of `comment`, over its one **Reply**.
+    fn line(comment: &str, hidden: bool) -> Self {
+        Self {
+            id: id(comment),
+            posted_by: None,
+            text: None,
+            edited: false,
+            hidden,
+            stored_replies: 1,
+        }
+    }
+}
+
+/// The first page of the thread of `problem` or `solution` for `reader`, as that release reads it.
+async fn older_thread(
+    pool: &PgPool,
+    problem: Option<&str>,
+    solution: Option<&str>,
+    reader: Option<&str>,
+) -> Vec<OlderThreadRow> {
+    let reader = reader.map(id);
+    let on_the_page: Vec<uuid::Uuid> = sqlx::query_scalar(older_read(
+        "SELECT comments.id",
+        "AND (comments.problem_id = $2 OR comments.solution_id = $3)
+         AND comments.replies_to IS NULL
+         ORDER BY comments.number LIMIT $4 OFFSET $5",
+    ))
+    .bind(reader)
+    .bind(problem.map(id))
+    .bind(solution.map(id))
+    .bind(20_i64)
+    .bind(0_i64)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let rows = sqlx::query(older_read(
+        "SELECT comments.id, comments.number, comments.replies_to,
+            (SELECT username FROM members
+              WHERE members.id = comments.posted_by AND seen.readable) AS posted_by,
+            (SELECT avatar_key FROM members
+              WHERE members.id = comments.posted_by AND seen.readable) AS avatar_key,
+            CASE WHEN seen.readable THEN comments.written_at END AS written_at,
+            CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,
+            CASE WHEN seen.readable THEN comments.text END AS text,
+            comments.hidden_at IS NOT NULL AS hidden,
+            (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)
+                AS stored_replies",
+        "AND (comments.id = ANY($2) OR comments.replies_to = ANY($2))
+         ORDER BY comments.number",
+    ))
+    .bind(reader)
+    .bind(&on_the_page)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.iter()
+        .map(|row| OlderThreadRow {
+            id: row.get("id"),
+            posted_by: row.get("posted_by"),
+            text: row.get("text"),
+            edited: row
+                .get::<Option<time::OffsetDateTime>, _>("edited_at")
+                .is_some(),
+            hidden: row.get("hidden"),
+            stored_replies: row.get("stored_replies"),
+        })
+        .collect()
+}
+
+/// Locks the **Post** of the **Comment** `number` and the rows around it, as that release does
+/// before it hides, shows or removes one, and answers the number and the id of each row: the one
+/// directly under the Post, then its **Replies**.
+async fn older_lock_around(
+    transaction: &mut sqlx::PgConnection,
+    number: i64,
+) -> Vec<(i64, uuid::Uuid)> {
+    let (problem, solution, above): (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT (SELECT number FROM problems WHERE id = comments.problem_id),
+                (SELECT number FROM solutions WHERE id = comments.solution_id),
+                (SELECT number FROM comments AS above WHERE above.id = comments.replies_to)
+         FROM comments WHERE number = $1",
+    )
+    .bind(number)
+    .fetch_one(&mut *transaction)
+    .await
+    .unwrap();
+    let (lock_post, post) = match (problem, solution) {
+        (Some(problem), None) => (
+            "SELECT id, hidden_at IS NOT NULL FROM problems WHERE number = $1 FOR SHARE",
+            problem,
+        ),
+        (None, Some(solution)) => (
+            "SELECT id, hidden_at IS NOT NULL FROM solutions WHERE number = $1 FOR SHARE",
+            solution,
+        ),
+        other => panic!("a Comment under one Post, got {other:?}"),
+    };
+    sqlx::query(lock_post)
+        .bind(post)
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+    let comment = sqlx::query(
+        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
+                hidden_with_comment
+         FROM comments WHERE number = $1 FOR UPDATE",
+    )
+    .bind(above.unwrap_or(number))
+    .fetch_one(&mut *transaction)
+    .await
+    .unwrap();
+    let replies = sqlx::query(
+        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
+                hidden_with_comment
+         FROM comments WHERE replies_to = $1 ORDER BY number FOR UPDATE",
+    )
+    .bind(comment.get::<uuid::Uuid, _>("id"))
+    .fetch_all(transaction)
+    .await
+    .unwrap();
+    std::iter::once(&comment)
+        .chain(&replies)
+        .map(|row| (row.get("number"), row.get("id")))
+        .collect()
+}
+
+/// The number of the **Comment** `comment`.
+async fn number_of(pool: &PgPool, comment: &str) -> i64 {
+    sqlx::query_scalar("SELECT number FROM comments WHERE id = $1")
+        .bind(id(comment))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Hides the **Comment** `comment` as `backend comment hide` of that release does, with its
+/// **Replies**, by number, when `replies` names them.
+async fn older_release_hides(pool: &PgPool, comment: &str, replies: &[i64]) {
+    let number = number_of(pool, comment).await;
+    let mut transaction = pool.begin().await.unwrap();
+    older_lock_around(&mut transaction, number).await;
+    let hidden = sqlx::query(
+        "UPDATE comments
+         SET hidden_at = $3, hidden_reason = $4, hidden_note = $5,
+             hidden_with_comment = number <> $1
+         WHERE number = $1 OR number = ANY($2)",
+    )
+    .bind(number)
+    .bind(replies)
+    .bind(time::OffsetDateTime::now_utc())
+    .bind("spam")
+    .bind("Es publicidad")
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    assert_eq!(hidden.rows_affected(), 1 + replies.len() as u64);
+    transaction.commit().await.unwrap();
+}
+
+/// Shows the **Comment** `comment` again as `backend comment unhide` of that release does, with its
+/// **Replies**, by number, when `replies` names them.
+async fn older_release_shows_again(pool: &PgPool, comment: &str, replies: &[i64]) {
+    let number = number_of(pool, comment).await;
+    let mut transaction = pool.begin().await.unwrap();
+    older_lock_around(&mut transaction, number).await;
+    let shown = sqlx::query(
+        "UPDATE comments
+         SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL,
+             hidden_with_comment = false
+         WHERE number = $1 OR number = ANY($2)",
+    )
+    .bind(number)
+    .bind(replies)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    assert_eq!(shown.rows_affected(), 1 + replies.len() as u64);
+    sqlx::query(
+        "UPDATE comments SET hidden_with_comment = false
+         WHERE hidden_with_comment
+           AND replies_to = (SELECT id FROM comments WHERE number = $1)",
+    )
+    .bind(number)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Removes the **Comment** `comment` as that release does, for its **Member**, or for `reason` as
+/// `backend comment remove`: its record is stored, its **Reports** go, the rows of `placeholders`
+/// lose what they held and those of `gone` go.
+async fn older_release_removes(
+    pool: &PgPool,
+    comment: &str,
+    (kind, post): (&str, i64),
+    reason: Option<&str>,
+    placeholders: &[i64],
+    gone: &[i64],
+) {
+    let number = number_of(pool, comment).await;
+    let mut transaction = pool.begin().await.unwrap();
+    if reason.is_some() {
+        sqlx::query(
+            "SELECT FROM members
+             WHERE id IN (
+                 SELECT posted_by FROM comments
+                 WHERE number = $1
+                    OR ($2 AND replies_to = (SELECT id FROM comments WHERE number = $1))
+             )
+             ORDER BY id FOR KEY SHARE",
+        )
+        .bind(number)
+        .bind(false)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    } else {
+        let lock_member = "SELECT 1 FROM members WHERE id = $1::uuid FOR NO KEY UPDATE";
+        run(&mut transaction, lock_member, MEMBER).await;
+        let already_removed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM removed_comments WHERE number = $1 AND posted_by = $2)",
+        )
+        .bind(number)
+        .bind(id(MEMBER))
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+        assert!(!already_removed);
+    }
+    let locked = older_lock_around(&mut transaction, number).await;
+    assert!(locked.contains(&(number, id(comment))));
+    sqlx::query(
+        "INSERT INTO removed_comments
+             (number, post_kind, post_number, written_at, removed_at, posted_by, removed_reason,
+              hidden_at, hidden_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(number)
+    .bind(kind)
+    .bind(post)
+    .bind(time::OffsetDateTime::now_utc())
+    .bind(time::OffsetDateTime::now_utc())
+    .bind(id(MEMBER))
+    .bind(reason)
+    .bind(None::<time::OffsetDateTime>)
+    .bind(None::<&str>)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM reports WHERE comment_id = ANY($1)")
+        .bind(vec![id(comment)])
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE comments
+         SET text = NULL, posted_by = NULL, written_at = NULL, edited_at = NULL,
+             hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
+         WHERE number = ANY($1)",
+    )
+    .bind(placeholders)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM comments WHERE number = ANY($1)")
+        .bind(gone)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_shows_a_thread_one_was_edited_in(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    // What only this release writes: a text over the one it had, and when.
+    sqlx::query("UPDATE comments SET text = 'A todos', edited_at = now() WHERE id = $1")
+        .bind(id(COMMENT))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        older_thread(&pool, Some(PROBLEM), None, None).await,
+        [
+            OlderThreadRow {
+                edited: true,
+                ..OlderThreadRow::shown(COMMENT, "A todos", 1)
+            },
+            OlderThreadRow::shown(REPLY, "A mí también", 0),
+        ]
+    );
+    assert_eq!(
+        older_thread(&pool, None, Some(SOLUTION), None).await,
+        [OlderThreadRow::shown(SOLUTION_COMMENT, "A mí también", 0)]
+    );
+
+    let counted: (i64, i64) = sqlx::query_as(older_read(
+        "SELECT count(*) FILTER (WHERE seen.readable AND comments.hidden_at IS NULL),
+                count(*) FILTER (WHERE comments.replies_to IS NULL)",
+        "AND (comments.problem_id = $2 OR comments.solution_id = $3)",
+    ))
+    .bind(None::<uuid::Uuid>)
+    .bind(Some(id(PROBLEM)))
+    .bind(None::<uuid::Uuid>)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counted, (2, 1), "Comments, and places on its pages");
+
+    let (comment, reply) = (
+        number_of(&pool, COMMENT).await,
+        number_of(&pool, REPLY).await,
+    );
+    let single: (uuid::Uuid, String, i64, Option<i64>, Option<i64>) = sqlx::query_as(older_read(
+        "SELECT comments.id, comments.text,
+            COALESCE((SELECT above.number FROM comments AS above
+                       WHERE above.id = comments.replies_to), comments.number),
+            (SELECT number FROM problems WHERE id = comments.problem_id),
+            (SELECT number FROM solutions WHERE id = comments.solution_id)",
+        "AND comments.number = $2 AND seen.readable",
+    ))
+    .bind(None::<uuid::Uuid>)
+    .bind(reply)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let problem = Some(1);
+    assert_eq!(
+        single,
+        (id(REPLY), "A mí también".to_owned(), comment, problem, None),
+        "where the address of one leads"
+    );
+
+    let before: i64 = sqlx::query_scalar(older_read(
+        "SELECT count(*)",
+        "AND (comments.problem_id = $2 OR comments.solution_id = $3)
+         AND comments.replies_to IS NULL AND comments.number < $4",
+    ))
+    .bind(None::<uuid::Uuid>)
+    .bind(Some(id(PROBLEM)))
+    .bind(None::<uuid::Uuid>)
+    .bind(reply)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before, 1, "what tells the page one is on");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_hides_one_and_shows_it_again(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    let reply = number_of(&pool, REPLY).await;
+    let as_written = [
+        OlderThreadRow::shown(COMMENT, "A mí también", 1),
+        OlderThreadRow::shown(REPLY, "A mí también", 0),
+    ];
+
+    older_release_hides(&pool, COMMENT, &[]).await;
+    assert_eq!(
+        older_thread(&pool, Some(PROBLEM), None, None).await,
+        [
+            OlderThreadRow::line(COMMENT, true),
+            OlderThreadRow::shown(REPLY, "A mí también", 0),
+        ]
+    );
+    let to_its_member = older_thread(&pool, Some(PROBLEM), None, Some(MEMBER)).await;
+    assert_eq!(to_its_member[0].text.as_deref(), Some("A mí también"));
+    older_release_shows_again(&pool, COMMENT, &[]).await;
+    assert_eq!(
+        older_thread(&pool, Some(PROBLEM), None, None).await,
+        as_written
+    );
+
+    older_release_hides(&pool, COMMENT, &[reply]).await;
+    assert_eq!(older_thread(&pool, Some(PROBLEM), None, None).await, []);
+    older_release_shows_again(&pool, COMMENT, &[reply]).await;
+    assert_eq!(
+        older_thread(&pool, Some(PROBLEM), None, None).await,
+        as_written
+    );
+
+    older_release_hides(&pool, SOLUTION_COMMENT, &[]).await;
+    assert_eq!(older_thread(&pool, None, Some(SOLUTION), None).await, []);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_removes_one_and_then_its_last_reply(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    let (comment, reply, under_the_solution) = (
+        number_of(&pool, COMMENT).await,
+        number_of(&pool, REPLY).await,
+        number_of(&pool, SOLUTION_COMMENT).await,
+    );
+
+    older_release_removes(&pool, COMMENT, ("problem", 1), None, &[comment], &[]).await;
+    assert_eq!(
+        older_thread(&pool, Some(PROBLEM), None, None).await,
+        [
+            OlderThreadRow::line(COMMENT, false),
+            OlderThreadRow::shown(REPLY, "A mí también", 0),
+        ]
+    );
+    assert_eq!(reported_comments(&pool).await, [SOLUTION_COMMENT]);
+
+    older_release_removes(&pool, REPLY, ("problem", 1), None, &[], &[comment, reply]).await;
+    older_release_removes(
+        &pool,
+        SOLUTION_COMMENT,
+        ("solution", 1),
+        Some("spam"),
+        &[],
+        &[under_the_solution],
+    )
+    .await;
+    assert_eq!(count(&pool, "comments").await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
+
+    // The list it saves before a restore names the three.
+    let listed: Vec<(i64, time::OffsetDateTime, Option<String>)> = sqlx::query_as(
+        "SELECT number, removed_at, removed_reason FROM removed_comments
+         WHERE removed_at >= $1
+         ORDER BY removed_at, number",
+    )
+    .bind(time::OffsetDateTime::now_utc() - time::Duration::days(1))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let named: Vec<(i64, Option<&str>)> = listed
+        .iter()
+        .map(|(number, _, reason)| (*number, reason.as_deref()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (comment, None),
+            (reply, None),
+            (under_the_solution, Some("spam"))
+        ]
+    );
+}
+
 /// The destinations of a login on the way to commenting (spec #480, "Writing").
 const COMMENT_DESTINATIONS: [&str; 6] = [
     "problema-12-comentar",

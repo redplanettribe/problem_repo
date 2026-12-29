@@ -127,6 +127,10 @@ A database backup restored later brings back the **Solutions** removed after it 
 
 ### A request to remove a Comment
 
+A **Member** removes a **Comment** of theirs themselves, from its thread or from the private list of all of theirs, `/perfil/comentarios`, even one that is **Hidden** or under a **Hidden** **Post**, while they are **Blocked** and without accepting a changed **Privacy notice**.
+Whoever posted the **Post** cannot remove other **Members'** **Comments** under it: they report them, as anyone does.
+So the **Operator** is asked by a person whose data one holds, by a **Member** who cannot log in, or by one who has left the site, whose **Comments** stayed.
+
 A **Comment**, a **Reply** included, is removed for the reasons [a **Problem**](#a-request-to-remove-a-problem) is, in the same two steps, [hiding it](#hiding-a-comment) first, and it cannot be taken back either:
 
 ```sh
@@ -305,7 +309,7 @@ A database backup restored later loses the merges made after it was taken: merge
 
 ### A bad Avatar
 
-An **Avatar** shows on its **Member's** **Public page** and beside their **Comments**, and the page has no report form ([ADR 0021](adr/0021-a-members-public-page-lives-at-their-folded-username-and-is-not-indexed.md)), so a bad one reaches the **Operator** by email.
+An **Avatar** shows on its **Member's** **Public page** and beside their **Comments**, and neither has a form to report it, since a **Report** about a **Comment** is about its text ([ADR 0021](adr/0021-a-members-public-page-lives-at-their-folded-username-and-is-not-indexed.md)), so a bad one reaches the **Operator** by email.
 Remove it, in the production container:
 
 ```sh
@@ -506,7 +510,7 @@ Each of their **Replies** needs its own number too, since `backend comment unhid
 Without `--hide-posts`, everything they posted stays visible.
 
 The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems**, **Solutions** and **Comments** it hid, as `problems_hidden`, `solutions_hidden` and `comments_hidden`; what was already **Hidden** is not counted.
-A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report**, remove what they posted, undo what they said a **Solution** addresses and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
+A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report**, remove what they posted and their **Comments**, undo what they said a **Solution** addresses and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:
 
@@ -615,7 +619,7 @@ The addresses and links keep working through a rename, since they carry the slug
 
 ## A Member who asks by email to leave the site
 
-A **Member** who can log in leaves the site themselves, from their profile page.
+A **Member** who can log in leaves the site themselves, from their profile page, where a box removes all their **Comments** too; to remove only some, they do it first from the private list the page links to.
 One who cannot, because they lost their mailbox, writes to the Operator, who runs this in the production container, whose environment already has what the command needs:
 
 ```sh

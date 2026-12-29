@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping build Problem Repository, a community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them.
+Thanks for helping build Problem Repository, a community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them, and talk about both in **Comments**.
 This guide is everything you need to contribute without asking first: who decides what, where each kind of contribution goes, how to run and check the project, and how a pull request becomes a deploy.
 
 Every contribution surface is in English: this guide, `AGENTS.md`, issues, pull requests, reviews, labels and Discussions categories.
