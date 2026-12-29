@@ -66,7 +66,8 @@ export async function CommentEditForm({
   };
   const stored = comment.text.map((piece) => piece.text).join("");
   // Nothing typed is what was refused only when the text was blank; else none of it came back.
-  const typedNothing = copy === "CommentThread.errors.blank";
+  const typedNothing =
+    query.error === ("comentario-vacio" satisfies CommentEditPageError);
   const text = refused?.text || (typedNothing ? "" : stored);
   // Followed by plain links: a next/link to a fragment leaves `:target` as it was.
   const commentPlace = commentInThreadPath(post, page, comment.number);

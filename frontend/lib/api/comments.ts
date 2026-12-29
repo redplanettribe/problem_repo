@@ -89,7 +89,8 @@ export function logInToCommentPath(post: CommentedPost): string {
 
 /**
  * The login page, told to come back to the Comment with the public `answered`, a Reply or not,
- * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to.
+ * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to,
+ * and a logged-out edit of that Comment.
  */
 export function logInToReplyPath(
   post: CommentedPost,

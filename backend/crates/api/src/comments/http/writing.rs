@@ -1,6 +1,6 @@
 //! What the routes that write a **Comment** share, under a **Problem**, under a **Solution** and in
 //! answer to another: the one use case, the log line each answer leaves, and which page of the thread
-//! the browser goes to next.
+//! the browser goes to next. An edit takes from here where nobody logged in goes and that page.
 
 use axum::response::Response;
 use domain::comments::application::{

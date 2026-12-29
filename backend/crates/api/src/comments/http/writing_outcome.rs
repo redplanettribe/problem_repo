@@ -1,5 +1,5 @@
 //! Where the browser is sent after a **Member** sent the form that writes a **Comment** or a **Reply**
-//! (spec #480, "Writing").
+//! (spec #480, "Writing"), and after an edit was saved, which leads to the **Comment** too.
 //!
 //! The forms are plain HTML ones in the thread of a **Post**, so every answer is a `303` to a page of
 //! the site: written, the page of the thread that holds the **Comment**, at it; refused, the page

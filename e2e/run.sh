@@ -79,8 +79,9 @@
 # its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on
 # their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
 # `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
-# on the Problem the run posts, and edits two, before they are Blocked, and those are removed with `backend comment
-# remove` within the same checks.
+# on the Problem the run posts, and edits two, before they are Blocked, and those are removed with
+# `backend comment remove` within the same checks. Two more are written in the `prod-db` container
+# for one read each, of the edit page under a Hidden Solution and of a Blocked Member's.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -1532,6 +1533,17 @@ open_page "${HIDDEN_SOLUTION}?error=comentario-publicacion-oculta&text=Hola"
 look_within '<div id="comentar"' '</textarea>' 'place of the form'
 expect_page 'role="alert">Mientras esta publicación esté oculta no se puede comentar.</p>' 'sentence that the Solution is Hidden'
 expect_page '>Hola</textarea>' 'text refused'
+pass
+
+check "the edit page of a Comment under a Hidden Solution of its own Member says why it takes no edit, over the text refused"
+hidden_place_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), solutions.id, 'De antes', members.id, now() FROM solutions, members
+    WHERE solutions.number = 6 AND username = 'vecina' RETURNING number" "writing a Comment of vecina under a Hidden Solution")"
+open_page "${HIDDEN_SOLUTION}/comentarios/${hidden_place_comment}/editar?error=comentario-publicacion-oculta&text=Hola"
+run_sql "DELETE FROM comments WHERE number = ${hidden_place_comment}" "deleting the Comment of vecina"
+expect_page 'role="alert">Mientras esta publicación esté oculta no se puede editar el comentario.</p>' 'sentence that the Solution is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
 pass
 
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
