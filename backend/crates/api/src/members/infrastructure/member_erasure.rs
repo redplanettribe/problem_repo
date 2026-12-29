@@ -14,8 +14,8 @@ use crate::comments;
 /// **Problem**, each **Solution** and each **Comment** they posted is kept as **posted by** nobody,
 /// what they said a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes
 /// with their row, the folded form of their **Username** joins the retired ones and the departure
-/// is recorded. When `comments` says so, each Comment is **Removed** instead. Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
-/// (ADR 0020). It takes a connection so that the caller makes all of it one transaction, as
+/// is recorded. When `comments` says so, each Comment is **Removed** instead. Each Login
+/// **Blocked** at `departed_at` joins the block list, hashed under `key` (ADR 0020). It takes a connection so that the caller makes all of it one transaction, as
 /// `PgMemberRepository::erase` does.
 ///
 /// # Errors
@@ -121,7 +121,12 @@ async fn erase_what_is_kept_of(
     sqlx::query!("DELETE FROM logins WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;
-    leave_what_they_posted_by_nobody(connection, member_id, comments, departed_at).await?;
+    // The Member, the Posts, then the Comments: the order of every write on Comments (spec #480).
+    comments::lock_posts_of(connection, member_id).await?;
+    if comments.are_removed() {
+        comments::erase_comments_of(connection, member_id, departed_at).await?;
+    }
+    leave_what_they_posted_by_nobody(connection, member_id).await?;
     delete_their_votes(connection, member_id).await?;
     // After the Votes, the order in which the removal of a Problem or of a Solution locks the
     // two, so that a removal and a leave at once never deadlock over them.
@@ -147,20 +152,13 @@ async fn erase_what_is_kept_of(
 }
 
 /// Keeps every **Comment**, **Problem** and **Solution** the **Member** posted, and the record of
-/// each **Removed** one, as posted by nobody, once their **Comments** are **Removed** if
-/// `on_leaving` says so. The caller holds the lock on the Member.
+/// each **Removed** one, as posted by nobody. The caller holds the locks on the Member and on
+/// the **Posts**.
 async fn leave_what_they_posted_by_nobody(
     connection: &mut PgConnection,
     member_id: MemberId,
-    on_leaving: CommentsOnLeaving,
-    departed_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let id = member_id.as_uuid();
-    // The Member, the Posts, then the Comments: the order of every write on Comments (spec #480).
-    comments::lock_posts_of(connection, member_id).await?;
-    if on_leaving.are_removed() {
-        comments::erase_comments_of(connection, member_id, departed_at).await?;
-    }
     comments::forget_who_commented(connection, member_id).await?;
     // What a Member posted belongs to the community and stays, posted by nobody (ADR 0017).
     // Done here, as for every other reference to a Member; the reference's ON DELETE SET NULL

@@ -1059,6 +1059,10 @@ async fn member_leave_removes_the_comments_when_asked_and_member_departures_says
     };
     let (vecinas, tenderas) = (written_by("vecina").await, written_by("tendera").await);
     assert!(vecinas > 0 && tenderas > 0);
+    let texts: Vec<String> = sqlx::query_scalar("SELECT text FROM comments WHERE text IS NOT NULL")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
     let (nobodys, records) = (by_nobody().await, recorded().await);
 
     let removing = run(&[
@@ -1079,6 +1083,7 @@ async fn member_leave_removes_the_comments_when_asked_and_member_departures_says
         let choice = format!(r#""comments_removed":{removed}"#);
         assert!(log.contains(&choice), "{log}");
         assert!(!log.contains(name), "{log}");
+        assert!(!texts.iter().any(|text| log.contains(text)), "{log}");
     }
     let list = run(&["member", "departures"]);
     let words: Vec<_> = list.lines().map(|line| line.split(' ').nth(2)).collect();

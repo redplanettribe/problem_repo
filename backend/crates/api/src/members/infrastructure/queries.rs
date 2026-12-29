@@ -22,8 +22,11 @@ pub async fn login_email(pool: &PgPool, member_id: MemberId) -> Result<String, s
 
 /// A departure that still holds the id the **Member** had, as the departures list carries it.
 pub struct ListedDeparture {
+    /// The id the **Member** had.
     pub member_id: MemberId,
+    /// When they left.
     pub departed_at: OffsetDateTime,
+    /// What they chose for their **Comments**.
     pub comments: CommentsOnLeaving,
 }
 
@@ -47,7 +50,7 @@ pub async fn departures_that_hold_a_member_id(
         .map(|departure| ListedDeparture {
             member_id: MemberId::new(departure.member_id),
             departed_at: departure.departed_at,
-            comments: CommentsOnLeaving::from_box(departure.comments_removed),
+            comments: CommentsOnLeaving::removed_if(departure.comments_removed),
         })
         .collect())
 }

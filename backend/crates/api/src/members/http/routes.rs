@@ -674,8 +674,8 @@ async fn accept_privacy_notice(
 /// and the departure is recorded. Their Avatar goes with them: its address answers `404` and
 /// its object is deleted from the store. Their Comments stay, posted by nobody, or, with the box
 /// `remove_comments` ticked, every one is Removed in the same transaction, those under a Hidden
-/// Post included, as if they had removed each; the departure records the choice. `Location` is then the home page, `/`, with an `aviso` of
-/// `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
+/// Post included, as if they had removed each; the departure records the choice. `Location`
+/// is then the home page, `/`, with an `aviso` of `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
 #[utoipa::path(
     post,
     path = "/me/leave",
@@ -727,7 +727,7 @@ async fn leave_the_site(
         return Ok(login_outcome::nobody_to_leave());
     };
     let Form(form) = form?;
-    let comments = CommentsOnLeaving::from_box(form.remove_comments.is_some());
+    let comments = CommentsOnLeaving::removed_if(form.remove_comments.is_some());
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let now = OffsetDateTime::now_utc();
     // `false` when the Member left from another device a moment ago: this browser is told

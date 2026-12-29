@@ -304,6 +304,29 @@ pub async fn unhide_comment_with_replies_by_command(
     unhide_comment_by_number(pool, &comment.with_replies()).await
 }
 
+/// Stores `text` as a **Reply** by `poster` under the **Comment** numbered `above` within
+/// `transaction`, which the write adapter cannot do, for a test about a write that waits for it.
+/// Answers its number.
+pub async fn insert_reply(
+    transaction: &mut PgConnection,
+    poster: &LoggedIn,
+    above: i64,
+    text: &str,
+) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO comments
+             (id, problem_id, solution_id, replies_to, text, posted_by, written_at)
+         SELECT gen_random_uuid(), problem_id, solution_id, id, $2, $3, now()
+         FROM comments WHERE number = $1 RETURNING number",
+    )
+    .bind(above)
+    .bind(text)
+    .bind(poster.member.id().as_uuid())
+    .fetch_one(transaction)
+    .await
+    .unwrap()
+}
+
 /// Locks the row of the **Comment** numbered `number` on `transaction`, so that a test decides when
 /// what waits for it goes on.
 pub async fn lock_comment(transaction: &mut PgConnection, number: i64) {

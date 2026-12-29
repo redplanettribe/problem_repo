@@ -1,7 +1,8 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
 //! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
-//! every hour, the cleanup (ADR 0011). `backend member leave --username <name> [--remove-comments]` is the
-//! Operator's command for a **Member** who asks by email to leave the site, and
+//! every hour, the cleanup (ADR 0011).
+//! `backend member leave --username <name> [--remove-comments]` is the Operator's command for a
+//! **Member** who asks by email to leave the site, and
 //! `backend member departures` and `backend member reapply-leaves` are the two the Operator
 //! runs around the restore of a database backup (ADR 0017). `backend operator email-test`
 //! proves that the site's email reaches the Operator's mailbox, and

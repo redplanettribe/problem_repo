@@ -17,7 +17,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::comment_repository::post_columns;
+use super::comment_repository::{post_columns, post_numbered};
 use crate::problems::{listed_removal, stored_hiding};
 
 /// A row of `comments`, locked: a **Comment**, a **Reply** or a placeholder, without its text.
@@ -348,8 +348,7 @@ async fn posts_of(
     Ok(rows
         .into_iter()
         .filter_map(|row| {
-            let problem = row.problem.map(PostNumber::problem);
-            let post = problem.or_else(|| row.solution.map(PostNumber::solution))?;
+            let post = post_numbered(row.problem, row.solution)?;
             Some((row.id, post))
         })
         .collect())

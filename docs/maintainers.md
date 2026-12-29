@@ -689,6 +689,7 @@ Every command below runs in the production container, like the one above.
    Their **Comments** stay, **posted by** nobody, or, on a line that ends in `comments`, are **Removed** again, as leaving left them; a line without the word, as every one saved by an older release is, lets them stay.
    The log line says how many departures were listed and how many Members were erased again.
    A line that is not an id and a time, with or without `comments`, stops the command before it changes anything, and the error names the line.
+   A release from before the word existed, as after a rollback, refuses a line that has it: run this step with the release that wrote the list.
    Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.
 6. Run step 5 a second time and check that it reports no Member erased again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
@@ -732,7 +733,7 @@ What this cannot repair:
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
   Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove`, `backend solution remove` or `backend comment remove` each one the Operator knows of, such as those answering an emailed request.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
-- A **Comment** a maintainer removed after the backup, by a **Member** who then left with their **Comments** removed, is removed again in step 5 as the Member's own, so its record has the date of the leave and no reason, and step 7 skips it.
+- A **Comment** removed after the backup, by whoever removed it or with its post, whose **Member** then left with their **Comments** removed, is removed again in step 5, so its record has the date of the leave and no reason, and step 7 skips it.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.
   Keeping backups longer means lengthening that window first.
 - A **Problem**, a **Solution** or a **Comment** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.

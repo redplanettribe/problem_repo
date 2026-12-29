@@ -938,7 +938,7 @@ crates/api/src/
                            then answers with the shared picture.rs; axum captures whole
                            segments only, so its path is /{file} and the route takes `.jpg` off
       requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm,
-                           ConsentForm; AvatarForm, which only describes the multipart body in
+                           ConsentForm, LeaveForm; AvatarForm, which only describes the multipart body in
                            the contract); private to http
       responses.rs         the response DTOs (CurrentMemberResponse, with the Avatar's key and
                            AvatarSettingResponse, whether one may be set now and if not why,
@@ -1600,7 +1600,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            remove_comment_by_command() and
                            remove_comment_with_replies_by_command(), as the maintainer's command
                            does; hide_comment_by_command() and unhide_comment_by_command(), and
-                           the same two with Replies; lock_comment(), which holds one for a test of two writes at once;
+                           the same two with Replies; lock_comment(), which holds one for a test of
+                           two writes at once, and insert_reply(), which stores a Reply within such a
+                           transaction;
                            write_comment_hide(), a hide held under way; refuse_comments()
                            and refuse_comment_hides(), which make the next write or hide
                            fail; and stored_comments(),
@@ -2472,7 +2474,7 @@ A use case's refusal is not always an error status: a plain HTML form is answere
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
-It locks the **Member**, the **Posts** and the **Comments** as the block below does, then clears who posted each and each record of a **Removed** one.
+It locks the **Member**, the **Posts** and the **Comments** as the block below does, then removes the **Comments** when the **Member** chose so, and clears who posted each and each record of a **Removed** one.
 So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem**, every **Solution** and every **Comment** they posted in one transaction, locking the **Member**, then the **Posts** they posted or commented under, the **Problems** first and each by number, then their **Comments** by number.
 An erasure locks the statements the **Member** made in the order of their key, as removing a **Solution** or a **Problem** locks those it deletes, so a leave and a removal at once wait for each other and never deadlock over them.
 `VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoPost`, and those of `SolutionVoteRepository` do the same with a **Solution**; `remove_every_vote_of` is one transaction, which deletes the **Member's** on **Problems** and then those on **Solutions**, as their leaving does.

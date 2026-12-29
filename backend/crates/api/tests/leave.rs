@@ -463,6 +463,16 @@ async fn leaving_from_another_site_is_refused_and_changes_nothing(pool: PgPool) 
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_request_that_is_not_a_form_is_refused_and_nobody_leaves(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+
+    let response = send(&pool, Method::POST, LEAVE, Some(&jose.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(count(&pool, "members").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn leaving_refuses_get(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 

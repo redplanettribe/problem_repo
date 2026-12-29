@@ -20,7 +20,7 @@ use time::OffsetDateTime;
 use common::{
     LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, back_up, block_list_key,
     comment_hides, comment_records, count, hide_comment_by_command, hide_problem, hide_solution,
-    leave_by_command, leave_by_the_form, leave_removing_comments,
+    insert_reply, leave_by_command, leave_by_the_form, leave_removing_comments,
     leave_removing_comments_by_command, lock_comment, lock_post, logged_in_member, read_as,
     remove_comment_as, remove_comment_by_command, restore, rows_in, stored_comments, thread_uri,
     until_a_statement_waits, with_avatar_the_store_lacks, with_comment, with_comment_report,
@@ -368,4 +368,35 @@ async fn a_line_written_before_the_choice_was_recorded_lets_the_comments_stay(po
     assert_eq!(reapplied.erased_again, 1);
     assert_eq!(posters(&pool).await, [(his, None)]);
     assert_eq!(list_departures(&pool).await.unwrap(), line);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_stored_as_its_comment_goes_with_a_leave_stays_under_a_placeholder(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    let mut expected = Vec::new();
+    for post in [PROBLEM, SOLUTION] {
+        expected.push((with_comment(&pool, &jose, post, "Uno").await, None));
+    }
+    let [(under_problem, _), (under_solution, _)] = expected[..] else {
+        panic!("two Comments were written");
+    };
+    let mut held = pool.begin().await.unwrap();
+    lock_post(&mut held, PROBLEM).await;
+    lock_post(&mut held, SOLUTION).await;
+
+    // Whoever writes a Reply holds the Post, then the Comment above it, as is done here.
+    tokio::join!(leave_removing_comments(&pool, &jose), async {
+        until_a_statement_waits(&pool).await;
+        for answered in [under_problem, under_solution] {
+            lock_comment(&mut held, answered).await;
+            let reply = insert_reply(&mut held, &ana, answered, "Dos").await;
+            expected.push((reply, Some("Dos".to_owned())));
+        }
+        held.commit().await.unwrap();
+    });
+
+    let stored = stored_comments(&pool).await.into_iter();
+    let stored: Vec<_> = stored.map(|row| (row.number, row.text)).collect();
+    assert_eq!(stored, expected);
 }

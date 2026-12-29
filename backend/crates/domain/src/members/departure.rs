@@ -13,10 +13,10 @@ pub enum CommentsOnLeaving {
 }
 
 impl CommentsOnLeaving {
-    /// The choice of a Member who ticked the box, or did not.
+    /// The choice the box says when `removed` is whether it was ticked, or the record that keeps it.
     #[must_use]
-    pub const fn from_box(ticked: bool) -> Self {
-        if ticked { Self::Remove } else { Self::Stay }
+    pub const fn removed_if(removed: bool) -> Self {
+        if removed { Self::Remove } else { Self::Stay }
     }
 
     /// Whether they are **Removed**, as the record of the departure keeps it.

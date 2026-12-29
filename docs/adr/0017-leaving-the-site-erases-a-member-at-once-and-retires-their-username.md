@@ -40,3 +40,4 @@ Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisab
   The `departures` row records the choice, so that re-applying a leave after a restore applies it again.
   A **Comment** left posted by nobody can be removed only by a maintainer, and the confirmation page says so beside the box.
 - Amended 2026-12-28, by [issue #467](https://github.com/redplanettribe/problem_repo/issues/467): every **Mention** of a departing Member in other **Members'** **Comments** loses its reference in the same transaction and reads "alguien que dejó el sitio" ([ADR 0030](0030-a-mention-points-at-the-member-and-goes-when-they-leave.md)).
+- Amended 2026-12-29, by [spec #480](https://github.com/redplanettribe/problem_repo/issues/480): the Operator's command takes `--remove-comments`, which does what the ticked box does, and the Operator's log of emailed requests also keeps whether the **Comments** were removed.

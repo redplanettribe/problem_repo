@@ -563,8 +563,8 @@ export interface paths {
          *     and the departure is recorded. Their Avatar goes with them: its address answers `404` and
          *     its object is deleted from the store. Their Comments stay, posted by nobody, or, with the box
          *     `remove_comments` ticked, every one is Removed in the same transaction, those under a Hidden
-         *     Post included, as if they had removed each; the departure records the choice. `Location` is then the home page, `/`, with an `aviso` of
-         *     `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
+         *     Post included, as if they had removed each; the departure records the choice. `Location`
+         *     is then the home page, `/`, with an `aviso` of `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
          */
         post: operations["leaveTheSite"];
         delete?: never;
