@@ -52,6 +52,8 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend solution unhide --number <n>` | Shows a **Hidden** **Solution** again |
 | `backend solution remove --number <n> --reason <reason>` | [Removes a **Solution**](#a-request-to-remove-a-solution), which erases it and cannot be taken back |
 | `backend solution stop-addressing --number <n> --problem <n>` | [Takes one **Solution** off one **Problem**](#a-report-about-a-solution-on-the-wrong-problem), whoever said that it addresses it |
+| `backend comment hide --number <n> --reason <reason> [--note <text>] [--with-replies]` | [Hides a **Comment**](#hiding-a-comment), and its **Replies** when asked |
+| `backend comment unhide --number <n> [--with-replies]` | Shows a **Hidden** **Comment** again, and the **Replies** **Hidden** together with it when asked |
 | `backend comment remove --number <n> --reason <reason> [--with-replies]` | [Removes a **Comment**](#a-request-to-remove-a-comment), and its **Replies** when asked; it cannot be taken back |
 | `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
 | `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
@@ -123,7 +125,7 @@ A database backup restored later brings back the **Solutions** removed after it 
 
 ### A request to remove a Comment
 
-A **Comment**, a **Reply** included, is removed for the reasons [a **Problem**](#a-request-to-remove-a-problem) is, and it cannot be taken back either:
+A **Comment**, a **Reply** included, is removed for the reasons [a **Problem**](#a-request-to-remove-a-problem) is, in the same two steps, [hiding it](#hiding-a-comment) first, and it cannot be taken back either:
 
 ```sh
 backend comment remove --number <n> --reason <reason> [--with-replies]
@@ -438,6 +440,32 @@ Hiding a **Problem** works the same way across the two: it leaves the **Solution
 Each stays in the list of every **Solution**, narrowed or not, since that list narrows by the **Solution's** own **Categories** and **Tags**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
+A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
+
+### Hiding a Comment
+
+A **Comment**, a **Reply** included, is hidden and shown again the same way:
+
+```sh
+backend comment hide --number <n> --reason <reason> [--note <text>] [--with-replies]
+backend comment unhide --number <n> [--with-replies]
+```
+
+The number is the last one in the **Comment's** address, `/problemas/<address>/comentarios/<n>` or the same under `/soluciones/`; the reasons and the note are those of a **Problem**.
+From the next request only the **Member** it is **posted by** reads it, in its place, marked "Oculto" and with the address to write to if they think it a mistake.
+To everyone else, whoever posted the **Post** included, its address answers `404`, and the thread says "Este comentario no está disponible" in its place while a **Reply** under it is in view, and nothing otherwise.
+It leaves the thread's count of **Comments**, still counts toward its **Member's** caps and toward the 100 **Replies** of the **Comment** above it, and takes no **Reply** until it is shown again.
+
+- **Without `--with-replies`** the **Replies** under it stay as they are, since they are other **Members'** words.
+- **`hide --with-replies`** hides them too, with the same reason and note; one that was already **Hidden** keeps its own.
+  To hide the **Replies** of a **Comment** that is already **Hidden**, hide each by its own number.
+- **`unhide --with-replies`** shows the **Replies** that were **Hidden** together with the **Comment**, and never one **Hidden** for its own reason.
+  After an `unhide` without it, show each **Reply** by its own number.
+
+It adds nothing for a **Reply**, which has none under it.
+
+The log line holds the number, the reason, whether a note was given to a hide, and how many **Replies** were hidden or shown with it, never the note, a text or a name.
+Each command exits with a failure that says so, and changes nothing, when no **Comment** has the number, when it is already **Removed**, even while a line stands in its place, or when it is already in that state; a number or a reason it cannot read is refused before it connects to the database.
 A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
 
 ### Blocking a Member

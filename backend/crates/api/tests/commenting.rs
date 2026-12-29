@@ -18,9 +18,9 @@ use time::Duration;
 
 use common::{
     CommentRow, LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, block, count,
-    hide_problem, hide_solution, leave_by_command, let_comments_age, logged_in_member,
-    remove_comment_by_command, stored_comments, until_a_statement_waits, with_comment,
-    with_problem, with_reply, write_comment_as, write_comment_hide, write_hide,
+    hide_comment_by_command, hide_problem, hide_solution, leave_by_command, let_comments_age,
+    logged_in_member, remove_comment_by_command, stored_comments, until_a_statement_waits,
+    with_comment, with_problem, with_reply, write_comment_as, write_comment_hide, write_hide,
 };
 
 /// Stores `count` **Replies** by `poster` under the **Comment** numbered `comment`, and answers
@@ -213,10 +213,10 @@ async fn a_hidden_comment_takes_no_reply_not_even_through_one_in_view(pool: PgPo
     let ana = ana_and_two_posts(&pool).await;
     let hidden = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let in_view = with_reply(&pool, &ana, hidden, "Dos").await;
-    write_comment_hide(&pool, hidden).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
     let comment = with_comment(&pool, &ana, PROBLEM, "Tres").await;
     let hidden_reply = with_reply(&pool, &ana, comment, "Cuatro").await;
-    write_comment_hide(&pool, hidden_reply).await;
+    hide_comment_by_command(&pool, hidden_reply).await.unwrap();
 
     for answered in [hidden, in_view, hidden_reply] {
         let written = write_comment_as(&pool, &ana, SentTo::Comment(answered), "Cinco").await;
@@ -269,7 +269,7 @@ async fn the_hundredth_reply_is_written_and_the_next_refused_with_hidden_ones_co
     let beto = logged_in_member(&pool, "Beto").await;
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let replies = with_replies(&pool, &ana, comment, 99).await;
-    write_comment_hide(&pool, replies[0]).await;
+    hide_comment_by_command(&pool, replies[0]).await.unwrap();
     let reply_to = |answered| write_comment_as(&pool, &beto, SentTo::Comment(answered), "Una más");
 
     let hundredth = reply_to(comment).await;

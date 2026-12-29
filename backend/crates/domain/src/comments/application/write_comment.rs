@@ -274,6 +274,7 @@ mod tests {
                     hangs_under: None,
                     written: Some((stored, ana().id())),
                     state: Shown,
+                    hide: None,
                 }]
             );
         }

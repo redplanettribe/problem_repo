@@ -4,11 +4,11 @@ import { problemPath } from "./problems";
 import { solutionPath } from "./solutions";
 
 /**
- * One page of the thread of a Post: the Comments directly under it and the places of removed ones,
- * told apart by their `kind`, each with its Replies.
+ * One page of the thread of a Post: the Comments directly under it and the lines in the place of
+ * a removed one and of a Hidden one, told apart by their `kind`, each with its Replies.
  */
 export type ThreadPage = components["schemas"]["ThreadPage"];
-/** A Comment, a Reply or not, as anyone reads it. */
+/** A Comment, a Reply or not; `hidden` is true only to its own Member, who alone is sent one. */
 export type Comment = components["schemas"]["Comment"];
 /** A stretch of a Comment's text: plain, or an address that is a link. */
 export type TextPiece = components["schemas"]["TextPiece"];
@@ -59,10 +59,10 @@ export function commentPath(post: CommentedPost, number: number): string {
 }
 
 /**
- * Page `page` of the thread of `post`, 20 Comments and places of removed ones oldest first, each with every one of its
- * Replies, or null when the person whose request is being rendered may see no such Post, the API
- * knowing who asks from the cookies the client forwards. A page past the last comes with no
- * Comments, and `totalPages` says which the last one is.
+ * Page `page` of the thread of `post`, 20 Comments and lines in the place of one oldest first, each
+ * with its Replies, or null when the person whose request is being rendered may see no such Post,
+ * the API knowing who asks from the cookies the client forwards. The pages are counted for them. A
+ * page past the last comes with no Comments, and `totalPages` says which the last one is.
  *
  * Only the API's 404 is null; any other failure throws, so the error page renders rather than a
  * page that would claim nobody commented.

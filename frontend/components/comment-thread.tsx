@@ -16,12 +16,13 @@ import {
   threadPath,
 } from "@/lib/api/comments";
 import { publicPagePath } from "@/lib/api/problems";
+import { OPERATOR_EMAIL } from "@/lib/operator";
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, those of the page
  * oldest first, each with its Replies indented under it, and the page links. A removed Comment with
- * a Reply in view is a line in its place, with no name, Avatar, date or action. A Post with no
- * Comments shows no thread at all.
+ * a Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden
+ * one, to everyone but its own Member. A Post with no Comments shows no thread at all.
  */
 export async function CommentThread({
   post,
@@ -45,10 +46,10 @@ export async function CommentThread({
       <ol className="comments">
         {thread.comments.map((place) => (
           <li key={place.number} id={commentAnchor(place.number)}>
-            {place.kind === "removed" ? (
-              <p className="comment-removed">{t("removed")}</p>
-            ) : (
+            {place.kind === "comment" ? (
               <CommentBody post={post} page={page} comment={place} />
+            ) : (
+              <p className="comment-gone">{t(place.kind)}</p>
             )}
             {place.replies.length > 0 && (
               <ol className="replies">
@@ -71,7 +72,8 @@ export async function CommentThread({
   );
 }
 
-// A Comment or a Reply, which read the same: who wrote it and when, and its text.
+// A Comment or a Reply, which read the same: who wrote it and when, and its text;
+// and to its own Member, who alone is sent one, that it is Hidden.
 async function CommentBody({
   post,
   page,
@@ -85,7 +87,7 @@ async function CommentBody({
     getTranslations("CommentThread"),
     getFormatter(),
   ]);
-  const { number, postedBy, writtenAt, editedAt } = comment;
+  const { number, postedBy, writtenAt, editedAt, hidden } = comment;
   const dateOf = (instant: string) =>
     format.dateTime(new Date(instant), { dateStyle: "long" });
   return (
@@ -126,7 +128,18 @@ async function CommentBody({
             })}
           </span>
         )}
+        {hidden && <span className="hidden-badge">{t("hidden")}</span>}
       </p>
+      {hidden && (
+        <p className="comment-hidden-notice">
+          {t.rich("hiddenNotice", {
+            email: OPERATOR_EMAIL,
+            contact: (chunks: ReactNode) => (
+              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+            ),
+          })}
+        </p>
+      )}
       <CommentText text={comment.text} />
     </>
   );

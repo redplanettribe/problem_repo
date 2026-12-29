@@ -11,9 +11,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, hide_problem, hide_solution, logged_in_member,
-    read_as, remove_comment_by_command, with_comment, with_comments_ago, with_reply,
-    write_comment_hide,
+    LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, hide_comment_by_command, hide_problem,
+    hide_solution, logged_in_member, read_as, remove_comment_by_command, with_comment,
+    with_comments_ago, with_reply,
 };
 
 /// What `reader` (nobody when `None`) reads of the **Comment** numbered `number`.
@@ -98,11 +98,11 @@ async fn a_comment_answers_the_page_that_holds_it_and_a_reply_that_of_its_commen
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn what_the_thread_leaves_out_takes_no_place_before_a_comment(pool: PgPool) {
+async fn a_hidden_comment_with_no_reply_takes_no_place_before_a_comment(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let comments = with_comments_ago(&pool, &ana, PROBLEM, 21, Duration::ZERO).await;
 
-    write_comment_hide(&pool, comments[0]).await;
+    hide_comment_by_command(&pool, comments[0]).await.unwrap();
 
     assert_eq!(page_of(&pool, comments[20]).await, 1);
 }
@@ -150,15 +150,44 @@ async fn a_comment_under_a_hidden_post_is_read_only_by_whoever_posted_the_post(p
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn what_the_thread_leaves_out_answers_404(pool: PgPool) {
+async fn a_hidden_comment_answers_404_to_anyone_but_its_own_member(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
-    let hidden = with_comment(&pool, &ana, PROBLEM, "Oculto.").await;
-    let under_the_hidden = with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
-    write_comment_hide(&pool, hidden).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let hidden = with_comment(&pool, &beto, post, "Oculto.").await;
+        let in_view = with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
+        let hidden_reply = with_reply(&pool, &beto, hidden, "Oculta también.").await;
+        for number in [hidden, hidden_reply] {
+            hide_comment_by_command(&pool, number).await.unwrap();
 
-    for number in [hidden, under_the_hidden] {
-        for reader in [None, Some(&ana)] {
-            assert_no_comment(&pool, &number.to_string(), reader).await;
+            for reader in [None, Some(&ana)] {
+                assert_no_comment(&pool, &number.to_string(), reader).await;
+            }
+            let own = comment_read_by(&pool, number, Some(&beto)).await;
+            assert_eq!(own["page"], 1);
+        }
+
+        // The Reply in view under it keeps its own address.
+        assert_eq!(page_of(&pool, in_view).await, 1);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn each_reader_is_answered_the_page_that_holds_the_comment_for_them(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let hidden = with_comment(&pool, &beto, post, "Uno").await;
+        let others = with_comments_ago(&pool, &ana, post, 20, Duration::ZERO).await;
+        let reply = with_reply(&pool, &ana, others[19], "Respuesta").await;
+        hide_comment_by_command(&pool, hidden).await.unwrap();
+
+        // The Hidden one takes a place before them for Beto alone.
+        for number in [others[19], reply] {
+            for (reader, page) in [(None, 1), (Some(&ana), 1), (Some(&beto), 2)] {
+                let comment = comment_read_by(&pool, number, reader).await;
+                assert_eq!(comment["page"], page);
+            }
         }
     }
 }
@@ -192,6 +221,6 @@ async fn a_placeholder_takes_a_place_before_a_comment_only_while_a_reply_is_in_v
     remove_comment_by_command(&pool, comments[0]).await.unwrap();
     assert_eq!(page_of(&pool, comments[20]).await, 2);
 
-    write_comment_hide(&pool, reply).await;
+    hide_comment_by_command(&pool, reply).await.unwrap();
     assert_eq!(page_of(&pool, comments[20]).await, 1);
 }

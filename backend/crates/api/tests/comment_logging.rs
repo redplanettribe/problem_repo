@@ -14,8 +14,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NewProblem, block, capture_logs, let_comments_age, logged_in_member, refuse_comments,
-    with_problem, write_comment_as, write_comment_hide,
+    NewProblem, block, capture_logs, hide_comment_by_command, let_comments_age, logged_in_member,
+    refuse_comments, with_problem, write_comment_as,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -46,7 +46,9 @@ async fn a_comment_written_refused_or_failed_logs_neither_its_text_nor_a_usernam
     write_comment_as(&pool, &ana, post, &text.repeat(200))
         .await
         .unwrap_err();
-    write_comment_hide(&pool, comment.number).await;
+    hide_comment_by_command(&pool, comment.number)
+        .await
+        .unwrap();
     write_comment_as(&pool, &ana, to_it, text)
         .await
         .unwrap_err();

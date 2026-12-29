@@ -17,11 +17,11 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     CommentRow, PROBLEM, SOLUTION, ana_and_two_posts, block, comment_edited_at, comment_records,
-    consent_to_the_older_notice, count, hide_problem, hide_solution, leave_by_command,
-    let_comments_age, lock_comment, logged_in_member, remove_comment_as, remove_comment_by_command,
-    remove_comment_with_replies_by_command, stored_comments, until_a_statement_waits,
-    until_statements_wait, with_comment, with_comment_report, with_reply, write_comment_as,
-    write_comment_hide,
+    consent_to_the_older_notice, count, hide_comment_by_command, hide_problem, hide_solution,
+    leave_by_command, let_comments_age, lock_comment, logged_in_member, remove_comment_as,
+    remove_comment_by_command, remove_comment_with_replies_by_command, stored_comments,
+    until_a_statement_waits, until_statements_wait, with_comment, with_comment_report, with_reply,
+    write_comment_as,
 };
 
 /// What a removal answers when it took `reports` **Reports** and no **Reply** with it.
@@ -75,7 +75,7 @@ async fn a_comment_with_replies_leaves_a_placeholder_that_goes_with_the_last_one
     comment_edited_at(&pool, comment, OffsetDateTime::now_utc()).await;
     let first = with_reply(&pool, &ana, comment, "Dos").await;
     let last = with_reply(&pool, &beto, comment, "Tres").await;
-    write_comment_hide(&pool, comment).await;
+    hide_comment_by_command(&pool, comment).await.unwrap();
 
     let removal = remove_comment_as(&pool, &beto, comment).await;
 
@@ -112,7 +112,7 @@ async fn a_member_removes_theirs_blocked_on_an_older_consent_hidden_and_under_a_
     let under_the_problem = with_comment(&pool, &beto, PROBLEM, "Dos").await;
     let under_the_solution = with_comment(&pool, &beto, SOLUTION, "Tres").await;
     let reply = with_reply(&pool, &beto, under_the_solution, "Cuatro").await;
-    write_comment_hide(&pool, hidden).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
     hide_problem(&pool, PROBLEM.number, "spam", None).await;
     hide_solution(&pool, SOLUTION.number, "spam", None).await;
     block(&pool, &beto, "spam").await;
@@ -198,7 +198,7 @@ async fn the_record_tells_when_it_was_written_hidden_and_removed(pool: PgPool) {
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let_comments_age(&pool, Duration::hours(3)).await;
     let before_the_hide = OffsetDateTime::now_utc();
-    write_comment_hide(&pool, comment).await;
+    hide_comment_by_command(&pool, comment).await.unwrap();
     let before_the_removal = OffsetDateTime::now_utc();
 
     remove_comment_as(&pool, &ana, comment).await.unwrap();
@@ -248,7 +248,7 @@ async fn the_command_with_replies_removes_them_all_and_leaves_no_placeholder(poo
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let first = with_reply(&pool, &beto, comment, "Dos").await;
     let hidden = with_reply(&pool, &ana, comment, "Tres").await;
-    write_comment_hide(&pool, hidden).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
     let other = with_comment(&pool, &ana, PROBLEM, "Cuatro").await;
     let under_the_other = with_reply(&pool, &ana, other, "Cinco").await;
 

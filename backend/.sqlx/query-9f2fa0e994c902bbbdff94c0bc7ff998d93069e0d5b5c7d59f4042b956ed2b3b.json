@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE seen.readable AND comments.hidden_at IS NULL)\n                AS \"comment_count!\",\n            count(*) FILTER (WHERE comments.replies_to IS NULL) AS \"places!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND (comments.problem_id = $2 OR comments.solution_id = $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "comment_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "places!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "9f2fa0e994c902bbbdff94c0bc7ff998d93069e0d5b5c7d59f4042b956ed2b3b"
+}

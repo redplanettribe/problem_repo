@@ -1656,6 +1656,7 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             "byThePoster",
             "writtenAt",
             "editedAt",
+            "hidden",
             "text"
         ])
     );
@@ -1667,6 +1668,10 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
         schemas["RemovedComment"]["required"],
         json!(["number", "takesReplies", "replies"])
     );
+    assert_eq!(
+        schemas["UnavailableComment"]["required"],
+        json!(["number", "replies"])
+    );
     let places = schemas["ThreadPlace"]["oneOf"].as_array().unwrap().iter();
     let places: Vec<_> = places
         .map(|place| {
@@ -1674,11 +1679,12 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             (&held["$ref"], &tag["properties"]["kind"]["enum"][0])
         })
         .collect();
-    assert_eq!(places.len(), 2);
-    for ((held, kind), (schema, name)) in places
-        .into_iter()
-        .zip([("ThreadComment", "comment"), ("RemovedComment", "removed")])
-    {
+    assert_eq!(places.len(), 3);
+    for ((held, kind), (schema, name)) in places.into_iter().zip([
+        ("ThreadComment", "comment"),
+        ("RemovedComment", "removed"),
+        ("UnavailableComment", "unavailable"),
+    ]) {
         assert_eq!(*held, format!("#/components/schemas/{schema}"));
         assert_eq!(kind, name);
     }

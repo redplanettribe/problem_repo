@@ -74,8 +74,10 @@
 # hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
 # ones, as the hourly cleanup does after a day.
 #
-# The threads of Comments, the lines of removed ones included, are read logged out from the seed's, tendera having an Avatar for one read,
-# and the address of a Comment is followed into its page.
+# The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
+# the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
+# its page. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
+# own Hidden ones.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -172,6 +174,8 @@ restore_the_pairing
 # And the Problems 2 and 9, which the walk of the form at /publicar/solucion/formulario hides for a moment.
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null 2>&1 || true
+# And the Comment 1, which a check of the threads hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test', 'ciclista@example.test')" ||
@@ -1017,13 +1021,53 @@ for thread in "${COMMENTED_PROBLEM} 10 11 12" "${COMMENTED_SOLUTION} 23 24 25"; 
     open_page "${post}"
     [[ "${E2E_BODY}" != *"id=\"comentario-${unseen}\""* ]] || fail "${E2E_PAGE} shows a place for the removed Comment ${unseen}"
     look_within "<li id=\"comentario-${removed}\">" '<ol class="replies">' "removed Comment ${removed}"
-    expect_page '<p class="comment-removed">Comentario eliminado</p>' 'line "Comentario eliminado"'
+    expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
     [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
         fail "the line of the removed Comment ${removed} shows a link, a date or an Avatar"
     expect_redirect "${post}/comentarios/${reply}" 307 "${post}#comentario-${reply}"
     request GET "${post}/comentarios/${removed}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "the address of the removed Comment ${removed} answered ${E2E_STATUS}, not 404"
 done
+pass
+
+# The line that the Comment $1 is not available stands on the page fetched last, over its Replies,
+# with nothing of who wrote it or when.
+expect_unavailable() {
+    look_within "<li id=\"comentario-$1\">" '<ol class="replies">' "Hidden Comment $1"
+    expect_page '<p class="comment-gone">Este comentario no está disponible</p>' 'line "Este comentario no está disponible"'
+    [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+        fail "the line of the Hidden Comment $1 shows a link, a date or an Avatar"
+}
+
+check "a Hidden Comment with a Reply in view leaves a line in its place, and one with none leaves nothing"
+for thread in "${COMMENTED_PROBLEM} 7 8 9" "${COMMENTED_SOLUTION} 19 20 21"; do
+    read -r post hidden reply unseen <<<"${thread}"
+    open_page "${post}"
+    [[ "${E2E_BODY}" != *"id=\"comentario-${unseen}\""* ]] || fail "${E2E_PAGE} shows a place for the Hidden Comment ${unseen}"
+    [[ "${E2E_BODY}" != *'class="hidden-badge"'* ]] || fail "${E2E_PAGE} shows a mark \"Oculto\" logged out"
+    expect_unavailable "${hidden}"
+    expect_redirect "${post}/comentarios/${reply}" 307 "${post}#comentario-${reply}"
+    request GET "${post}/comentarios/${hidden}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "the address of the Hidden Comment ${hidden} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "a maintainer hides a Comment with the command, which leaves the line in its place, and shows it again"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments'
+"${E2E_COMPOSE[@]}" exec -T prod backend comment hide --number 1 --reason spam >/dev/null ||
+    fail "'backend comment hide' failed in the prod container"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>8 comentarios</h2>' 'count of 8 Comments'
+[[ "${E2E_BODY}" != *'La Marín'* ]] || fail "${E2E_PAGE} shows the text of the Hidden Comment 1"
+expect_page '<li id="comentario-2">' 'Reply 2, still in view'
+expect_unavailable 1
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null ||
+    fail "'backend comment unhide' failed in the prod container"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments again'
+look_within_comment 1
+expect_page 'La Marín' 'text of the Comment 1'
 pass
 
 check "the second page of a long thread is reached by its link, a page past the last leads to the last, and each names the Post's address as canonical"
@@ -1257,6 +1301,25 @@ expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
+pass
+
+check "the Member whose Comments are Hidden reads them in place, marked \"Oculto\", with where to write, and somebody else's as anyone does"
+open_page "${COMMENTED_PROBLEM}"
+page="${E2E_BODY}"
+for own in 7 9 13; do
+    E2E_BODY="${page}"
+    look_within_comment "${own}"
+    expect_page '<span class="hidden-badge">Oculto</span>' 'mark "Oculto"'
+    [[ "${E2E_BODY}" =~ Este\ comentario\ fue\ ocultado\ por\ el\ equipo\ del\ sitio\.\ Solo\ tú\ puedes\ verlo\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
+        fail "Comment ${own} on ${E2E_PAGE} does not say that it is Hidden"
+done
+# The Reply 13 is hers, so the place of the removed Comment above it shows to her.
+E2E_BODY="${page}"
+look_within '<li id="comentario-12">' '<ol class="replies">' 'removed Comment 12'
+expect_page 'Comentario eliminado' 'line "Comentario eliminado"'
+expect_redirect "${COMMENTED_PROBLEM}/comentarios/9" 307 "${COMMENTED_PROBLEM}#comentario-9"
+open_page "${COMMENTED_SOLUTION}"
+expect_unavailable 19
 pass
 
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""

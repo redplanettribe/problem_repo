@@ -1,6 +1,7 @@
 use time::OffsetDateTime;
 
-use super::ports::{CommentRemoving, CommentRepository, RemovalReach, RemovedComment};
+use super::ports::{CommentRemoving, CommentRepository, RemovedComment};
+use crate::comments::Reach;
 use crate::members::application::RepositoryError;
 use crate::problems::Remover;
 use crate::reports::ReportReason;
@@ -52,7 +53,7 @@ pub async fn remove_comment<C: CommentRepository>(
     remover: Remover,
     now: OffsetDateTime,
 ) -> Result<CommentRemoved, RemoveCommentError> {
-    remove(comments, number, remover, RemovalReach::Alone, now).await
+    remove(comments, number, remover, Reach::Alone, now).await
 }
 
 /// A maintainer erases the **Comment** numbered `number` with every **Reply** under it, whoever
@@ -69,14 +70,14 @@ pub async fn remove_comment_with_replies<C: CommentRepository>(
     now: OffsetDateTime,
 ) -> Result<CommentRemoved, RemoveCommentError> {
     let maintainer = Remover::Maintainer(reason);
-    remove(comments, number, maintainer, RemovalReach::WithReplies, now).await
+    remove(comments, number, maintainer, Reach::WithReplies, now).await
 }
 
 async fn remove<C: CommentRepository>(
     comments: &C,
     number: i64,
     remover: Remover,
-    reach: RemovalReach,
+    reach: Reach,
     now: OffsetDateTime,
 ) -> Result<CommentRemoved, RemoveCommentError> {
     match comments.remove(number, remover, reach, now).await? {

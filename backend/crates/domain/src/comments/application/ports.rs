@@ -1,11 +1,11 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::comments::{CommentText, CommentWithReplies, NotAnswerable};
+use crate::comments::{CommentText, NotAnswerable, NotHideable, NotShowable, Reach};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapReached, CapsInForce, PostNumber, PostingCap, Remover};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostNumber, PostingCap, Remover};
 
 /// What a **Comment** is sent to, which decides where it hangs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,28 +104,6 @@ impl From<NotAnswerable> for NotWritten {
     }
 }
 
-/// How far a removal reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RemovalReach {
-    /// The **Comment** alone: the **Replies** under it stay.
-    Alone,
-    /// The **Comment** and every **Reply** under it.
-    WithReplies,
-}
-
-impl RemovalReach {
-    /// The numbers a removal of the one numbered `number` takes, among `rows`: a **Reply** has none
-    /// under it, so it goes alone either way.
-    #[must_use]
-    pub fn numbers(self, number: i64, rows: &CommentWithReplies) -> Vec<i64> {
-        let mut numbers = vec![number];
-        if self == Self::WithReplies && number == rows.number {
-            numbers.extend(&rows.replies);
-        }
-        numbers
-    }
-}
-
 /// What went with a **Comment** that was removed, and what stayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovedComment {
@@ -149,6 +127,15 @@ pub enum CommentRemoving {
     NoComment,
     /// Nothing changed: the **Member** left the site while removing.
     NoMember,
+}
+
+/// A **Comment** that was shown again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentShownAgain {
+    /// What had been recorded when it was **Hidden**.
+    pub hiding: Hiding,
+    /// How many **Replies** were shown again with it.
+    pub replies: u64,
 }
 
 /// Where **Comments** are kept, those under a **Problem** and those under a **Solution** alike.
@@ -199,9 +186,31 @@ pub trait CommentRepository {
         &self,
         number: i64,
         remover: Remover,
-        reach: RemovalReach,
+        reach: Reach,
         removed_at: OffsetDateTime,
     ) -> Result<CommentRemoving, RepositoryError>;
+
+    /// Records `hiding` on the **Comment** numbered `number` and on the **Replies** that
+    /// [`CommentToHide::replies_to_hide`](crate::comments::CommentToHide::replies_to_hide) says,
+    /// each of these marked as **Hidden** together with it, and answers how many those are. One
+    /// step, under the locks of [`Self::write`], so that a **Reply** written at the same moment is
+    /// either there or refused. The **Post** may be **Hidden** itself.
+    async fn hide(
+        &self,
+        number: i64,
+        reach: Reach,
+        hiding: &Hiding,
+    ) -> Result<Result<u64, NotHideable>, RepositoryError>;
+
+    /// Clears what was recorded when the **Comment** numbered `number` was **Hidden**, and on the
+    /// **Replies** that
+    /// [`CommentToHide::replies_to_show`](crate::comments::CommentToHide::replies_to_show) says, in
+    /// one step under the same locks.
+    async fn unhide(
+        &self,
+        number: i64,
+        reach: Reach,
+    ) -> Result<Result<CommentShownAgain, NotShowable>, RepositoryError>;
 
     /// When each **Comment** written after `after` was written, across the site and by the
     /// **Member** `member_id`: **Replies**, those under **Posts** of both kinds, **Hidden** ones and

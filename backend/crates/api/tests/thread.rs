@@ -14,9 +14,10 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at, hide_problem,
-    hide_solution, leave_by_command, logged_in_member, read_as, remove_comment_by_command,
-    with_avatar_the_store_lacks, with_comment, with_comments_ago, with_reply, write_comment_hide,
+    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at,
+    hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
+    read_as, remove_comment_by_command, unhide_comment_by_command, with_avatar_the_store_lacks,
+    with_comment, with_comments_ago, with_reply,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
@@ -122,6 +123,7 @@ async fn a_comment_carries_who_posted_it_when_and_its_text_in_pieces(pool: PgPoo
             "byThePoster": false,
             "writtenAt": null,
             "editedAt": null,
+            "hidden": false,
             "text": [
                 { "kind": "plain", "text": "Mira " },
                 { "kind": "link", "text": "https://a.org" },
@@ -245,7 +247,7 @@ async fn a_comment_with_100_replies_takes_no_more_hidden_ones_counted(pool: PgPo
     );
 
     let hundredth = with_reply(&pool, &ana, full, "Respuesta 100").await;
-    write_comment_hide(&pool, hundredth).await;
+    hide_comment_by_command(&pool, hundredth).await.unwrap();
 
     let thread = thread_of(&pool, PROBLEM).await;
     assert_eq!(thread["comments"][0]["takesReplies"], false);
@@ -253,23 +255,186 @@ async fn a_comment_with_100_replies_takes_no_more_hidden_ones_counted(pool: PgPo
     assert_eq!(thread["comments"][1]["takesReplies"], true);
 }
 
+/// A place of a thread: what stands there, its number and its **Replies**, each with whether it is
+/// marked **Hidden**.
+type Place<'a> = (&'a str, i64, Vec<(i64, bool)>);
+
+/// Each place of `thread` directly under the **Post**, by its `kind`, or `hidden` for a **Comment**
+/// marked so.
+fn places_in(thread: &Value) -> Vec<Place<'_>> {
+    let places = thread["comments"].as_array().unwrap().iter();
+    places
+        .map(|place| {
+            let kind = if place["hidden"] == true {
+                "hidden"
+            } else {
+                place["kind"].as_str().unwrap()
+            };
+            let replies = place["replies"].as_array().unwrap().iter();
+            let replies = replies.map(|reply| {
+                let number = reply["number"].as_i64().unwrap();
+                (number, reply["hidden"].as_bool().unwrap())
+            });
+            (kind, place["number"].as_i64().unwrap(), replies.collect())
+        })
+        .collect()
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_hidden_comment_and_the_replies_under_it_are_left_out(pool: PgPool) {
+async fn each_reader_sees_of_a_hidden_or_removed_comment_what_is_theirs_to_see(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
-    let hidden = with_comment(&pool, &ana, PROBLEM, "Oculto.").await;
-    with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
-    let shown = with_comment(&pool, &ana, PROBLEM, "A la vista.").await;
-    let hidden_reply = with_reply(&pool, &ana, shown, "Respuesta oculta.").await;
-    let shown_reply = with_reply(&pool, &ana, shown, "Respuesta a la vista.").await;
-    write_comment_hide(&pool, hidden).await;
-    write_comment_hide(&pool, hidden_reply).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    let dora = logged_in_member(&pool, "Dora").await;
+    for post in [PROBLEM, SOLUTION] {
+        // Every Comment is Beto's, and every Reply Carla's.
+        let hidden = with_comment(&pool, &beto, post, "Uno").await;
+        let in_view = with_reply(&pool, &carla, hidden, "Bajo el uno").await;
+        let hidden_alone = with_comment(&pool, &beto, post, "Dos").await;
+        let over_a_hidden_one = with_comment(&pool, &beto, post, "Tres").await;
+        let hidden_reply = with_reply(&pool, &carla, over_a_hidden_one, "Bajo el tres").await;
+        let removed = with_comment(&pool, &beto, post, "Cuatro").await;
+        let under_the_removed = with_reply(&pool, &carla, removed, "Bajo el cuatro").await;
+        let removed_over_a_hidden_one = with_comment(&pool, &beto, post, "Cinco").await;
+        let last_hidden = with_reply(&pool, &carla, removed_over_a_hidden_one, "Bajo el 5").await;
+        for number in [removed, removed_over_a_hidden_one] {
+            remove_comment_by_command(&pool, number).await.unwrap();
+        }
+        for number in [
+            hidden,
+            hidden_alone,
+            over_a_hidden_one,
+            hidden_reply,
+            last_hidden,
+        ] {
+            hide_comment_by_command(&pool, number).await.unwrap();
+        }
 
-    // Ana too, who posted every one of them.
-    for reader in [None, Some(&ana)] {
-        let thread = page_of(&pool, PROBLEM, 1, reader).await;
+        let to_everyone_else = vec![
+            ("unavailable", hidden, vec![(in_view, false)]),
+            ("removed", removed, vec![(under_the_removed, false)]),
+        ];
+        let to_beto = vec![
+            ("hidden", hidden, vec![(in_view, false)]),
+            ("hidden", hidden_alone, vec![]),
+            ("hidden", over_a_hidden_one, vec![]),
+            ("removed", removed, vec![(under_the_removed, false)]),
+        ];
+        let to_carla = vec![
+            ("unavailable", hidden, vec![(in_view, false)]),
+            ("unavailable", over_a_hidden_one, vec![(hidden_reply, true)]),
+            ("removed", removed, vec![(under_the_removed, false)]),
+            (
+                "removed",
+                removed_over_a_hidden_one,
+                vec![(last_hidden, true)],
+            ),
+        ];
+        for (reader, expected) in [
+            (None, &to_everyone_else),
+            (Some(&dora), &to_everyone_else),
+            // Whoever posted the Post is a reader like any other.
+            (Some(&ana), &to_everyone_else),
+            (Some(&beto), &to_beto),
+            (Some(&carla), &to_carla),
+        ] {
+            let thread = page_of(&pool, post, 1, reader).await;
 
-        assert_eq!(numbers_in(&thread), [(shown, vec![shown_reply])]);
-        assert_eq!(counts_in(&thread), [1, 1, 2]);
+            assert_eq!(places_in(&thread), *expected);
+            // The two Replies in view, to everyone alike.
+            assert_eq!(counts_in(&thread), [1, 1, 2]);
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_place_of_a_hidden_comment_says_nothing_else_of_it_but_to_its_own_member(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let hidden = with_comment(&pool, &beto, PROBLEM, "Llamen a Marco").await;
+    with_reply(&pool, &ana, hidden, "¿Quién es?").await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
+
+    let mut place = thread_of(&pool, PROBLEM).await["comments"][0].clone();
+    assert_eq!(place["replies"].take()[0]["hidden"], false);
+    assert_eq!(
+        place,
+        json!({ "kind": "unavailable", "number": hidden, "replies": null })
+    );
+
+    let own = page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0].clone();
+    assert_eq!(own["hidden"], true);
+    assert_eq!(own["postedBy"]["username"], "Beto");
+    assert_eq!(own["text"][0]["text"], "Llamen a Marco");
+    // Nobody writes under it until it is shown again.
+    assert_eq!(own["takesReplies"], false);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_comment_posted_by_nobody_is_read_by_nobody(pool: PgPool) {
+    ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let hidden = with_comment(&pool, &beto, PROBLEM, "Uno").await;
+    let reply = with_reply(&pool, &beto, hidden, "Dos").await;
+    let hidden_reply = with_reply(&pool, &beto, hidden, "Tres").await;
+    for number in [hidden, hidden_reply] {
+        hide_comment_by_command(&pool, number).await.unwrap();
+    }
+    leave_by_command(&pool, &beto).await;
+
+    let thread = thread_of(&pool, PROBLEM).await;
+
+    let expected = [("unavailable", hidden, vec![(reply, false)])];
+    assert_eq!(places_in(&thread), expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn under_a_placeholder_a_reply_is_taken_only_through_one_that_is_not_hidden(pool: PgPool) {
+    ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let removed = with_comment(&pool, &beto, PROBLEM, "Uno").await;
+    let hidden = with_reply(&pool, &beto, removed, "Dos").await;
+    let in_view = with_reply(&pool, &beto, removed, "Tres").await;
+    remove_comment_by_command(&pool, removed).await.unwrap();
+    let takes_replies = async || {
+        page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0]["takesReplies"].clone()
+    };
+
+    hide_comment_by_command(&pool, hidden).await.unwrap();
+    assert_eq!(takes_replies().await, true);
+
+    hide_comment_by_command(&pool, in_view).await.unwrap();
+    assert_eq!(takes_replies().await, false);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_page_differs_by_reader_where_a_hidden_comment_takes_a_place_for_one(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let hidden = with_comment(&pool, &beto, post, "Uno").await;
+        let others = with_comments_ago(&pool, &ana, post, 20, Duration::ZERO).await;
+        hide_comment_by_command(&pool, hidden).await.unwrap();
+
+        for reader in [None, Some(&ana)] {
+            let only_page = page_of(&pool, post, 1, reader).await;
+            assert_eq!(numbers_of(&only_page["comments"]), others);
+            assert_eq!(counts_in(&only_page), [1, 1, 20]);
+        }
+        let first_page = page_of(&pool, post, 1, Some(&beto)).await;
+        assert_eq!(numbers_of(&first_page["comments"])[0], hidden);
+        assert_eq!(numbers_of(&first_page["comments"])[1..], others[..19]);
+        assert_eq!(counts_in(&first_page), [1, 2, 20]);
+        let second_page = page_of(&pool, post, 2, Some(&beto)).await;
+        assert_eq!(numbers_of(&second_page["comments"]), others[19..]);
+
+        // With a Reply in view it takes the place for everyone.
+        unhide_comment_by_command(&pool, hidden).await.unwrap();
+        with_reply(&pool, &ana, hidden, "Respuesta").await;
+        hide_comment_by_command(&pool, hidden).await.unwrap();
+        let first_page = page_of(&pool, post, 1, None).await;
+        assert_eq!(numbers_of(&first_page["comments"])[0], hidden);
+        assert_eq!(counts_in(&first_page), [1, 2, 21]);
     }
 }
 
@@ -338,13 +503,13 @@ async fn a_placeholder_whose_replies_are_all_hidden_shows_nothing(pool: PgPool) 
     let hidden = with_reply(&pool, &ana, removed, "Dos").await;
     let in_view = with_reply(&pool, &ana, removed, "Tres").await;
     remove_comment_by_command(&pool, removed).await.unwrap();
-    write_comment_hide(&pool, hidden).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
     assert_eq!(
         numbers_in(&thread_of(&pool, PROBLEM).await),
         [(removed, vec![in_view])]
     );
 
-    write_comment_hide(&pool, in_view).await;
+    hide_comment_by_command(&pool, in_view).await.unwrap();
 
     let thread = thread_of(&pool, PROBLEM).await;
     assert_eq!(thread["comments"], json!([]));

@@ -16,21 +16,33 @@ pub struct CommentReadModel {
     /// When its **Member** last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,
     pub text: String,
+    /// Whether it is **Hidden**, which only its own **Member** is shown.
+    pub hidden: bool,
 }
 
-/// One place on a page of a thread, directly under the **Post**: a **Comment**, or the placeholder a
-/// removed one left, with the **Replies** under it that a reader is shown.
+/// One place on a page of a thread, directly under the **Post**: a **Comment**, or the line in
+/// the place of one, with the **Replies** under it that a reader is shown.
 #[derive(Debug)]
 pub struct ThreadPlaceReadModel {
     /// The number of the **Comment**, or the one the removed **Comment** had.
     pub number: i64,
-    /// The **Comment**; `None` for a placeholder, of which nothing else is stored (ADR 0022).
-    pub comment: Option<CommentReadModel>,
-    /// How many **Replies** are stored under it, those no reader is shown counted too, as the cap
+    pub held: HeldInPlace,
+    /// How many **Replies** are stored under it, those the reader is not shown counted too, as the cap
     /// on them counts (ADR 0029).
     pub stored_replies: i64,
-    /// Every one of them, oldest first.
+    /// Those the reader is shown, oldest first.
     pub replies: Vec<CommentReadModel>,
+}
+
+/// What a place directly under the **Post** holds for the reader (ADR 0022).
+#[derive(Debug)]
+pub enum HeldInPlace {
+    /// A **Comment** the reader is shown.
+    Comment(CommentReadModel),
+    /// The placeholder of a removed one, of which nothing else is stored.
+    Removed,
+    /// A **Hidden** one that is not the reader's, of which nothing else is read.
+    Unavailable,
 }
 
 /// One **Comment**, a **Reply** or not, read by its number, with what finds its page.
@@ -48,8 +60,9 @@ pub struct SingleCommentReadModel {
 #[derive(Debug)]
 pub struct ThreadCountReadModel {
     /// How many places its pages are counted by: the **Comments** directly under the **Post** and
-    /// the placeholders.
+    /// the lines in the place of one, for the reader.
     pub places: i64,
-    /// How many **Comments** there are, **Replies** included and placeholders not.
+    /// How many **Comments** there are, **Replies** included, as everyone sees them: neither a
+    /// **Hidden** one, to its own **Member** either, nor a placeholder.
     pub comment_count: i64,
 }

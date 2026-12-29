@@ -8,18 +8,20 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CommentRemoving, CommentRepository, EarlierComment, NewComment, NotWritten, RemovalReach,
+    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
     RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use crate::comments::{
-    AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
-    CommentWithReplies, StoredComment,
+    AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToHide,
+    CommentToRecord, CommentWithReplies, NotHideable, NotShowable, Reach, ReplyToHide,
+    StoredComment,
 };
 use crate::members::application::RepositoryError;
 use crate::members::application::fakes::NOW;
 use crate::members::{Member, MemberId};
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapsInForce, PostNumber, Remover};
+use crate::problems::{CapsInForce, Hiding, PostNumber, Remover};
+use crate::reports::ReportReason;
 
 /// A row of the fake: a **Comment**, a **Reply** or a placeholder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,31 @@ pub struct KeptComment {
     /// What was written, and by whom; `None` for one a test only stands there.
     pub written: Option<(NewComment, MemberId)>,
     pub state: CommentState,
+    /// What was recorded when it was **Hidden**, if it is.
+    pub hide: Option<KeptHide>,
+}
+
+/// The hide of a row of the fake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptHide {
+    pub hiding: Hiding,
+    /// Whether a **Reply** was **Hidden** together with the **Comment** above it.
+    pub with_comment: bool,
+}
+
+/// What a **Comment** a test stands **Hidden** was **Hidden** for.
+pub fn stood_hiding() -> Hiding {
+    Hiding::new(ReportReason::Other, "", NOW)
+}
+
+impl KeptComment {
+    fn become_hidden(&mut self, hiding: &Hiding, with_comment: bool) {
+        self.state = CommentState::Hidden;
+        self.hide = Some(KeptHide {
+            hiding: hiding.clone(),
+            with_comment,
+        });
+    }
 }
 
 /// The **Posts** of both kinds and the **Comments** under them, kept in memory.
@@ -95,9 +122,32 @@ impl InMemoryComments {
     pub fn hide(&self, number: i64) {
         for kept in self.comments.borrow_mut().iter_mut() {
             if kept.number == number {
-                kept.state = CommentState::Hidden;
+                kept.become_hidden(&stood_hiding(), false);
             }
         }
+    }
+
+    /// The one numbered `number` or the one above it, with its **Replies**, as a hide is judged.
+    fn to_hide(&self, number: i64) -> Option<CommentToHide> {
+        let kept = self.numbered(number)?;
+        let comment = self.numbered(kept.hangs_under.unwrap_or(number))?;
+        let stored = |kept: &KeptComment| StoredComment {
+            number: kept.number,
+            state: kept.state,
+        };
+        let comments = self.comments.borrow();
+        let replies = comments
+            .iter()
+            .filter(|reply| reply.hangs_under == Some(comment.number));
+        Some(CommentToHide {
+            comment: stored(&comment),
+            replies: replies
+                .map(|reply| ReplyToHide {
+                    reply: stored(reply),
+                    hidden_with_comment: reply.hide.as_ref().is_some_and(|hide| hide.with_comment),
+                })
+                .collect(),
+        })
     }
 
     /// Makes every call fail.
@@ -146,7 +196,7 @@ impl InMemoryComments {
             post: kept.post,
             written_at: written.map_or(NOW, |(comment, _)| comment.written_at),
             posted_by: written.map(|(_, posted_by)| *posted_by),
-            hiding: None,
+            hiding: kept.hide.map(|hide| hide.hiding),
         };
         let record = CommentRemovalRecord::new(&comment, remover.reason(), removed_at);
         self.records.borrow_mut().push(record);
@@ -167,6 +217,10 @@ impl InMemoryComments {
             hangs_under,
             written,
             state,
+            hide: (state == CommentState::Hidden).then(|| KeptHide {
+                hiding: stood_hiding(),
+                with_comment: false,
+            }),
         });
         number
     }
@@ -316,7 +370,7 @@ impl CommentRepository for InMemoryComments {
         &self,
         number: i64,
         remover: Remover,
-        reach: RemovalReach,
+        reach: Reach,
         removed_at: OffsetDateTime,
     ) -> Result<CommentRemoving, RepositoryError> {
         if self.failing.get() {
@@ -341,7 +395,7 @@ impl CommentRepository for InMemoryComments {
         let Some(rows) = self.with_its_replies(&kept) else {
             return Ok(CommentRemoving::NoComment);
         };
-        let removed = reach.numbers(number, &rows);
+        let removed = rows.reached_from(number, reach);
         for number in &removed {
             self.record(*number, remover, removed_at);
         }
@@ -351,6 +405,7 @@ impl CommentRepository for InMemoryComments {
         for kept in comments.iter_mut() {
             if left.placeholder == Some(kept.number) {
                 kept.written = None;
+                kept.hide = None;
                 kept.state = CommentState::Placeholder;
             }
         }
@@ -358,6 +413,59 @@ impl CommentRepository for InMemoryComments {
             replies: removed.len() as u64 - 1,
             reports: 0,
             leaves_placeholder: left.placeholder.is_some(),
+        }))
+    }
+
+    async fn hide(
+        &self,
+        number: i64,
+        reach: Reach,
+        hiding: &Hiding,
+    ) -> Result<Result<u64, NotHideable>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let Some(rows) = self.to_hide(number) else {
+            return Ok(Err(NotHideable::NoComment));
+        };
+        let replies = match rows.replies_to_hide(number, reach) {
+            Ok(replies) => replies,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        for kept in self.comments.borrow_mut().iter_mut() {
+            let with_comment = replies.contains(&kept.number);
+            if with_comment || kept.number == number {
+                kept.become_hidden(hiding, with_comment);
+            }
+        }
+        Ok(Ok(replies.len() as u64))
+    }
+
+    async fn unhide(
+        &self,
+        number: i64,
+        reach: Reach,
+    ) -> Result<Result<CommentShownAgain, NotShowable>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let Some(rows) = self.to_hide(number) else {
+            return Ok(Err(NotShowable::NoComment));
+        };
+        let replies = match rows.replies_to_show(number, reach) {
+            Ok(replies) => replies,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        let hide = self.numbered(number).and_then(|kept| kept.hide).unwrap();
+        for kept in self.comments.borrow_mut().iter_mut() {
+            if kept.number == number || replies.contains(&kept.number) {
+                kept.state = CommentState::Shown;
+                kept.hide = None;
+            }
+        }
+        Ok(Ok(CommentShownAgain {
+            hiding: hide.hiding,
+            replies: replies.len() as u64,
         }))
     }
 

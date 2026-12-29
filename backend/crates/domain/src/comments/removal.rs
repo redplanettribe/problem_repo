@@ -4,6 +4,7 @@
 
 use time::OffsetDateTime;
 
+use super::Reach;
 use crate::members::MemberId;
 use crate::problems::{Hiding, PostNumber, RecordedHide, poster_while_counted};
 use crate::reports::ReportReason;
@@ -30,6 +31,17 @@ pub struct LeftBehind {
 }
 
 impl CommentWithReplies {
+    /// The numbers that a removal of the one numbered `number` takes: a **Reply** has none under
+    /// it, so it goes alone whatever `reach` says.
+    #[must_use]
+    pub fn reached_from(&self, number: i64, reach: Reach) -> Vec<i64> {
+        let mut numbers = vec![number];
+        if reach == Reach::WithReplies && number == self.number {
+            numbers.extend(&self.replies);
+        }
+        numbers
+    }
+
     /// What is left when the ones numbered `removed` are **Removed** at once: a **Reply** leaves no
     /// row, a **Comment** leaves a placeholder while a **Reply** stays under it and no row
     /// otherwise, and a placeholder goes with its last **Reply**. The one place the rule is

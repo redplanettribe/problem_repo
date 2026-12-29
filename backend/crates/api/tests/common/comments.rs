@@ -1,10 +1,11 @@
 //! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
-//! stored of them, and of the removed ones. SQL that writes is left only for the state no adapter
-//! stores yet, a **Hidden** one.
+//! stored of them, and of the removed ones. SQL that writes is left only for a hide under way, which
+//! the maintainer's command commits by itself.
 
 use api::{
-    CONSENT_VERSION, CommentCommandError, CommentToRemove, PgCommentRepository, PgMemberRepository,
-    RecordingSender, SenderAdapter, remove_comment_by_number,
+    CONSENT_VERSION, CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide,
+    PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
+    hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
 };
 use domain::comments::CommentText;
 use domain::comments::application::{
@@ -182,6 +183,42 @@ pub async fn remove_comment_with_replies_by_command(
     remove_comment_by_number(pool, &comment.with_replies()).await
 }
 
+/// What `backend comment hide --number <number> --reason spam` runs.
+pub async fn hide_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToHide::read(&number.to_string(), "spam", None).unwrap();
+    hide_comment_by_number(pool, &comment).await
+}
+
+/// What [`hide_comment_by_command`] runs with `--with-replies`.
+pub async fn hide_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToHide::read(&number.to_string(), "spam", None).unwrap();
+    hide_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// What `backend comment unhide --number <number>` runs.
+pub async fn unhide_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToUnhide::read(&number.to_string()).unwrap();
+    unhide_comment_by_number(pool, &comment).await
+}
+
+/// What [`unhide_comment_by_command`] runs with `--with-replies`.
+pub async fn unhide_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToUnhide::read(&number.to_string()).unwrap();
+    unhide_comment_by_number(pool, &comment.with_replies()).await
+}
+
 /// Locks the row of the **Comment** numbered `number` on `transaction`, so that a test decides when
 /// what waits for it goes on.
 pub async fn lock_comment(transaction: &mut PgConnection, number: i64) {
@@ -192,8 +229,8 @@ pub async fn lock_comment(transaction: &mut PgConnection, number: i64) {
         .unwrap();
 }
 
-/// Writes on `executor`, a pool or a transaction, that the **Comment** numbered `number` is
-/// **Hidden** as spam.
+/// Writes on `executor` that the **Comment** numbered `number` is **Hidden** as spam, for a test that
+/// holds a hide under way in a transaction of its own.
 pub async fn write_comment_hide(executor: impl PgExecutor<'_>, number: i64) {
     let hidden = sqlx::query(
         "UPDATE comments SET hidden_at = now(), hidden_reason = 'spam' WHERE number = $1",
@@ -230,6 +267,27 @@ pub async fn stored_comments(pool: &PgPool) -> Vec<CommentRow> {
          LEFT JOIN comments AS above ON above.id = c.replies_to
          LEFT JOIN members AS m ON m.id = c.posted_by
          ORDER BY c.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// What a **Comment** records of a hide.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct CommentHideRow {
+    pub number: i64,
+    pub hidden_at: Option<OffsetDateTime>,
+    pub hidden_reason: Option<String>,
+    pub hidden_note: Option<String>,
+    pub hidden_with_comment: bool,
+}
+
+/// What every row of `comments` records of a hide, **Hidden** or not, by number.
+pub async fn comment_hides(pool: &PgPool) -> Vec<CommentHideRow> {
+    sqlx::query_as(
+        "SELECT number, hidden_at, hidden_reason, hidden_note, hidden_with_comment
+         FROM comments ORDER BY number",
     )
     .fetch_all(pool)
     .await

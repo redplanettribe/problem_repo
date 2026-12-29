@@ -2,7 +2,7 @@
 //! the bucket's variables and the hosts of **Repositories** among it, and what `operator
 //! email-test` does without SES, the `report` command a date it cannot read, the `problem`
 //! commands a number or a reason they cannot read and `problem remove` no reason, the `solution`
-//! commands a number, a reason or a date they cannot read, `comment remove` a number, a reason or
+//! commands a number, a reason or a date they cannot read, the `comment` ones a number, a reason or
 //! an option it cannot read, the `member
 //! block` command a reason or a date it cannot read, the `login unblock` command an address it
 //! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
@@ -735,6 +735,48 @@ fn comment_remove_refuses_a_number_or_a_reason_it_cannot_read_before_it_connects
 }
 
 #[test]
+fn comment_hide_and_unhide_refuse_what_they_cannot_read_before_they_connect_to_anything() {
+    let not_a_number = "`03` is not a Comment's number; write it as its address does";
+    let not_a_reason = "`abuse` is not a reason to hide a Comment; give one of personal-data, \
+                        spam, offensive-or-illegal or other";
+    let hide = |number, reason| vec!["comment", "hide", "--number", number, "--reason", reason];
+    for (command, options, refusal) in [
+        (
+            hide("03", "spam"),
+            vec![
+                vec![],
+                vec!["--note", "Third ad"],
+                vec!["--note", "Third ad", "--with-replies"],
+            ],
+            not_a_number,
+        ),
+        (
+            hide("3", "abuse"),
+            vec![
+                vec![],
+                vec!["--with-replies"],
+                vec!["--with-replies", "--note", "Third ad"],
+            ],
+            not_a_reason,
+        ),
+        (
+            vec!["comment", "unhide", "--number", "03"],
+            vec![vec![], vec!["--with-replies"]],
+            not_a_number,
+        ),
+    ] {
+        for options in options {
+            let arguments = [&command[..], &options[..]].concat();
+            let output = backend(&arguments, &[]);
+
+            assert!(!output.status.success(), "{arguments:?}");
+            let log = log_of(&output);
+            assert!(log.contains(refusal), "{arguments:?}: {log}");
+        }
+    }
+}
+
+#[test]
 fn a_comment_command_it_does_not_know_is_refused_with_the_usage_line() {
     let remove = ["comment", "remove", "--number", "3", "--reason", "spam"];
     for (arguments, refusal) in [
@@ -745,6 +787,21 @@ fn a_comment_command_it_does_not_know_is_refused_with_the_usage_line() {
             [&remove[..], &["--replies"][..]].concat(),
             "unknown `comment remove` option",
         ),
+        (
+            vec!["comment", "hide", "--number", "3"],
+            "unknown `comment` command",
+        ),
+        (
+            vec![
+                "comment", "hide", "--number", "3", "--reason", "spam", "--note",
+            ],
+            "unknown `comment hide` option",
+        ),
+        (vec!["comment", "unhide"], "unknown `comment` command"),
+        (
+            vec!["comment", "unhide", "--number", "3", "--replies"],
+            "unknown `comment unhide` option",
+        ),
     ] {
         let output = backend(&arguments, &[]);
 
@@ -752,7 +809,11 @@ fn a_comment_command_it_does_not_know_is_refused_with_the_usage_line() {
         let log = log_of(&output);
         assert!(log.contains(refusal), "{log}");
         assert!(
-            log.contains("|comment remove --number <n> --reason <category> [--with-replies]"),
+            log.contains(
+                "|comment hide --number <n> --reason <category> [--note <text>] [--with-replies]\
+                 |comment unhide --number <n> [--with-replies]\
+                 |comment remove --number <n> --reason <category> [--with-replies]"
+            ),
             "{log}"
         );
     }

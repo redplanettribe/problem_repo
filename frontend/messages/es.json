@@ -523,6 +523,9 @@
     "title": "{count, plural, one {# comentario} other {# comentarios}}",
     "postedByNobody": "alguien que dejó el sitio",
     "removed": "Comentario eliminado",
+    "unavailable": "Este comentario no está disponible",
+    "hidden": "Oculto",
+    "hiddenNotice": "Este comentario fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "byThePoster": "{post, select, problem {Publicó este problema} other {Publicó esta solución}}",
     "editedOn": "editado el <time>{date}</time>"
   },

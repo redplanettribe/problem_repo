@@ -46,8 +46,11 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
 /// Each says who posted it, with their Avatar, or nobody once they left the site, whether they
 /// are who posted the Problem, when it was written and last edited, and its text split into plain
 /// text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-/// else of it: it takes one of the 20, and is not counted as a Comment. A Hidden Comment and every
-/// Reply under one are left out and not counted.
+/// else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
+/// leaves a place that says it is not available while a Reply under it is in view, and nothing
+/// otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
+/// the person asking. The count of Comments is the same for everyone, with no Hidden one and no
+/// place of a removed one.
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
@@ -101,7 +104,14 @@ async fn problem_thread(
         .await?
         .ok_or(AppError::NoProblem)?;
     let post = PostId::problem(problem.id);
-    thread(&state.pool, post, problem.posted_by.as_deref(), page).await
+    thread(
+        &state.pool,
+        post,
+        problem.posted_by.as_deref(),
+        reader,
+        page,
+    )
+    .await
 }
 
 /// One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
@@ -158,7 +168,14 @@ async fn solution_thread(
         .await?
         .ok_or(AppError::NoSolution)?;
     let post = PostId::solution(solution.id);
-    thread(&state.pool, post, solution.posted_by.as_deref(), page).await
+    thread(
+        &state.pool,
+        post,
+        solution.posted_by.as_deref(),
+        reader,
+        page,
+    )
+    .await
 }
 
 /// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
@@ -167,8 +184,8 @@ async fn solution_thread(
 ///
 /// A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
 /// `404`, and the same `404` answers for a removed Comment, though its place may stand in the
-/// thread, for one the thread leaves out, and for one under a Hidden Post, to anyone but the
-/// logged-in Member who posted the Post.
+/// thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
+/// Hidden Post, to anyone but the logged-in Member who posted the Post.
 #[utoipa::path(
     get,
     path = "/{number}",
@@ -203,14 +220,14 @@ async fn read_comment(
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoComment)?;
     let reader = member.map(|CurrentMember(member)| member.id());
-    let comment = infrastructure::single_comment(&state.pool, number)
+    let comment = infrastructure::single_comment(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoComment)?;
     let (post, commented) = post_seen_by(&state.pool, comment.post, reader)
         .await?
         .ok_or(AppError::NoComment)?;
-    let before =
-        infrastructure::count_before(&state.pool, post, comment.directly_under_the_post).await?;
+    let holds_it = comment.directly_under_the_post;
+    let before = infrastructure::count_before(&state.pool, post, holds_it, reader).await?;
     let page = before / i64::from(COMMENTS_PER_PAGE) + 1;
     Ok(Json(SingleCommentResponse::new(&comment, commented, page)))
 }
@@ -246,15 +263,17 @@ fn page_asked_for(
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
 }
 
-/// The page `page` of the thread of `post`, which the reader sees and `post_posted_by` posted.
+/// The page `page` of the thread of `post` for `reader`, who sees the **Post**, which `post_posted_by` posted.
 async fn thread(
     pool: &PgPool,
     post: PostId,
     post_posted_by: Option<&str>,
+    reader: Option<MemberId>,
     page: PageRequest,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
-    let comments = infrastructure::thread_page(pool, post, page.limit(), page.offset()).await?;
-    let count = infrastructure::count_thread(pool, post).await?;
+    let (limit, offset) = (page.limit(), page.offset());
+    let comments = infrastructure::thread_page(pool, post, reader, limit, offset).await?;
+    let count = infrastructure::count_thread(pool, post, reader).await?;
     Ok(Json(ThreadPageResponse::new(
         page,
         comments,

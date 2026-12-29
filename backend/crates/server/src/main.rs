@@ -22,8 +22,8 @@
 //! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide`,
 //! `unhide`, `remove`, `removals` and `reapply-removals` do for a **Solution** what the `problem`
 //! ones do, and `backend solution stop-addressing` deletes the statement that one addresses a
-//! **Problem** (spec #333), and `backend comment remove` erases any **Comment**, with its
-//! **Replies** when asked (spec #480).
+//! **Problem** (spec #333), and `backend comment hide`, `unhide` and `remove` do the same for a
+//! **Comment**, with its **Replies** when asked (spec #480).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -32,17 +32,18 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AddressingToStop, AppState, BlockListKey, CommentToRemove, Config, HostsAdapter, ImageToRemove,
-    JpegCleaner, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock,
-    PostKind, PostToHide, ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter,
-    TagToMerge, allow_tag_by_name, block_by_username, check_schema, clean_up, hide_post_by_number,
-    init_logging, leave_by_username, list_departures, list_removals, list_reports,
-    list_solution_removals, merge_tag_by_name, post_number_given, problem_removals_since,
-    reapply_leaves, reapply_removals, reapply_solution_removals, reconcile_images,
-    refuse_tag_by_name, remove_avatar_by_username, remove_comment_by_number, remove_image_by_key,
-    remove_problem_by_number, remove_solution_by_number, remove_votes_by_username,
-    report_list_since, router, send_operator_email_test, solution_removals_since, stop_addressing,
-    tag_given, unblock_by_username, unblock_login_by_email, unhide_post_by_number,
+    AddressingToStop, AppState, BlockListKey, CommentToHide, CommentToRemove, CommentToUnhide,
+    Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat, LoginCodeSenderConfig,
+    LoginToUnblock, MIGRATOR, MemberToBlock, PostKind, PostToHide, ProblemToRemove, SenderAdapter,
+    SolutionToRemove, StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username, check_schema,
+    clean_up, hide_comment_by_number, hide_post_by_number, init_logging, leave_by_username,
+    list_departures, list_removals, list_reports, list_solution_removals, merge_tag_by_name,
+    post_number_given, problem_removals_since, reapply_leaves, reapply_removals,
+    reapply_solution_removals, reconcile_images, refuse_tag_by_name, remove_avatar_by_username,
+    remove_comment_by_number, remove_image_by_key, remove_problem_by_number,
+    remove_solution_by_number, remove_votes_by_username, report_list_since, router,
+    send_operator_email_test, solution_removals_since, stop_addressing, tag_given,
+    unblock_by_username, unblock_login_by_email, unhide_comment_by_number, unhide_post_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -62,6 +63,8 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |solution remove --number <n> --reason <category>\
     |solution removals --since <date>|solution reapply-removals\
     |solution stop-addressing --number <n> --problem <n>\
+    |comment hide --number <n> --reason <category> [--note <text>] [--with-replies]\
+    |comment unhide --number <n> [--with-replies]\
     |comment remove --number <n> --reason <category> [--with-replies]\
     |image remove --key <key>|image reconcile\
     |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
@@ -463,6 +466,10 @@ async fn solution_stop_addressing(number: &str, problem: &str) -> anyhow::Result
 /// Runs the `backend comment` command that `arguments` name.
 async fn comment(arguments: &[&str]) -> anyhow::Result<()> {
     match arguments {
+        ["hide", "--number", number, "--reason", reason, options @ ..] => {
+            comment_hide(number, reason, options).await
+        }
+        ["unhide", "--number", number, options @ ..] => comment_unhide(number, options).await,
         [
             "remove",
             "--number",
@@ -473,6 +480,54 @@ async fn comment(arguments: &[&str]) -> anyhow::Result<()> {
         ] => comment_remove(number, reason, options).await,
         _ => Err(anyhow!("unknown `comment` command; {USAGE}")),
     }
+}
+
+/// Takes a **Comment** or a **Reply** out of view, then exits: what a maintainer runs on a
+/// **Report** that holds. What it was given is read before it connects, so an unknown reason changes
+/// nothing.
+///
+/// With `--with-replies` it hides every **Reply** under it too, but those already **Hidden**, which
+/// keep their own reason.
+///
+/// The log line, written by `api::hide_comment_by_number`, is its output: the number, the reason,
+/// whether a note was given and how many **Replies** were hidden with it, never the note, a text nor
+/// a name.
+async fn comment_hide(number: &str, reason: &str, options: &[&str]) -> anyhow::Result<()> {
+    let read = |note| CommentToHide::read(number, reason, note);
+    let comment = match options {
+        [] => read(None)?,
+        ["--note", note] => read(Some(note))?,
+        ["--with-replies"] => read(None)?.with_replies(),
+        ["--note", note, "--with-replies"] | ["--with-replies", "--note", note] => {
+            read(Some(note))?.with_replies()
+        }
+        _ => return Err(anyhow!("unknown `comment hide` option; {USAGE}")),
+    };
+    let (pool, _) = operator_pool().await?;
+    let hidden = hide_comment_by_number(&pool, &comment).await;
+    pool.close().await;
+    hidden?;
+    Ok(())
+}
+
+/// Shows a **Hidden** **Comment** or **Reply** again, then exits: what a maintainer runs when a hide
+/// was a mistake. With `--with-replies` it shows the **Replies** **Hidden** together with it too, and
+/// never one **Hidden** for its own reason.
+///
+/// The log line, written by `api::unhide_comment_by_number`, carries the number, the reason it had
+/// been hidden for and how many **Replies** came back with it.
+async fn comment_unhide(number: &str, options: &[&str]) -> anyhow::Result<()> {
+    let comment = CommentToUnhide::read(number)?;
+    let comment = match options {
+        [] => comment,
+        ["--with-replies"] => comment.with_replies(),
+        _ => return Err(anyhow!("unknown `comment unhide` option; {USAGE}")),
+    };
+    let (pool, _) = operator_pool().await?;
+    let shown = unhide_comment_by_number(&pool, &comment).await;
+    pool.close().await;
+    shown?;
+    Ok(())
 }
 
 /// Erases a **Comment** or a **Reply**, **Hidden** or not, posted by a **Member** or by nobody, then

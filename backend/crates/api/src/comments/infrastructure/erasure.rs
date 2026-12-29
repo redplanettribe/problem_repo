@@ -1,9 +1,13 @@
-//! Erasing **Comments** within a transaction: the rows locked, what a removal leaves of them, as
-//! the `domain` crate decides it, and the records in `removed_comments` (ADR 0022).
+//! Locking a **Comment** with its **Replies**, for whatever changes what becomes of them, and erasing
+//! them within a transaction: what a removal leaves of the rows, as the `domain` crate decides it,
+//! and the records in `removed_comments` (ADR 0022).
 
-use domain::comments::{CommentRemovalRecord, CommentToRecord, CommentWithReplies};
+use domain::comments::{
+    CommentRemovalRecord, CommentState, CommentToHide, CommentToRecord, CommentWithReplies,
+    ReplyToHide, StoredComment,
+};
 use domain::members::MemberId;
-use domain::problems::PostNumber;
+use domain::problems::{Hiding, PostNumber};
 use domain::reports::ReportReason;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -21,11 +25,35 @@ pub struct LockedComment {
     hidden_at: Option<OffsetDateTime>,
     hidden_reason: Option<String>,
     hidden_note: Option<String>,
+    /// Whether a **Reply** was **Hidden** together with the **Comment** above it.
+    hidden_with_comment: bool,
 }
 
 impl LockedComment {
     const fn is_placeholder(&self) -> bool {
         self.written_at.is_none()
+    }
+
+    /// What was recorded when it was **Hidden**, or `None` when it is not.
+    pub fn hiding(&self) -> Result<Option<Hiding>, sqlx::Error> {
+        stored_hiding(
+            self.hidden_at,
+            self.hidden_reason.clone(),
+            self.hidden_note.clone(),
+        )
+    }
+
+    const fn stored(&self) -> StoredComment {
+        StoredComment {
+            number: self.number,
+            state: if self.is_placeholder() {
+                CommentState::Placeholder
+            } else if self.hidden_at.is_some() {
+                CommentState::Hidden
+            } else {
+                CommentState::Shown
+            },
+        }
     }
 
     /// Whether it is a **Comment** that `poster` may remove, or a maintainer when `None`.
@@ -44,11 +72,7 @@ impl LockedComment {
             post,
             written_at,
             posted_by: self.posted_by.map(MemberId::new),
-            hiding: stored_hiding(
-                self.hidden_at,
-                self.hidden_reason.clone(),
-                self.hidden_note.clone(),
-            )?,
+            hiding: self.hiding()?,
         }))
     }
 }
@@ -74,6 +98,21 @@ impl LockedWithReplies {
         }
     }
 
+    /// The rows as the `domain` crate judges a hide of any of them, or showing it again.
+    pub fn to_hide(&self) -> CommentToHide {
+        CommentToHide {
+            comment: self.comment.stored(),
+            replies: self
+                .replies
+                .iter()
+                .map(|reply| ReplyToHide {
+                    reply: reply.stored(),
+                    hidden_with_comment: reply.hidden_with_comment,
+                })
+                .collect(),
+        }
+    }
+
     fn rows(&self) -> impl Iterator<Item = &LockedComment> {
         std::iter::once(&self.comment).chain(&self.replies)
     }
@@ -87,7 +126,8 @@ pub async fn lock_with_replies(
 ) -> Result<Option<LockedWithReplies>, sqlx::Error> {
     let comment = sqlx::query_as!(
         LockedComment,
-        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note
+        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
+                hidden_with_comment
          FROM comments WHERE number = $1 FOR UPDATE",
         number,
     )
@@ -100,7 +140,8 @@ pub async fn lock_with_replies(
     // written meanwhile is stored by then and is seen here, so nothing removes what it hangs from.
     let replies = sqlx::query_as!(
         LockedComment,
-        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note
+        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
+                hidden_with_comment
          FROM comments WHERE replies_to = $1 ORDER BY number FOR UPDATE",
         comment.id,
     )

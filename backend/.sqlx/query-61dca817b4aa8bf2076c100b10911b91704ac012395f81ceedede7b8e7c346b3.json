@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note\n         FROM comments WHERE number = $1 FOR UPDATE",
+  "query": "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,\n                hidden_with_comment\n         FROM comments WHERE replies_to = $1 ORDER BY number FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -79,11 +79,22 @@
             "name": "hidden_note"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "hidden_with_comment",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "hidden_with_comment"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -93,8 +104,9 @@
       true,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "a7d8b4a9ec24ba48cff6d0053897b9b41bd24bb4fd77063afe1d9bd81f5a2081"
+  "hash": "61dca817b4aa8bf2076c100b10911b91704ac012395f81ceedede7b8e7c346b3"
 }

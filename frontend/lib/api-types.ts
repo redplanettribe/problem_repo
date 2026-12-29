@@ -78,8 +78,8 @@ export interface paths {
          *     links.
          * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
          *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
-         *     thread, for one the thread leaves out, and for one under a Hidden Post, to anyone but the
-         *     logged-in Member who posted the Post.
+         *     thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
+         *     Hidden Post, to anyone but the logged-in Member who posted the Post.
          */
         get: operations["readComment"];
         put?: never;
@@ -679,8 +679,11 @@ export interface paths {
          * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
          *     are who posted the Problem, when it was written and last edited, and its text split into plain
          *     text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-         *     else of it: it takes one of the 20, and is not counted as a Comment. A Hidden Comment and every
-         *     Reply under one are left out and not counted.
+         *     else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
+         *     leaves a place that says it is not available while a Reply under it is in view, and nothing
+         *     otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
+         *     the person asking. The count of Comments is the same for everyone, with no Hidden one and no
+         *     place of a removed one.
          *
          *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
          *     one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
@@ -1836,7 +1839,10 @@ export interface components {
             /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
             slug: string;
         };
-        /** @description A **Comment**, a **Reply** or not, as anyone reads it. */
+        /**
+         * @description A **Comment**, a **Reply** or not, as who may read it does: anyone, or its own **Member** alone
+         *     while it is **Hidden**.
+         */
         Comment: {
             /**
              * @description The key of that **Member's** **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
@@ -1853,6 +1859,11 @@ export interface components {
              * @description When its **Member** last edited it, or null when they never did. RFC 3339.
              */
             editedAt: string | null;
+            /**
+             * @description Whether it is **Hidden**: true only to the **Member** it was **posted by**, since nobody else
+             *     is sent one.
+             */
+            hidden: boolean;
             /**
              * Format: int64
              * @description Its public number, from 1, never given to another **Comment** of the site.
@@ -2773,11 +2784,11 @@ export interface components {
              * @description The number the **Comment** had, which reads none any more.
              */
             number: number;
-            /** @description Every one of its **Replies**, oldest first, at least one. */
+            /** @description Every one of its **Replies** that the person asking reads, oldest first, at least one. */
             replies: components["schemas"]["Comment"][];
             /**
-             * @description Whether one more **Reply** fits under it, sent to one of its **Replies**, as `ThreadComment`
-             *     says it.
+             * @description Whether one more **Reply** fits under it, sent to one of its **Replies** that is not
+             *     **Hidden**, as `ThreadComment` says it.
              */
             takesReplies: boolean;
         };
@@ -3201,12 +3212,13 @@ export interface components {
         };
         /** @description A **Comment** directly under a **Post**, with its **Replies**. */
         ThreadComment: components["schemas"]["Comment"] & {
-            /** @description Every one of its **Replies**, oldest first. */
+            /** @description Every one of its **Replies** that the person asking reads, oldest first. */
             replies: components["schemas"]["Comment"][];
             /**
              * @description Whether one more **Reply** fits under it, sent to it or to one of its **Replies**: false
-             *     once it has 100, those the thread leaves out counted too. It says nothing of the reader,
-             *     nor of a **Hidden** **Post**, under which nobody writes.
+             *     once it has 100, those the thread leaves out counted too, and while it is **Hidden**. It says
+             *     nothing of the reader, nor of a **Hidden** **Post**, under which nobody writes. One of its
+             *     **Replies** that is **Hidden** takes none itself.
              */
             takesReplies: boolean;
         };
@@ -3214,13 +3226,14 @@ export interface components {
         ThreadPage: {
             /**
              * Format: int64
-             * @description How many **Comments** the thread holds across every page, **Replies** included and the
-             *     places of removed ones not.
+             * @description How many **Comments** the thread holds across every page, **Replies** included, as everyone
+             *     sees it: neither a **Hidden** one, to its own **Member** either, nor the place of a removed
+             *     one.
              */
             commentCount: number;
             /**
-             * @description The **Comments** directly under the **Post** that this page holds, and what stands in the
-             *     place of a removed one, at most 20 in all, oldest first; empty when the thread is, and past
+             * @description The **Comments** directly under the **Post** that this page holds, and the lines in the
+             *     place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
              *     its last page.
              */
             comments: components["schemas"]["ThreadPlace"][];
@@ -3231,7 +3244,7 @@ export interface components {
             page: number;
             /**
              * Format: int64
-             * @description How many pages the thread has, and so which one is the last. A thread with no
+             * @description How many pages the thread has for the person asking, and so which one is the last. A thread with no
              *     **Comments** has one, which is empty.
              */
             totalPages: number;
@@ -3243,6 +3256,9 @@ export interface components {
         }) | (components["schemas"]["RemovedComment"] & {
             /** @enum {string} */
             kind: "removed";
+        }) | (components["schemas"]["UnavailableComment"] & {
+            /** @enum {string} */
+            kind: "unavailable";
         });
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
@@ -3251,6 +3267,20 @@ export interface components {
              *     whose code is not 6 digits.
              */
             code?: string;
+        };
+        /**
+         * @description What stands in the place of a **Hidden** **Comment** for everyone but its own **Member**: nothing
+         *     of what it says, of who posted it nor of when, with the **Replies** in view under it. Nobody
+         *     writes one more there.
+         */
+        UnavailableComment: {
+            /**
+             * Format: int64
+             * @description The number of the **Comment**, which reads none to the person asking.
+             */
+            number: number;
+            /** @description Every one of its **Replies** that the person asking reads, oldest first, at least one. */
+            replies: components["schemas"]["Comment"][];
         };
         /**
          * @description Why a **Repository** checked before cannot be posted, wherever posting it started.

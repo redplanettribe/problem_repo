@@ -6,7 +6,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::comments::infrastructure::{
-    CommentReadModel, SingleCommentReadModel, ThreadCountReadModel, ThreadPlaceReadModel,
+    CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
+    ThreadPlaceReadModel,
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
@@ -17,19 +18,20 @@ use crate::http::posted_by::PostedByResponse;
 #[serde(rename_all = "camelCase")]
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
-    /// The **Comments** directly under the **Post** that this page holds, and what stands in the
-    /// place of a removed one, at most 20 in all, oldest first; empty when the thread is, and past
+    /// The **Comments** directly under the **Post** that this page holds, and the lines in the
+    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
     /// its last page.
     pub comments: Vec<ThreadPlaceResponse>,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
     pub page: u32,
-    /// How many pages the thread has, and so which one is the last. A thread with no
+    /// How many pages the thread has for the person asking, and so which one is the last. A thread with no
     /// **Comments** has one, which is empty.
     #[schema(minimum = 1)]
     pub total_pages: i64,
-    /// How many **Comments** the thread holds across every page, **Replies** included and the
-    /// places of removed ones not.
+    /// How many **Comments** the thread holds across every page, **Replies** included, as everyone
+    /// sees it: neither a **Hidden** one, to its own **Member** either, nor the place of a removed
+    /// one.
     #[schema(minimum = 0)]
     pub comment_count: i64,
 }
@@ -65,6 +67,9 @@ pub enum ThreadPlaceResponse {
     Comment(ThreadCommentResponse),
     /// The line that says a **Comment** was removed, while a **Reply** under it is in view.
     Removed(RemovedCommentResponse),
+    /// The line that says a **Comment** is not available, to everyone but its own **Member**: it is
+    /// **Hidden**, and a **Reply** under it is in view.
+    Unavailable(UnavailableCommentResponse),
 }
 
 impl ThreadPlaceResponse {
@@ -75,15 +80,19 @@ impl ThreadPlaceResponse {
             .into_iter()
             .map(|reply| CommentResponse::new(reply, post_posted_by))
             .collect();
-        match place.comment {
-            Some(comment) => Self::Comment(ThreadCommentResponse {
+        match place.held {
+            HeldInPlace::Comment(comment) => Self::Comment(ThreadCommentResponse {
                 comment: CommentResponse::new(comment, post_posted_by),
                 takes_replies,
                 replies,
             }),
-            None => Self::Removed(RemovedCommentResponse {
+            HeldInPlace::Removed => Self::Removed(RemovedCommentResponse {
                 number: place.number,
                 takes_replies,
+                replies,
+            }),
+            HeldInPlace::Unavailable => Self::Unavailable(UnavailableCommentResponse {
+                number: place.number,
                 replies,
             }),
         }
@@ -99,10 +108,11 @@ pub struct ThreadCommentResponse {
     #[serde(flatten)]
     pub comment: CommentResponse,
     /// Whether one more **Reply** fits under it, sent to it or to one of its **Replies**: false
-    /// once it has 100, those the thread leaves out counted too. It says nothing of the reader,
-    /// nor of a **Hidden** **Post**, under which nobody writes.
+    /// once it has 100, those the thread leaves out counted too, and while it is **Hidden**. It says
+    /// nothing of the reader, nor of a **Hidden** **Post**, under which nobody writes. One of its
+    /// **Replies** that is **Hidden** takes none itself.
     pub takes_replies: bool,
-    /// Every one of its **Replies**, oldest first.
+    /// Every one of its **Replies** that the person asking reads, oldest first.
     pub replies: Vec<CommentResponse>,
 }
 
@@ -116,30 +126,47 @@ pub struct RemovedCommentResponse {
     /// The number the **Comment** had, which reads none any more.
     #[schema(minimum = 1)]
     pub number: i64,
-    /// Whether one more **Reply** fits under it, sent to one of its **Replies**, as `ThreadComment`
-    /// says it.
+    /// Whether one more **Reply** fits under it, sent to one of its **Replies** that is not
+    /// **Hidden**, as `ThreadComment` says it.
     pub takes_replies: bool,
-    /// Every one of its **Replies**, oldest first, at least one.
+    /// Every one of its **Replies** that the person asking reads, oldest first, at least one.
+    pub replies: Vec<CommentResponse>,
+}
+
+/// What stands in the place of a **Hidden** **Comment** for everyone but its own **Member**: nothing
+/// of what it says, of who posted it nor of when, with the **Replies** in view under it. Nobody
+/// writes one more there.
+// Named `UnavailableComment` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = UnavailableComment)]
+pub struct UnavailableCommentResponse {
+    /// The number of the **Comment**, which reads none to the person asking.
+    #[schema(minimum = 1)]
+    pub number: i64,
+    /// Every one of its **Replies** that the person asking reads, oldest first, at least one.
     pub replies: Vec<CommentResponse>,
 }
 
 /// Whether one more **Reply** may hang at `place`: the rule is the `domain` crate's, which judges
-/// one again when it is written. Under a placeholder it is sent to a **Reply** that remains.
+/// one again when it is written. Under a placeholder it is sent to a **Reply** that remains, and is
+/// not **Hidden**.
 fn takes_replies(place: &ThreadPlaceReadModel) -> bool {
-    let shown = |number| StoredComment {
-        number,
-        state: CommentState::Shown,
+    let stored = |number, state| StoredComment { number, state };
+    let state = match &place.held {
+        HeldInPlace::Comment(comment) if !comment.hidden => CommentState::Shown,
+        HeldInPlace::Comment(_) | HeldInPlace::Unavailable => CommentState::Hidden,
+        HeldInPlace::Removed => CommentState::Placeholder,
     };
-    let answered = match (&place.comment, place.replies.first()) {
-        (None, Some(reply)) => AnsweredComment {
-            comment: shown(reply.number),
-            above: Some(StoredComment {
-                number: place.number,
-                state: CommentState::Placeholder,
-            }),
+    let there = stored(place.number, state);
+    let remaining = place.replies.iter().find(|reply| !reply.hidden);
+    let answered = match (state, remaining) {
+        (CommentState::Placeholder, Some(reply)) => AnsweredComment {
+            comment: stored(reply.number, CommentState::Shown),
+            above: Some(there),
         },
         _ => AnsweredComment {
-            comment: shown(place.number),
+            comment: there,
             above: None,
         },
     };
@@ -148,7 +175,8 @@ fn takes_replies(place: &ThreadPlaceReadModel) -> bool {
         .is_ok()
 }
 
-/// A **Comment**, a **Reply** or not, as anyone reads it.
+/// A **Comment**, a **Reply** or not, as who may read it does: anyone, or its own **Member** alone
+/// while it is **Hidden**.
 // Named `Comment` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -174,6 +202,9 @@ pub struct CommentResponse {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required = true)]
     pub edited_at: Option<OffsetDateTime>,
+    /// Whether it is **Hidden**: true only to the **Member** it was **posted by**, since nobody else
+    /// is sent one.
+    pub hidden: bool,
     /// Its text split into pieces, in order: put together they are the text exactly, its line
     /// breaks included.
     pub text: Vec<TextPieceResponse>,
@@ -190,6 +221,7 @@ impl CommentResponse {
             avatar_key: comment.avatar_key,
             written_at: comment.written_at,
             edited_at: comment.edited_at,
+            hidden: comment.hidden,
             text: pieces_of(&comment.text),
         }
     }

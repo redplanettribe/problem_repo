@@ -18,8 +18,9 @@ use time::Duration;
 
 use common::{
     LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, block, commenting_state_of, count,
-    let_comments_age, logged_in_member, post_problem_as, remove_comment_as, with_comment,
-    with_comments_ago, with_reply, write_comment_as, write_comment_hide, write_comment_telling,
+    hide_comment_by_command, let_comments_age, logged_in_member, post_problem_as,
+    remove_comment_as, with_comment, with_comments_ago, with_reply, write_comment_as,
+    write_comment_telling,
 };
 
 /// `member` as a request reads them two days after they consented, past their first day.
@@ -77,7 +78,9 @@ async fn the_eleventh_of_a_first_day_is_refused_with_every_kind_and_state_counte
     with_comments_ago(&pool, &beto, SOLUTION, 3, Duration::hours(2)).await;
     with_reply(&pool, &beto, under_the_problem[0], "Respuesta").await;
     let_comments_age(&pool, Duration::hours(1)).await;
-    write_comment_hide(&pool, under_the_problem[1]).await;
+    hide_comment_by_command(&pool, under_the_problem[1])
+        .await
+        .unwrap();
     // The first leaves a placeholder, over the Reply, and the other no row.
     for number in [under_the_problem[0], under_the_problem[2]] {
         remove_comment_as(&pool, &beto, number).await.unwrap();
@@ -237,7 +240,7 @@ async fn the_same_text_in_the_same_place_leads_to_the_first_and_later_is_refused
             .unwrap()
             .comment();
         // A Hidden one still counts.
-        write_comment_hide(&pool, first.number).await;
+        hide_comment_by_command(&pool, first.number).await.unwrap();
         let stored = count(&pool, "comments").await;
 
         let_comments_age(&pool, Duration::minutes(9)).await;
