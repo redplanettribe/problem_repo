@@ -30,6 +30,10 @@ fn removed_from(page: &str) -> String {
     format!("{page}?aviso=comentario-eliminado#comentarios")
 }
 
+/// The first page of the **Member's** own list, which says the same: where they go with no thread to go
+/// back to.
+const THE_LIST: &str = "/perfil/comentarios?aviso=comentario-eliminado";
+
 /// The numbers of the **Comments** that hold a text.
 async fn standing(pool: &PgPool) -> Vec<i64> {
     let rows = stored_comments(pool).await.into_iter();
@@ -94,32 +98,41 @@ async fn a_second_press_says_the_same(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_blocked_member_and_one_on_an_older_consent_remove_theirs_a_hidden_one_too(pool: PgPool) {
+async fn a_blocked_member_and_one_on_an_older_consent_who_returns_to_their_list_remove_a_hidden_one_too(
+    pool: PgPool,
+) {
     ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
     let mut written = Vec::new();
-    for member in [&beto, &carla] {
+    // The page of somebody else's Post would send Carla on to accept the notice in force.
+    for (member, to_the_list) in [(&beto, false), (&carla, true)] {
         for (post, page) in POSTS {
+            let returned_to = if to_the_list {
+                THE_LIST.to_owned()
+            } else {
+                removed_from(page)
+            };
             let shown = with_comment(&pool, member, post, "Uno").await;
             let hidden = with_comment(&pool, member, post, "Dos").await;
             hide_comment_by_command(&pool, hidden).await.unwrap();
-            written.extend([(member, shown, post, page), (member, hidden, post, page)]);
+            written
+                .extend([shown, hidden].map(|number| (member, number, post, returned_to.clone())));
         }
     }
     block(&pool, &beto, "spam").await;
     consent_to_the_older_notice(&pool, &carla).await;
 
-    for (member, number, post, page) in written {
+    for (member, number, post, returned_to) in written {
         let removed = press_remove_comment_as(&pool, member, number, post, 1).await;
-        assert_sent_to(&removed, &removed_from(page));
+        assert_sent_to(&removed, &returned_to);
     }
 
     assert_eq!(stored_comments(&pool).await, []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn under_a_hidden_post_it_returns_its_poster_to_the_thread_and_anyone_else_to_the_home_page(
+async fn under_a_hidden_post_it_returns_its_poster_to_the_thread_and_anyone_else_to_their_list(
     pool: PgPool,
 ) {
     let ana = ana_and_two_posts(&pool).await;
@@ -138,13 +151,13 @@ async fn under_a_hidden_post_it_returns_its_poster_to_the_thread_and_anyone_else
         let by_another = press_remove_comment_as(&pool, &beto, betos, post, 1).await;
 
         assert_sent_to(&by_the_poster, &removed_from(page));
-        assert_sent_to(&by_another, "/");
+        assert_sent_to(&by_another, THE_LIST);
     }
     assert_eq!(stored_comments(&pool).await, []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_form_that_names_no_thread_removes_all_the_same(pool: PgPool) {
+async fn a_form_that_names_no_thread_removes_all_the_same_and_returns_to_the_list(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
 
     for body in ["", "post=nada-1&page=1", "post=problem-999", "post=problem"] {
@@ -153,7 +166,7 @@ async fn a_form_that_names_no_thread_removes_all_the_same(pool: PgPool) {
 
         let removed = press(&pool, &comment_removal_uri(number), body, cookie).await;
 
-        assert_sent_to(&removed, "/");
+        assert_sent_to(&removed, THE_LIST);
         assert_eq!(standing(&pool).await, [0; 0], "{body}");
     }
 }

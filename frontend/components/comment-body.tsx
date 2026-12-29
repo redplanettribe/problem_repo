@@ -88,9 +88,11 @@ export async function CommentBody({
   );
 }
 
-// A Comment's text as its Member wrote it, in paragraphs as a description's, with its addresses as
-// links.
-function CommentText({ text }: { text: TextPiece[] }) {
+/**
+ * A Comment's text as its Member wrote it, in paragraphs as a description's, with its addresses as
+ * links.
+ */
+export function CommentText({ text }: { text: TextPiece[] }) {
   return (
     <div className="comment-text">
       {paragraphsOf(text).map((pieces, index) => (

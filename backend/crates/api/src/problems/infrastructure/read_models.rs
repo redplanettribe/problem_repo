@@ -94,6 +94,17 @@ pub struct PostedByMemberCountReadModel {
     pub any_hidden: bool,
 }
 
+/// What names a **Post** of either kind to a reader who sees it, for what is read beside it.
+#[derive(Debug)]
+pub struct PostTitleReadModel {
+    pub id: Uuid,
+    pub number: i64,
+    /// The title of a **Problem** or the name of a **Solution**.
+    pub title: String,
+    /// Whether it is **Hidden**, which only the **Member** it was **posted by** sees.
+    pub hidden: bool,
+}
+
 /// What a search found.
 #[derive(Debug)]
 pub enum ProblemSearchReadModel {

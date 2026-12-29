@@ -14,6 +14,10 @@ export type Comment = components["schemas"]["Comment"];
 export type TextPiece = components["schemas"]["TextPiece"];
 /** The Post a Comment is under: its kind, and the number and slug its address is built from. */
 export type CommentedPost = components["schemas"]["CommentedPost"];
+/** A Comment as its Member finds it on their own list; `post` is null when they see it no more. */
+export type OwnComment = components["schemas"]["OwnComment"];
+/** One page of that list, with how many Comments it holds across every page. */
+export type OwnCommentsPage = components["schemas"]["Page_OwnComment"];
 /** One Comment read by its number: its Post, the page of the thread that holds it, its text. */
 export type SingleComment = components["schemas"]["SingleComment"];
 
@@ -23,6 +27,9 @@ export type SingleComment = components["schemas"]["SingleComment"];
  */
 export type CommentCode = components["schemas"]["CommentCode"];
 export type CommentNoticeCode = components["schemas"]["CommentNoticeCode"];
+/** What the list of a Member's own Comments receives as `aviso`. */
+export type OwnCommentsPageNotice =
+  components["schemas"]["OwnCommentsPageNotice"];
 /** Why an edit of a Comment was refused, which its edit page receives as `error`. */
 export type CommentEditPageError =
   components["schemas"]["CommentEditPageError"];
@@ -105,6 +112,8 @@ export function logInToReplyPath(
   return `${logInToPostPath(post)}-comentario-${answered}`;
 }
 
+const OWN_COMMENTS_PAGE = "/perfil/comentarios";
+
 function postPath(post: CommentedPost): string {
   return post.kind === "problem" ? problemPath(post) : solutionPath(post);
 }
@@ -154,6 +163,23 @@ export function commentRemovalFormPath(
   return `${commentPath(post, number)}/eliminar`;
 }
 
+/** The address of page `page` of the Member's own list of the Comments they wrote. */
+export function ownCommentsPath(page = 1): string {
+  return page === 1 ? OWN_COMMENTS_PAGE : `${OWN_COMMENTS_PAGE}?pagina=${page}`;
+}
+
+/**
+ * The address of the page that confirms removing the Comment with the public `number` from page `page`
+ * of that list, which it returns to. It names no Post, since the Member may not see that any more.
+ */
+export function ownCommentRemovalFormPath(
+  number: number,
+  page: number,
+): string {
+  const path = `${OWN_COMMENTS_PAGE}/${number}/eliminar`;
+  return page === 1 ? path : `${path}?pagina=${page}`;
+}
+
 /**
  * Page `page` of the thread of `post`, 20 Comments and lines in the place of one oldest first, each
  * with its Replies, or null when the person whose request is being rendered may see no such Post,
@@ -196,4 +222,37 @@ export async function readComment(
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading Comment ${number} answered ${response.status}`);
+}
+
+/**
+ * Page `page` of the Comments the Member logged in wrote, newest first, or null when nobody is logged
+ * in. A page past the last comes with none. Only the API's 401 is null; any other failure throws, as
+ * `readThread`.
+ */
+export async function readOwnComments(
+  page: number,
+): Promise<OwnCommentsPage | null> {
+  const { data, response } = await api.GET("/api/v1/me/comments", {
+    params: { query: { page } },
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 401) return null;
+  throw new Error(`Reading the Member's Comments answered ${response.status}`);
+}
+
+/**
+ * The Comment with the public `number` as that list has it, or null when the Member logged in wrote
+ * none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
+ */
+export async function readOwnComment(
+  number: number,
+): Promise<OwnComment | null> {
+  const { data, response } = await api.GET("/api/v1/me/comments/{number}", {
+    params: { path: { number } },
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading own Comment ${number} answered ${response.status}`);
 }

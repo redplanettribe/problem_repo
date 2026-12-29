@@ -1,6 +1,7 @@
 //! The outcome codes about **Comments** (ADR 0028): one group for each kind, both nested by the sets of
 //! the pages of a **Problem** and of a **Solution**, where a thread is read, each in its own feature;
-//! and the set of the feature's own page, where a **Comment** is edited.
+//! and the sets of the feature's own pages, where a **Comment** is edited and where a **Member** finds
+//! all of theirs.
 //! When a code is sent is said on its variant.
 
 use domain::comments::CommentTextError;
@@ -127,4 +128,18 @@ pub enum CommentNoticeCode {
     /// says so.
     #[serde(rename = "comentario-eliminado")]
     Removed,
+}
+
+/// What was done to a **Comment** just before the browser was sent to its **Member's** own list of the
+/// **Comments** they wrote.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum OwnCommentsPageNotice {
+    /// The **Member** removed it, now or by an earlier press; a **Reply** too. "Eliminar" was pressed on
+    /// the list, or there is no thread they may go back to.
+    #[serde(rename = "comentario-eliminado")]
+    Removed,
+}
+
+impl OutcomeCode for OwnCommentsPageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
 }

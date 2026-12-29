@@ -58,11 +58,11 @@ pub use http::{
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,
     ListOrder, NotPostable, PgPostRepository, PgProblemRepository, PgTagRepository,
-    PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by,
-    addressed_by_each, begin_search, by_number, cast_failed, categories, claim_tags, classify,
-    count_posted_by_member, delete_unused_tags, earlier_post, image_seen_by, judge_new_problem,
-    listed_removal, lock_visible_problem, removals_since, removed, removed_by, store_problem,
-    store_removal, stored_hiding, words_to_compare,
+    PgVoteRepository, PostTitleReadModel, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
+    VoteFound, addressed_by, addressed_by_each, begin_search, by_number, cast_failed, categories,
+    claim_tags, classify, count_posted_by_member, delete_unused_tags, earlier_post, image_seen_by,
+    judge_new_problem, listed_removal, lock_visible_problem, removals_since, removed, removed_by,
+    store_problem, store_removal, stored_hiding, titles_of, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToRemove, ReapplyRemovalsError,

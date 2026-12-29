@@ -4,10 +4,10 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::problems::post_number;
 
-/// Which page of a thread is asked for. How many **Comments** it holds is not the request's to say.
+/// Which page is asked for, of a thread or of a **Member's** own **Comments**. How many it holds is not the request's to say.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct ThreadPageParams {
+pub struct CommentPageParams {
     /// The 1-based page number; defaults to 1.
     #[param(minimum = 1)]
     pub page: Option<u32>,
@@ -68,15 +68,16 @@ pub struct CommentEditForm {
     pub text: String,
 }
 
-/// What the confirmation page of removing a **Comment**, a **Reply** or not, posts: the thread that
-/// "Eliminar" was pressed in, since a **Comment** already removed no longer tells it.
+/// What a confirmation page of removing a **Comment**, a **Reply** or not, posts: where "Eliminar" was
+/// pressed, in a thread or on the **Member's** own list, since a **Comment** already removed no longer
+/// tells its thread.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CommentRemovalForm {
-    /// The **Post** of that thread, `problem-<number>` or `solution-<number>`. It only says where to
-    /// go next: the number in the path is what is removed.
+    /// The **Post** of that thread, `problem-<number>` or `solution-<number>`, or nothing for the list.
+    /// It only says where to go next: the number in the path is what is removed.
     #[serde(default)]
     pub post: String,
-    /// The page of that thread, read as that of `CommentForm`.
+    /// The page of that thread or of the list, read as that of `CommentForm`.
     #[serde(default)]
     pub page: String,
 }

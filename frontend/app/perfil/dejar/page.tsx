@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { ClearDraftsOnSubmit } from "@/components/form-draft/clear-drafts";
+import { ownCommentsPath } from "@/lib/api/comments";
 import { LEAVE_THE_SITE_PATH, currentMember } from "@/lib/api/members";
 import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { publicPageSolutionsPath } from "@/lib/api/solutions";
@@ -25,6 +26,7 @@ const CONSEQUENCES = [
   "sessions",
   "username",
   "posts",
+  "comments",
   "comingBack",
 ] as const;
 
@@ -40,6 +42,36 @@ export default async function LeavePage() {
   // acepto" leads here. So the API's answer chooses this copy, not the URL.
   const declinedTheNotice = !member.consentIsCurrent;
 
+  // Once gone, nobody but a maintainer can remove what they posted or wrote, so a Member with something
+  // still on the site, Hidden or not, is told so and how much, with links to where they can remove it
+  // first (spec #249). One who wrote no Comment reads nothing of them.
+  const inWords = (consequence: (typeof CONSEQUENCES)[number]): ReactNode => {
+    if (consequence === "comments") {
+      if (member.commentCount === 0) return null;
+      return t.rich("consequences.commentsToRemove", {
+        comments: member.commentCount,
+        toComments: (chunks: ReactNode) => (
+          <Link href={ownCommentsPath()}>{chunks}</Link>
+        ),
+      });
+    }
+    if (consequence === "posts" && problemsPosted + member.solutionCount > 0) {
+      return t.rich("consequences.postsToRemove", {
+        problems: problemsPosted,
+        solutions: member.solutionCount,
+        toProblems: (chunks: ReactNode) => (
+          <Link href={publicPagePath(member.usernameFolded)}>{chunks}</Link>
+        ),
+        toSolutions: (chunks: ReactNode) => (
+          <Link href={publicPageSolutionsPath(member.usernameFolded)}>
+            {chunks}
+          </Link>
+        ),
+      });
+    }
+    return t(`consequences.${consequence}`, { username: member.username });
+  };
+
   return (
     <main className="page">
       <header className="page-header">
@@ -48,32 +80,10 @@ export default async function LeavePage() {
         <p>{t("lead")}</p>
       </header>
       <ul className="consequences">
-        {CONSEQUENCES.map((consequence) => (
-          <li key={consequence}>
-            {consequence === "posts" &&
-            problemsPosted + member.solutionCount > 0
-              ? // Once gone, nobody but a maintainer can remove what they posted, so a Member
-                // with something still on the site, Hidden or not, is told so and how much,
-                // with links to where they can remove it first (spec #249).
-                t.rich("consequences.postsToRemove", {
-                  problems: problemsPosted,
-                  solutions: member.solutionCount,
-                  toProblems: (chunks: ReactNode) => (
-                    <Link href={publicPagePath(member.usernameFolded)}>
-                      {chunks}
-                    </Link>
-                  ),
-                  toSolutions: (chunks: ReactNode) => (
-                    <Link href={publicPageSolutionsPath(member.usernameFolded)}>
-                      {chunks}
-                    </Link>
-                  ),
-                })
-              : t(`consequences.${consequence}`, {
-                  username: member.username,
-                })}
-          </li>
-        ))}
+        {CONSEQUENCES.map((consequence) => {
+          const said = inWords(consequence);
+          return said && <li key={consequence}>{said}</li>;
+        })}
       </ul>
       {/* A plain form the browser itself posts to the Rust API, which erases the Member, clears
           the cookies and answers 303 to the home page; it works without JavaScript. Opening this

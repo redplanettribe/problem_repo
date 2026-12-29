@@ -80,9 +80,10 @@
 # their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
 # `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
 # on the Problem the run posts, and edits two, before they are Blocked, and those are removed from
-# the thread or with `backend comment remove` within the same checks. Two more are written in the
-# `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, and one
-# that a Blocked Member may not edit and removes.
+# the thread or with `backend comment remove` within the same checks. Three more are written in the
+# `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, one that
+# a Blocked Member may not edit and removes, and one under somebody else's Hidden Solution, which
+# they remove from the list of their own Comments. vecina's list is read, and nothing removed from it.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -1020,6 +1021,11 @@ open_page /problemas/11
 expect_full_thread
 pass
 
+check "nobody logged in is led from the list of a Member's own Comments, and from the page that removes one, to log in"
+expect_redirect /perfil/comentarios 307 /entrar
+expect_redirect /perfil/comentarios/3/eliminar 307 /entrar
+pass
+
 check "a Comment shows who wrote it, with their Avatar or their letter, its date as a link to it, its last edit and its links"
 # The seed gives nobody an Avatar in this stack, which has no pictures: tendera has one for this read.
 run_sql "UPDATE members SET avatar_key = repeat('e2', 16) WHERE username = 'tendera'" "giving tendera an Avatar"
@@ -1555,6 +1561,47 @@ for page in "${COMMENTED_PROBLEM}/comentarios/1" "${COMMENTED_PROBLEM}/comentari
 done
 pass
 
+# Narrows the page fetched last to the Comment $1 of the list of its Member's own.
+look_within_own_comment() {
+    [[ "${E2E_BODY}" == *"/perfil/comentarios/$1/eliminar"* ]] || fail "${E2E_PAGE} does not list the Comment $1"
+    local before="${E2E_BODY%%"/perfil/comentarios/$1/eliminar"*}" after="${E2E_BODY#*"/perfil/comentarios/$1/eliminar"}"
+    E2E_BODY="${before##*<li>}/perfil/comentarios/$1/eliminar${after%%</li>*}"
+}
+
+check "a Member finds all their Comments on their own list, newest first in pages of 20, a Hidden one marked and offering \"Eliminar\" alone, and /perfil counts and links to it"
+open_page /perfil
+expect_page '<h2>Tus comentarios</h2><p><a href="/perfil/comentarios">45 comentarios</a>.</p>' 'count of 45 Comments, a link to the list'
+open_page /perfil/dejar
+expect_page 'Escribiste <a href="/perfil/comentarios">45 comentarios</a>.</li>' 'the same count on the leave confirmation'
+open_page /perfil/comentarios
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page 'Página 1 de 3' 'first of 3 pages'
+expect_redirect "/perfil/comentarios?pagina=9" 307 "/perfil/comentarios?pagina=3"
+open_page "/perfil/comentarios?pagina=3"
+# Without what React sends beside the HTML, which holds each link again.
+own_page="${E2E_BODY%%</main>*}"
+listed="$(grep -oE '/perfil/comentarios/[0-9]+/eliminar' <<<"${own_page}" | grep -oE '[0-9]+' | paste -sd ' ' -)"
+[[ "${listed}" == "16 13 9 7 3" ]] || fail "${E2E_PAGE} lists the Comments ${listed}"
+look_within_own_comment 3
+expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/3\">Horarios de buses en tiempo real</a>" 'title of the Problem as a link to the Comment'
+expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/3/editar\">Editar</a>" '"Editar"'
+[[ "${E2E_BODY}" != *'Oculto'* ]] || fail "the Comment 3 is marked as Hidden"
+E2E_BODY="${own_page}"
+look_within_own_comment 16
+expect_page "<a href=\"${COMMENTED_SOLUTION}/comentarios/16\">" 'link to the Comment under the Solution'
+E2E_BODY="${own_page}"
+look_within_own_comment 7
+expect_page '<span class="hidden-badge">Oculto</span>' 'mark "Oculto"'
+[[ "${E2E_BODY}" != *'>Editar<'* ]] || fail "the Hidden Comment 7 offers \"Editar\" on the list"
+expect_comment_removal /perfil/comentarios/7 "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_page '<a href="/perfil/comentarios">Cancelar</a>' '"Cancelar" back to the list'
+# Of tendera, a line in the place of a removed one, and none.
+for number in 1 10 999999999 uno; do
+    request GET "/perfil/comentarios/${number}/eliminar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "/perfil/comentarios/${number}/eliminar answered ${E2E_STATUS}, not 404"
+done
+pass
+
 check "a Hidden Solution's thread shows its poster no form, but the text of a Comment refused for it"
 open_page "${HIDDEN_SOLUTION}"
 expect_page '>0 comentarios</h2>' 'count of no Comments'
@@ -1569,6 +1616,10 @@ check "the edit page of a Comment under a Hidden Solution of its own Member says
 hidden_place_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
     SELECT gen_random_uuid(), solutions.id, 'De antes', members.id, now() FROM solutions, members
     WHERE solutions.number = 6 AND username = 'vecina' RETURNING number" "writing a Comment of vecina under a Hidden Solution")"
+open_page /perfil/comentarios
+look_within_own_comment "${hidden_place_comment}"
+expect_page "<a href=\"${HIDDEN_SOLUTION}/comentarios/${hidden_place_comment}\">" 'title of their own Hidden Solution, still a link'
+[[ "${E2E_BODY}" != *'>Editar<'* ]] || fail "a Comment under a Hidden Solution offers \"Editar\" on the list"
 open_page "${HIDDEN_SOLUTION}/comentarios/${hidden_place_comment}/editar?error=comentario-publicacion-oculta&text=Hola"
 run_sql "DELETE FROM comments WHERE number = ${hidden_place_comment}" "deleting the Comment of vecina"
 expect_page 'role="alert">Mientras esta publicación esté oculta no se puede editar el comentario.</p>' 'sentence that the Solution is Hidden'
@@ -5135,15 +5186,43 @@ move_consent() {
     [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
 }
 
-check "a Blocked Member on an older consent removes their Comment from its confirmation page"
+# The page fetched last is the list of the run's Member, just after a removal.
+expect_removed_from_the_list() {
+    expect_location '^/perfil/comentarios\?aviso=comentario-eliminado$'
+    follow
+    [[ "${E2E_PAGE}" == "/perfil/comentarios?aviso=comentario-eliminado" ]] || fail "the removal landed on ${E2E_PAGE}"
+    expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice over the list'
+    [[ "${E2E_BODY}" != *"/perfil/comentarios/$1/eliminar"* ]] || fail "${E2E_PAGE} still lists the Comment $1"
+}
+
+check "a Blocked Member on an older consent opens their list from the leave confirmation and removes from it a Comment under somebody else's Hidden Solution, of which it says nothing"
+unseen_place_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), solutions.id, 'Bajo una oculta', members.id, now() FROM solutions, members
+    WHERE solutions.number = 6 AND username = '${username}' RETURNING number" "writing a Comment of the run's Member under a Hidden Solution")"
 move_consent -1
+open_page /perfil/dejar
+expect_page 'Escribiste <a href="/perfil/comentarios">2 comentarios</a>.</li>' 'count of 2 Comments, a link to the list'
+open_page /perfil/comentarios
+[[ "${E2E_PAGE}" == /perfil/comentarios ]] || fail "the list led a Member on an older consent to ${E2E_PAGE}"
+look_within_own_comment "${unseen_place_comment}"
+expect_page '<span>en una publicación que ya no está visible</span>' 'sentence in place of the title'
+[[ "${E2E_BODY}" != *'>Editar<'* && "${E2E_BODY}" != *'/soluciones/'* ]] || fail "the list offers an edit or a link under a Hidden Solution"
+expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "No se puede deshacer."
+[[ "${E2E_BODY%%</main>*}" != *'/soluciones/'* ]] || fail "${E2E_PAGE} links to the Hidden Solution"
+read_form page
+press
+expect_removed_from_the_list "${unseen_place_comment}"
+pass
+
+check "the same Member removes another from its Post's confirmation page and returns to the list too, while an edit sends them to accept the notice in force"
+expect_redirect "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}/editar" 307 /privacidad/aceptar
 expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}" "No se puede deshacer."
 read_form post
 press
+expect_removed_from_the_list "${blocked_comment}"
+expect_page 'No tienes ningún comentario' 'line of an empty list'
 move_consent 1
-expect_location "^${COMMENTED_PROBLEM}\\?aviso=comentario-eliminado#comentarios\$"
-follow
-expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+open_page "${COMMENTED_PROBLEM}"
 [[ "${E2E_BODY}" != *"id=\"comentario-${blocked_comment}\""* ]] || fail "${E2E_PAGE} still shows the Comment ${blocked_comment}"
 pass
 

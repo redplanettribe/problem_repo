@@ -269,8 +269,9 @@ const reminder = cache(async () => {
   );
 });
 
-// Which page of the thread a form was reached from, for the API to lead back to.
-function PageOfTheForm({ page }: { page: number }) {
+/** The field that names which page of a thread, or of a Member's own list, a form was reached from, for
+ * the API to lead back to. */
+export function PageOfTheForm({ page }: { page: number }) {
   return <input type="hidden" name="page" value={page} />;
 }
 

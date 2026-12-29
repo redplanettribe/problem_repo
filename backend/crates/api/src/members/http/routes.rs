@@ -46,7 +46,7 @@ use crate::members::infrastructure::{
 };
 // Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::{CONSENT_VERSION, CurrentMember};
-use crate::solutions;
+use crate::{comments, solutions};
 
 /// The outcome codes of the feature's pages, which no route returns: a `303` carries one in its
 /// `Location`, and the site types its copy with them (ADR 0028).
@@ -82,8 +82,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(leave_the_site))
 }
 
-/// The Member who is logged in, with their Avatar, whether they may set one now and how many
-/// Solutions they posted.
+/// The Member who is logged in, with their Avatar, whether they may set one now, how many Solutions
+/// they posted and how many Comments they wrote.
 #[utoipa::path(
     get,
     path = "/me",
@@ -115,12 +115,14 @@ async fn me(
     let setting = avatar_setting(&state, &member).await?;
     let solutions =
         solutions::count_posted_by_member(&state.pool, member.id(), Some(member.id())).await?;
+    let comments = comments::count_posted_by_member(&state.pool, member.id()).await?;
     Ok(Json(CurrentMemberResponse::new(
         &member,
         email,
         avatar.as_ref(),
         setting,
         solutions.total,
+        comments,
     )))
 }
 

@@ -24,6 +24,12 @@ pub fn thread_page_path(post_page: &str, page: i64) -> String {
     }
 }
 
+/// The path of the page `page` of a **Member's** own list of the **Comments** they wrote, which pages as
+/// a thread does.
+pub fn own_comments_path(page: i64) -> String {
+    thread_page_path("/perfil/comentarios", page)
+}
+
 /// The fragment of the thread on the page of its **Post**, whose head says what was done to a
 /// **Comment** that is no longer there.
 pub const THREAD: &str = "#comentarios";

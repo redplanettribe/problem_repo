@@ -15,7 +15,8 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * an older consent must still reach: the re-consent page itself, the Privacy notice they are
  * asked to accept, and the leave confirmation, which is how they decline; the confirmation of
  * removing a Problem, a Solution or a Comment, since erasing what they posted never depends on
- * consenting to more; and their own Public page, both its lists, and the page of a Problem or a Solution they
+ * consenting to more; the list of their own Comments, which is the way from the leave confirmation to
+ * removing those; and their own Public page, both its lists, and the page of a Problem or a Solution they
  * posted, which ask through `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
  * removal; and the home page with `aviso=problema-eliminado` or `aviso=solucion-eliminada`, where
  * the API lands them once the removal is done, so they are told that it worked rather than sent on

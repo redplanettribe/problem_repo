@@ -13,6 +13,7 @@ import {
   REMOVE_AVATAR_PATH,
   SET_AVATAR_PATH,
 } from "@/lib/api/members";
+import { ownCommentsPath } from "@/lib/api/comments";
 import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { publicPageSolutionsPath } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
@@ -151,6 +152,18 @@ export default async function ProfilePage({
             </p>
           </>
         )}
+      </section>
+      <section className="profile-section">
+        <h2>{t("comments.title")}</h2>
+        <p>
+          {t.rich("comments.count", {
+            comments: member.commentCount,
+            toComments: (chunks: ReactNode) => (
+              <Link href={ownCommentsPath()}>{chunks}</Link>
+            ),
+          })}
+        </p>
+        <p className="form-hint">{t("comments.hint")}</p>
       </section>
       <section className="profile-section">
         <h2>{t("leave.title")}</h2>

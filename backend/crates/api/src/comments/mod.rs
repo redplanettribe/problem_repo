@@ -17,7 +17,9 @@
 //!
 //! A **Member** writes one from a form of the thread, and edits and removes theirs from pages of their
 //! own, each through its use case of the `domain` crate and the adapter of its `CommentRepository` port,
-//! `PgCommentRepository`, which is re-exported for the tests that arrange one.
+//! `PgCommentRepository`, which is re-exported for the tests that arrange one. They find all of theirs on
+//! a private list, read by queries too, whose count the Members feature takes for the read of the
+//! **Member** who is logged in.
 
 mod cleanup;
 mod http;
@@ -30,12 +32,13 @@ pub use cleanup::clean_up;
 // of a Problem and of a Solution, which nest them.
 pub use http::{
     CommentCode, CommentNoticeCode, comment_form_path, comment_fragment, comment_number_path,
-    comment_path, comment_routes, comment_seen_by, routes, solution_routes, thread_page_path,
+    comment_path, comment_routes, comment_seen_by, own_comment_routes, routes, solution_routes,
+    thread_page_path,
 };
 pub use infrastructure::PgCommentRepository;
 pub(crate) use infrastructure::{
-    count_of_each_post, erase_comments_under, forget_who_commented, hide_comments_of, lock_member,
-    lock_members_recorded_with, lock_posts_of,
+    count_of_each_post, count_posted_by_member, erase_comments_under, forget_who_commented,
+    hide_comments_of, lock_member, lock_members_recorded_with, lock_posts_of,
 };
 pub use operator::{
     CommentCommandError, CommentRemovals, CommentToHide, CommentToRemove, CommentToUnhide,

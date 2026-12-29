@@ -1,4 +1,4 @@
-use domain::problems::PostNumber;
+use domain::problems::{PostId, PostNumber};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -63,6 +63,20 @@ pub struct SingleCommentReadModel {
     pub text: String,
 }
 
+/// A **Comment** as the **Member** it was posted by finds it on their own list, a **Reply** or not.
+#[derive(Debug)]
+pub struct OwnCommentReadModel {
+    pub number: i64,
+    /// The **Post** it is under, which the **Member** may not see any more.
+    pub post: PostId,
+    pub written_at: OffsetDateTime,
+    pub text: String,
+    /// Whether it is **Hidden** itself, whatever its **Post** is.
+    pub hidden: bool,
+    /// How many **Replies** under it the **Member** reads.
+    pub reply_count: i64,
+}
+
 /// What a thread holds across every page.
 #[derive(Debug)]
 pub struct ThreadCountReadModel {
@@ -77,6 +91,11 @@ pub struct ThreadCountReadModel {
 impl ThreadCountReadModel {
     /// How many pages of `per_page` places the thread has. One with no places has one, which is empty.
     pub fn pages_of(&self, per_page: i64) -> i64 {
-        (self.places.max(1) + per_page - 1) / per_page
+        pages_of(self.places, per_page)
     }
+}
+
+/// How many pages of `per_page` a list of `total` has. An empty one has one, which is empty.
+pub fn pages_of(total: i64, per_page: i64) -> i64 {
+    (total.max(1) + per_page - 1) / per_page
 }

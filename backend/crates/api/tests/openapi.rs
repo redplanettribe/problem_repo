@@ -68,6 +68,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me",
             "/api/v1/me/avatar",
             "/api/v1/me/avatar/remove",
+            "/api/v1/me/comments",
+            "/api/v1/me/comments/{number}",
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
@@ -1158,7 +1160,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
 }
 
 #[test]
-fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_solutions_count() {
+fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_counts() {
     let document = document();
     let schemas = &document["components"]["schemas"];
     let member = &schemas["CurrentMember"];
@@ -1167,6 +1169,7 @@ fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_so
     assert!(required.contains(&json!("avatarKey")));
     assert!(required.contains(&json!("avatarSetting")));
     assert!(required.contains(&json!("solutionCount")));
+    assert!(required.contains(&json!("commentCount")));
     assert_eq!(
         member["properties"]["avatarKey"]["type"],
         json!(["string", "null"])
@@ -1821,6 +1824,42 @@ fn one_comment_is_read_by_its_number_without_needing_a_member() {
     assert_eq!(schemas["PostKind"]["enum"], json!(["problem", "solution"]));
 }
 
+#[test]
+fn a_members_own_comments_are_read_with_the_session_cookie_a_page_or_one_at_a_time() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, operation, answer) in [
+        ("/api/v1/me/comments", "readOwnComments", "Page_OwnComment"),
+        (
+            "/api/v1/me/comments/{number}",
+            "readOwnComment",
+            "OwnComment",
+        ),
+    ] {
+        let read = &document["paths"][path]["get"];
+        assert_eq!(read["operationId"], operation);
+        assert_eq!(read["security"], json!([{ "sessionCookie": [] }]));
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{answer}")
+        );
+    }
+    assert_eq!(
+        schemas["OwnComment"]["required"],
+        json!([
+            "number",
+            "post",
+            "writtenAt",
+            "hidden",
+            "replyCount",
+            "text"
+        ])
+    );
+    let post = &schemas["OwnCommentPost"]["allOf"];
+    assert_eq!(post[0]["$ref"], "#/components/schemas/CommentedPost");
+    assert_eq!(post[1]["required"], json!(["title", "hidden"]));
+}
+
 /// The codes `schema` can be, those of the enums nested in it included, each as often as it is
 /// stated.
 fn codes(document: &Value, schema: &Value) -> Vec<String> {
@@ -2051,6 +2090,17 @@ const COMMENT_NOTICES: [&str; 4] = [
     "comentario-editado",
     "comentario-eliminado",
 ];
+
+#[test]
+fn a_members_list_of_their_comments_has_a_set_of_its_own() {
+    let sets = page_sets(&document());
+    let (_, codes) = sets
+        .iter()
+        .find(|(set, _)| set == "OwnCommentsPageNotice")
+        .unwrap();
+
+    assert_eq!(*codes, ["comentario-eliminado"]);
+}
 
 #[test]
 fn the_edit_page_of_a_comment_has_a_set_of_its_own() {

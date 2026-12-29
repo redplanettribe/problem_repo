@@ -44,7 +44,7 @@ pub use http::{
 };
 pub use infrastructure::{
     HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number,
-    count_of_each_problem, count_posted_by_member, image_seen_by, visible_tag,
+    count_of_each_problem, count_posted_by_member, image_seen_by, titles_of, visible_tag,
 };
 pub use operator::{
     AddressingToStop, ReapplySolutionRemovalsError, SolutionCommandError, SolutionToRemove,

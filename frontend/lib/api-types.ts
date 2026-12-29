@@ -154,8 +154,11 @@ export interface paths {
          *     The Comment was removed, or this Member removed it a moment before, as when the button is pressed
          *     twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
          *     last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
-         *     `SolutionPageNotice`. It is the home page, `/`, when the Member sees no such Post, as when somebody
-         *     else's was Hidden.
+         *     `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+         *     `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
+         *     that `page` names or the last one; and on its first page when the Member sees no such Post, as when
+         *     somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread
+         *     would send them on to accept the one in force.
          *
          *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
          *     it. No Comment this Member posted has the number, as when someone else posted it, whoever posted the
@@ -398,8 +401,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Member who is logged in, with their Avatar, whether they may set one now and how many
-         *     Solutions they posted.
+         * The Member who is logged in, with their Avatar, whether they may set one now, how many Solutions
+         *     they posted and how many Comments they wrote.
          */
         get: operations["getCurrentMember"];
         put?: never;
@@ -463,6 +466,51 @@ export interface paths {
          *     `/entrar`.
          */
         post: operations["removeAvatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Comments the logged-in Member wrote, under Posts of both kinds, Replies included,
+         *     newest first, 20 to a page. Nobody else reads it.
+         * @description Theirs are all there, a Hidden one and those under a Hidden Post included, so that they can remove
+         *     them; of a Hidden Post somebody else posted nothing is told, not even which it is. A page past the
+         *     last is not a `404`: it holds none, and `total` says how many there are. The read asks neither for
+         *     consent to the Privacy notice in force nor for the absence of a block, as a removal does not.
+         */
+        get: operations["readOwnComments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/comments/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
+         *     that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
+         *     nowhere else.
+         */
+        get: operations["readOwnComment"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2111,15 +2159,16 @@ export interface components {
          */
         CommentNoticeCode: "comentario-publicado" | "respuesta-publicada" | "comentario-editado" | "comentario-eliminado";
         /**
-         * @description What the confirmation page of removing a **Comment**, a **Reply** or not, posts: the thread that
-         *     "Eliminar" was pressed in, since a **Comment** already removed no longer tells it.
+         * @description What a confirmation page of removing a **Comment**, a **Reply** or not, posts: where "Eliminar" was
+         *     pressed, in a thread or on the **Member's** own list, since a **Comment** already removed no longer
+         *     tells its thread.
          */
         CommentRemovalForm: {
-            /** @description The page of that thread, read as that of `CommentForm`. */
+            /** @description The page of that thread or of the list, read as that of `CommentForm`. */
             page?: string;
             /**
-             * @description The **Post** of that thread, `problem-<number>` or `solution-<number>`. It only says where to
-             *     go next: the number in the path is what is removed.
+             * @description The **Post** of that thread, `problem-<number>` or `solution-<number>`, or nothing for the list.
+             *     It only says where to go next: the number in the path is what is removed.
              */
             post?: string;
         };
@@ -2174,6 +2223,12 @@ export interface components {
              *     they may not. Removing one is always open.
              */
             avatarSetting: components["schemas"]["AvatarSetting"];
+            /**
+             * Format: int64
+             * @description How many **Comments** they wrote are on the site, **Replies** included, from 0, their
+             *     **Hidden** ones and those under a **Hidden** **Post** counted: what their own list holds.
+             */
+            commentCount: number;
             /**
              * @description Whether that consent is to the Privacy notice in force today. When it is not, the
              *     Member is asked to accept the current one.
@@ -2378,6 +2433,84 @@ export interface components {
          * @enum {string}
          */
         NewProblemCode: "problema-doble" | "problema-titulo" | "problema-titulo-largo" | "problema-descripcion" | "problema-descripcion-larga" | "problema-lugar-largo" | "problema-duplicado" | "problema-limite-sitio" | "problema-limite-minuto" | "problema-limite-primer-dia" | "problema-limite-diario";
+        /** @description A **Comment**, a **Reply** or not, as the **Member** it was **posted by** finds it on their own list. */
+        OwnComment: {
+            /**
+             * @description Whether it is **Hidden** itself, whatever its **Post** is: its **Member** may remove it, and
+             *     not edit it.
+             */
+            hidden: boolean;
+            /**
+             * Format: int64
+             * @description Its public number, from 1.
+             */
+            number: number;
+            post: components["schemas"]["OwnCommentPost"] | null;
+            /**
+             * Format: int64
+             * @description How many **Replies** under it the **Member** reads, from 0, which stay when it is removed.
+             */
+            replyCount: number;
+            /** @description Its text split into pieces, as `Comment` carries it. */
+            text: components["schemas"]["TextPiece"][];
+            /**
+             * Format: date-time
+             * @description When it was written. RFC 3339.
+             */
+            writtenAt: string;
+        };
+        /** @description The **Post** one of a **Member's** own **Comments** is under, which they see. */
+        OwnCommentPost: components["schemas"]["CommentedPost"] & {
+            /** @description Whether it is **Hidden**: true only when the **Member** posted it too. */
+            hidden: boolean;
+            /** @description The title of the **Problem** or the name of the **Solution**. */
+            title: string;
+        };
+        /**
+         * @description What was done to a **Comment** just before the browser was sent to its **Member's** own list of the
+         *     **Comments** they wrote.
+         * @enum {string}
+         */
+        OwnCommentsPageNotice: "comentario-eliminado";
+        Page_OwnComment: {
+            items: {
+                /**
+                 * @description Whether it is **Hidden** itself, whatever its **Post** is: its **Member** may remove it, and
+                 *     not edit it.
+                 */
+                hidden: boolean;
+                /**
+                 * Format: int64
+                 * @description Its public number, from 1.
+                 */
+                number: number;
+                post: components["schemas"]["OwnCommentPost"] | null;
+                /**
+                 * Format: int64
+                 * @description How many **Replies** under it the **Member** reads, from 0, which stay when it is removed.
+                 */
+                replyCount: number;
+                /** @description Its text split into pieces, as `Comment` carries it. */
+                text: components["schemas"]["TextPiece"][];
+                /**
+                 * Format: date-time
+                 * @description When it was written. RFC 3339.
+                 */
+                writtenAt: string;
+            }[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
         Page_ProblemListItem: {
             items: (components["schemas"]["ProblemSummary"] & {
                 /**
@@ -3890,7 +4023,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Comment was removed, or already was by this Member, and `Location` is the thread with an `aviso`, or the home page; or nothing changed and `Location` is the login page or the `404` one. */
+            /** @description The Comment was removed, or already was by this Member, and `Location` is the thread or the Member's own list, with an `aviso`; or nothing changed and `Location` is the login page or the `404` one. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4508,6 +4641,106 @@ export interface operations {
             };
             /** @description The request did not come from the site itself */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readOwnComments: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OwnComment"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readOwnComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnComment"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Comment the Member wrote has this number, or it is not a number at all */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -11,31 +11,35 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::editing;
-use super::outcome_codes::CommentEditPageError;
+use super::outcome_codes::{CommentEditPageError, OwnCommentsPageNotice};
+use super::own_comments;
 use super::removing;
 use super::requests::{
-    CommentEditForm, CommentForm, CommentRemovalForm, ReplyForm, ThreadPageParams,
+    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, ReplyForm,
 };
-use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
+use super::responses::{
+    CommentedPostResponse, OwnCommentResponse, SingleCommentResponse, ThreadPageResponse,
+};
 use super::seen_comment::comment_seen_by;
 use super::writing::{self, SentForm};
 use crate::app::AppState;
 use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::{AppError, ProblemDetails};
-use crate::http::pagination::PageRequest;
+use crate::http::pagination::{Page, PageRequest};
 use crate::members::{CurrentMember, PgMemberRepository};
 use crate::problems::{self, post_number};
 use crate::solutions;
 
 /// How many **Comments** directly under a **Post** a page of its thread holds, each with every
-/// one of its **Replies** (spec #480, "The thread").
+/// one of its **Replies** (spec #480, "The thread"), and how many of either a page of a **Member's** own
+/// list holds.
 pub(super) const COMMENTS_PER_PAGE: u32 = 20;
 
-/// The outcome codes the feature's own page can receive, which no route returns: they travel in a
+/// The outcome codes the feature's own pages can receive, which no route returns: they travel in a
 /// `Location`, and the site types its copy with them (ADR 0028). The groups that a **Post's** page
 /// nests come with its sets.
 #[derive(OpenApi)]
-#[openapi(components(schemas(CommentEditPageError)))]
+#[openapi(components(schemas(CommentEditPageError, OwnCommentsPageNotice)))]
 struct OutcomeCodes;
 
 /// The routes of the thread of a **Problem**, which read it and write in it, relative to where `app`
@@ -60,6 +64,14 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(write_reply))
         .routes(routes!(edit_comment))
         .routes(routes!(remove_comment))
+}
+
+/// The routes a **Member** reads their own **Comments** by, relative to where `app` nests those of the
+/// **Member** who is logged in.
+pub fn own_comment_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(read_own_comments))
+        .routes(routes!(read_own_comment))
 }
 
 /// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
@@ -89,7 +101,7 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
     security((), ("sessionCookie" = [])),
     params(
         ("number" = i64, Path, description = "The Problem's public number, from 1"),
-        ThreadPageParams,
+        CommentPageParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -118,7 +130,7 @@ async fn problem_thread(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
@@ -153,7 +165,7 @@ async fn problem_thread(
     security((), ("sessionCookie" = [])),
     params(
         ("number" = i64, Path, description = "The Solution's public number, from 1"),
-        ThreadPageParams,
+        CommentPageParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -182,7 +194,7 @@ async fn solution_thread(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
@@ -581,8 +593,11 @@ async fn edit_comment(
 /// The Comment was removed, or this Member removed it a moment before, as when the button is pressed
 /// twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
 /// last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
-/// `SolutionPageNotice`. It is the home page, `/`, when the Member sees no such Post, as when somebody
-/// else's was Hidden.
+/// `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+/// `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
+/// that `page` names or the last one; and on its first page when the Member sees no such Post, as when
+/// somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread
+/// would send them on to accept the one in force.
 ///
 /// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
 /// it. No Comment this Member posted has the number, as when someone else posted it, whoever posted the
@@ -600,8 +615,8 @@ async fn edit_comment(
         (
             status = SEE_OTHER,
             description = "The Comment was removed, or already was by this Member, and \
-                           `Location` is the thread with an `aviso`, or the home page; or \
-                           nothing changed and `Location` is the login page or the `404` one.",
+                           `Location` is the thread or the Member's own list, with an \
+                           `aviso`; or nothing changed and `Location` is the login page or the `404` one.",
             headers(("Location" = String, description = "The page of the site to show next")),
         ),
         (
@@ -645,7 +660,101 @@ async fn remove_comment(
         return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
     };
     let Form(form) = form?;
-    removing::remove(&state.pool, member.id(), number, &form).await
+    removing::remove(&state.pool, &member, number, &form).await
+}
+
+/// One page of the Comments the logged-in Member wrote, under Posts of both kinds, Replies included,
+/// newest first, 20 to a page. Nobody else reads it.
+///
+/// Theirs are all there, a Hidden one and those under a Hidden Post included, so that they can remove
+/// them; of a Hidden Post somebody else posted nothing is told, not even which it is. A page past the
+/// last is not a `404`: it holds none, and `total` says how many there are. The read asks neither for
+/// consent to the Privacy notice in force nor for the absence of a block, as a removal does not.
+#[utoipa::path(
+    get,
+    path = "/me/comments",
+    tag = "comments",
+    operation_id = "readOwnComments",
+    security(("sessionCookie" = [])),
+    params(CommentPageParams),
+    responses(
+        (status = OK, description = "The page of the list", body = Page<OwnCommentResponse>),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = UNAUTHORIZED,
+            description = "Nobody is logged in",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read_own_comments(
+    State(state): State<AppState>,
+    CurrentMember(member): CurrentMember,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
+) -> Result<Json<Page<OwnCommentResponse>>, AppError> {
+    let page = page_asked_for(params)?;
+    let comments = own_comments::page_of(&state.pool, member.id(), page).await?;
+    Ok(Json(comments))
+}
+
+/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
+/// that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
+/// nowhere else.
+#[utoipa::path(
+    get,
+    path = "/me/comments/{number}",
+    tag = "comments",
+    operation_id = "readOwnComment",
+    security(("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    responses(
+        (status = OK, description = "The Comment", body = OwnCommentResponse),
+        (
+            status = UNAUTHORIZED,
+            description = "Nobody is logged in",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Comment the Member wrote has this number, or it is not a number at \
+                           all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read_own_comment(
+    State(state): State<AppState>,
+    CurrentMember(member): CurrentMember,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Json<OwnCommentResponse>, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    let comment = own_comments::numbered(&state.pool, member.id(), number)
+        .await?
+        .ok_or(AppError::NoComment)?;
+    Ok(Json(comment))
 }
 
 /// What the forms at the end of the thread of a **Post** of either kind share.
@@ -664,7 +773,7 @@ async fn write_under(
 }
 
 fn page_asked_for(
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<PageRequest, AppError> {
     let Query(params) = params?;
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)

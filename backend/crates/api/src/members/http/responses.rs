@@ -37,17 +37,23 @@ pub struct CurrentMemberResponse {
     /// counted: what their own **Public page** counts to them.
     #[schema(minimum = 0)]
     pub solution_count: i64,
+    /// How many **Comments** they wrote are on the site, **Replies** included, from 0, their
+    /// **Hidden** ones and those under a **Hidden** **Post** counted: what their own list holds.
+    #[schema(minimum = 0)]
+    pub comment_count: i64,
 }
 
 impl CurrentMemberResponse {
     /// `member` with what the entity does not hold: the address of their email **Login**, their
-    /// **Avatar**, whether they may set one now and how many **Solutions** they posted.
+    /// **Avatar**, whether they may set one now, how many **Solutions** they posted and how many
+    /// **Comments** they wrote.
     pub fn new(
         member: &Member,
         email: String,
         avatar: Option<&AvatarKey>,
         avatar_setting: AvatarSettingResponse,
         solution_count: i64,
+        comment_count: i64,
     ) -> Self {
         Self {
             username: member.username().as_typed().to_owned(),
@@ -58,6 +64,7 @@ impl CurrentMemberResponse {
             avatar_key: avatar.map(|key| key.as_str().to_owned()),
             avatar_setting,
             solution_count,
+            comment_count,
         }
     }
 }

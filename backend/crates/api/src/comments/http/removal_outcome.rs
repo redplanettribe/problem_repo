@@ -5,11 +5,10 @@
 
 use axum::response::Response;
 
-use super::address::{THREAD, comment_number_path};
-use super::outcome_codes::CommentNoticeCode;
+use super::address::{THREAD, comment_number_path, own_comments_path};
+use super::outcome_codes::{CommentNoticeCode, OwnCommentsPageNotice};
 use super::writing_outcome::ThreadPageAddress;
-use crate::http::redirect::see_other;
-use crate::http::site_pages::HOME_PAGE;
+use crate::http::redirect::{see_other, see_other_with_code};
 
 /// To the thread the **Comment** was removed from, on `page`, whose head says that it was: now, or by
 /// an earlier press.
@@ -20,10 +19,10 @@ pub fn removed_from(page: &ThreadPageAddress) -> Response {
     ))
 }
 
-/// To the home page: the **Comment** was removed, and the **Member** sees no thread to go back to, as
-/// when somebody else's **Post** was **Hidden** meanwhile.
-pub fn removed_with_no_thread() -> Response {
-    see_other(HOME_PAGE.to_owned())
+/// To page `page` of the **Member's** own list, which says that the **Comment** was removed, as the thread
+/// does.
+pub fn removed_from_the_list(page: i64) -> Response {
+    see_other_with_code(&own_comments_path(page), OwnCommentsPageNotice::Removed)
 }
 
 /// To the `404` page: the **Member** posted no **Comment** with the number.

@@ -15,7 +15,7 @@ use super::read_models::{
 };
 use crate::comments;
 use crate::problems::{
-    self, CategoryReadModel, ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX,
+    self, CategoryReadModel, ListNarrowing, ListOrder, PostTitleReadModel, SIMILAR_PROBLEMS_MAX,
     SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
 };
 
@@ -284,6 +284,24 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// The titles of the **Solutions** with the ids in `ids` that `reader` sees, in no order: one they do not see
+/// is left out.
+pub async fn titles_of(
+    pool: &PgPool,
+    ids: &[Uuid],
+    reader: Option<MemberId>,
+) -> Result<Vec<PostTitleReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_solutions!(to reader, query_as!(
+        PostTitleReadModel,
+        r#"SELECT id, number, name AS title, hidden_at IS NOT NULL AS "hidden!""#,
+        "AND id = ANY($2)",
+        ids,
+    ))
+    .fetch_all(pool)
     .await
 }
 

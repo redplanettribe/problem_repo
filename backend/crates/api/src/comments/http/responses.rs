@@ -7,12 +7,13 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::comments::infrastructure::{
-    CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
-    ThreadPlaceReadModel,
+    CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
+    ThreadCountReadModel, ThreadPlaceReadModel,
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
+use crate::problems::PostTitleReadModel;
 
 /// One page of the thread of a **Post**: the **Comments** under it, oldest first.
 // Named `ThreadPage` in the API contract.
@@ -346,6 +347,72 @@ impl CommentedPostResponse {
             kind: post.kind.into(),
             number: post.number,
             slug: text::slug(title),
+        }
+    }
+}
+
+/// A **Comment**, a **Reply** or not, as the **Member** it was **posted by** finds it on their own list.
+// Named `OwnComment` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnComment)]
+pub struct OwnCommentResponse {
+    /// Its public number, from 1.
+    #[schema(minimum = 1)]
+    pub number: i64,
+    /// The **Post** it is under; null while that is **Hidden** and somebody else posted it. The
+    /// **Member** may still remove the **Comment** then, and not edit it.
+    #[schema(required = true)]
+    pub post: Option<OwnCommentPostResponse>,
+    /// When it was written. RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub written_at: OffsetDateTime,
+    /// Whether it is **Hidden** itself, whatever its **Post** is: its **Member** may remove it, and
+    /// not edit it.
+    pub hidden: bool,
+    /// How many **Replies** under it the **Member** reads, from 0, which stay when it is removed.
+    #[schema(minimum = 0)]
+    pub reply_count: i64,
+    /// Its text split into pieces, as `Comment` carries it.
+    pub text: Vec<TextPieceResponse>,
+}
+
+impl OwnCommentResponse {
+    /// `comment`, under `post` when its **Member** sees that.
+    pub fn new(comment: &OwnCommentReadModel, post: Option<&PostTitleReadModel>) -> Self {
+        let kind = comment.post.kind;
+        Self {
+            number: comment.number,
+            post: post.map(|post| OwnCommentPostResponse::new(kind, post)),
+            written_at: comment.written_at,
+            hidden: comment.hidden,
+            reply_count: comment.reply_count,
+            text: pieces_of(&comment.text),
+        }
+    }
+}
+
+/// The **Post** one of a **Member's** own **Comments** is under, which they see.
+// Named `OwnCommentPost` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnCommentPost)]
+pub struct OwnCommentPostResponse {
+    #[serde(flatten)]
+    pub post: CommentedPostResponse,
+    /// The title of the **Problem** or the name of the **Solution**.
+    pub title: String,
+    /// Whether it is **Hidden**: true only when the **Member** posted it too.
+    pub hidden: bool,
+}
+
+impl OwnCommentPostResponse {
+    fn new(kind: PostKind, post: &PostTitleReadModel) -> Self {
+        let number = post.number;
+        Self {
+            post: CommentedPostResponse::new(PostNumber { kind, number }, &post.title),
+            title: post.title.clone(),
+            hidden: post.hidden,
         }
     }
 }

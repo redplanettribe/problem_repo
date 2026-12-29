@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::comment_repository::{post_columns, post_numbered};
 use super::read_models::{
-    CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
-    ThreadPlaceReadModel,
+    CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
+    ThreadCountReadModel, ThreadPlaceReadModel,
 };
 
 /// Runs a sqlx macro over the rows a thread shows a reader: the one place that decides which those
@@ -246,6 +246,81 @@ pub async fn count_before(
     ))
     .fetch_one(pool)
     .await
+}
+
+/// At most `limit` of the **Comments** that `member` wrote, **Replies** and **Hidden** ones included,
+/// after skipping `offset`, newest first by number.
+///
+/// Whether they still see the **Post** of each is to be asked of the feature that owns it.
+pub async fn posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<OwnCommentReadModel>, sqlx::Error> {
+    own_comments(pool, member, None, limit, offset).await
+}
+
+/// The **Comment** numbered `number` as [`posted_by_member`] reads it, or `None` when `member` posted
+/// none with it.
+pub async fn own_comment(
+    pool: &PgPool,
+    member: MemberId,
+    number: i64,
+) -> Result<Option<OwnCommentReadModel>, sqlx::Error> {
+    let mut found = own_comments(pool, member, Some(number), 1, 0).await?;
+    Ok(found.pop())
+}
+
+/// How many **Comments** `member` wrote, across every page of [`posted_by_member`].
+pub async fn count_posted_by_member(pool: &PgPool, member: MemberId) -> Result<i64, sqlx::Error> {
+    visible_comments!(to Some(member.as_uuid()), query_scalar!(
+        r#"SELECT count(*) AS "total!""#,
+        "AND seen.readable AND comments.posted_by = $1",
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// What [`posted_by_member`] reads, only the one numbered `number` when there is a number.
+async fn own_comments(
+    pool: &PgPool,
+    member: MemberId,
+    number: Option<i64>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<OwnCommentReadModel>, sqlx::Error> {
+    let rows = visible_comments!(to Some(member.as_uuid()), query!(
+        r#"SELECT comments.number, comments.problem_id, comments.solution_id,
+            comments.written_at AS "written_at!", comments.text AS "text!",
+            comments.hidden_at IS NOT NULL AS "hidden!",
+            (SELECT count(*) FROM comments AS reply
+              WHERE reply.replies_to = comments.id
+                AND (reply.hidden_at IS NULL OR reply.posted_by = $1)) AS "reply_count!""#,
+        "AND seen.readable AND comments.posted_by = $1
+         AND ($2::bigint IS NULL OR comments.number = $2)
+         ORDER BY comments.number DESC LIMIT $3 OFFSET $4",
+        number,
+        limit,
+        offset,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let problem = row.problem_id.map(PostId::problem);
+            Some(OwnCommentReadModel {
+                number: row.number,
+                // Exactly one of the two is there, as the table's check asks.
+                post: problem.or(row.solution_id.map(PostId::solution))?,
+                written_at: row.written_at,
+                text: row.text,
+                hidden: row.hidden,
+                reply_count: row.reply_count,
+            })
+        })
+        .collect())
 }
 
 /// The places of `rows` directly under their **Post**, each with its **Replies**, both in the order
