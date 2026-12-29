@@ -963,6 +963,29 @@ fn member_block_with_an_option_it_does_not_know_is_refused() {
 }
 
 #[test]
+fn member_leave_with_an_option_it_does_not_know_is_refused_before_it_connects_to_anything() {
+    for options in [
+        &["--remove-comment"][..],
+        &["--remove-comments", "--remove-comments"],
+        &["--remove-comments", "yes"],
+    ] {
+        let arguments = [&["member", "leave", "--username", "ana"][..], options].concat();
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success());
+        let log = log_of(&output);
+        assert!(
+            log.contains("unknown `member leave` option"),
+            "{options:?}: {log}"
+        );
+        assert!(
+            log.contains("|member leave --username <name> [--remove-comments]|"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
 fn a_member_block_without_a_reason_is_refused() {
     let output = backend(&["member", "block", "--username", "ana"], &[]);
 
@@ -987,6 +1010,79 @@ fn a_member_command_it_does_not_know_is_refused_with_a_usage_that_names_remove_v
             "{log}"
         );
     }
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn member_leave_removes_the_comments_when_asked_and_member_departures_says_of_which_leave(
+    pool: PgPool,
+) {
+    let database_url = pool.connect_options().to_url_lossy().to_string();
+    let mut env = vec![
+        ("DATABASE_URL", database_url.as_str()),
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        BLOCK_LIST_KEY,
+    ];
+    env.extend(DIRECTORY_STORE);
+    let run = |arguments: &[&str]| {
+        let output = backend(arguments, &env);
+        let log = log_of(&output);
+        assert!(output.status.success(), "{log}");
+        log
+    };
+    let written_by = async |name: &str| -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM comments JOIN members ON members.id = posted_by
+             WHERE username = $1",
+        )
+        .bind(name)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let by_nobody = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM comments WHERE posted_by IS NULL AND text IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let recorded = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM removed_comments")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let (vecinas, tenderas) = (written_by("vecina").await, written_by("tendera").await);
+    assert!(vecinas > 0 && tenderas > 0);
+    let (nobodys, records) = (by_nobody().await, recorded().await);
+
+    let removing = run(&[
+        "member",
+        "leave",
+        "--username",
+        "vecina",
+        "--remove-comments",
+    ]);
+    assert_eq!(by_nobody().await, nobodys);
+    assert_eq!(recorded().await, records + vecinas);
+    let staying = run(&["member", "leave", "--username", "tendera"]);
+    assert_eq!(by_nobody().await, nobodys + tenderas);
+    assert_eq!(recorded().await, records + vecinas);
+
+    for (log, name, removed) in [(removing, "vecina", true), (staying, "tendera", false)] {
+        assert!(log.contains("the Member left the site"), "{log}");
+        let choice = format!(r#""comments_removed":{removed}"#);
+        assert!(log.contains(&choice), "{log}");
+        assert!(!log.contains(name), "{log}");
+    }
+    let list = run(&["member", "departures"]);
+    let words: Vec<_> = list.lines().map(|line| line.split(' ').nth(2)).collect();
+    assert_eq!(words, [Some("comments"), None], "{list}");
 }
 
 #[sqlx::test(

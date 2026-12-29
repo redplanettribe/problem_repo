@@ -10,7 +10,10 @@
 
 mod common;
 
-use api::{MemberCommandError, StoreAdapter, leave_by_username, remove_avatar_by_username};
+use api::{
+    CommentsOnLeaving, MemberCommandError, StoreAdapter, leave_by_username,
+    remove_avatar_by_username,
+};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -516,9 +519,15 @@ async fn a_member_the_operator_makes_leave_loses_their_avatar_too(pool: PgPool) 
     let key = avatar_key(&site, &ana).await;
 
     let store = StoreAdapter::Memory(site.images.clone());
-    let left = leave_by_username(&pool, &store, &common::block_list_key(), "ana")
-        .await
-        .unwrap();
+    let left = leave_by_username(
+        &pool,
+        &store,
+        &common::block_list_key(),
+        "ana",
+        CommentsOnLeaving::Stay,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, Some(ana.member.id()));
     assert_eq!(fetch(&site, &key).await.status, StatusCode::NOT_FOUND);

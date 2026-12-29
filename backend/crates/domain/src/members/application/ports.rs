@@ -1,8 +1,8 @@
 use time::OffsetDateTime;
 
 use crate::members::{
-    AvatarKey, Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member,
-    MemberId, Session, SessionTokenHash,
+    AvatarKey, Block, CommentsOnLeaving, EmailAddress, LoginAttempt, LoginAttemptTokenHash,
+    LoginCode, Member, MemberId, Session, SessionTokenHash,
 };
 use crate::problems::{CapReached, CapsInForce, Hiding, PostKind, PostingCap};
 use crate::reports::{Report, ReportCap, Reported};
@@ -234,11 +234,16 @@ pub trait MemberRepository {
     /// the block's reason and date, kept so that it names no address and no **Member**
     /// (ADR 0020): someone who comes back through it is Blocked again.
     ///
+    /// Their **Comments** stay too, posted by nobody, or, when `comments` says so, every one is
+    /// **Removed** in the same step, **Hidden** ones and those under a **Hidden** Post included,
+    /// and leaves what a removal leaves (ADR 0022). The departure is recorded with that choice.
+    ///
     /// Their **Avatar** goes with their row; the [`ErasedMember`] answered names its key, so
     /// that its object is deleted once the erasure is stored.
     async fn erase(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<Option<ErasedMember>, RepositoryError>;
 
@@ -253,6 +258,7 @@ pub trait MemberRepository {
     async fn erase_again(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
 

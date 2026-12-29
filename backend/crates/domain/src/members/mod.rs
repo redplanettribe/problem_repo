@@ -16,7 +16,7 @@ mod username;
 
 pub use avatar::AvatarKey;
 pub use block::{Block, BlockError};
-pub use departure::Departure;
+pub use departure::{CommentsOnLeaving, Departure};
 pub use email_address::{EmailAddress, InvalidEmailAddress};
 pub use login_attempt::{LoginAttempt, LoginAttemptTokenHash};
 pub use login_code::{LoginCode, LoginCodeHash};

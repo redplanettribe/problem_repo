@@ -32,6 +32,8 @@ pub use comments::{
     list_comment_removals, reapply_comment_removals, remove_comment_by_number,
     unhide_comment_by_number,
 };
+// What `member leave` is told of the Comments, for `server`, which does not depend on `domain`.
+pub use domain::members::CommentsOnLeaving;
 // Which kind of Post a command is about, for `server`, which does not depend on `domain`.
 pub use domain::problems::PostKind;
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};

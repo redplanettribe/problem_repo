@@ -11,6 +11,7 @@
 
 mod common;
 
+use api::CommentsOnLeaving;
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
@@ -507,6 +508,7 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
         &common::empty_store(),
         &common::block_list_key(),
         "Peña",
+        CommentsOnLeaving::Stay,
     )
     .await
     .unwrap();
@@ -527,6 +529,7 @@ async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accent
         &common::empty_store(),
         &common::block_list_key(),
         "PENA",
+        CommentsOnLeaving::Stay,
     )
     .await
     .unwrap();
@@ -545,6 +548,7 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
         &common::empty_store(),
         &common::block_list_key(),
         "josefa",
+        CommentsOnLeaving::Stay,
     )
     .await
     .unwrap();
@@ -562,6 +566,7 @@ async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
         &common::empty_store(),
         &common::block_list_key(),
         "José",
+        CommentsOnLeaving::Stay,
     )
     .await
     .unwrap();
@@ -570,6 +575,7 @@ async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
         &common::empty_store(),
         &common::block_list_key(),
         "José",
+        CommentsOnLeaving::Stay,
     )
     .await
     .unwrap();
@@ -972,4 +978,22 @@ async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(p
     assert!(first.starts_with(&format!("{earlier} 20")), "{first}");
     assert!(second.starts_with(&format!("{later} 20")), "{second}");
     assert!(list.ends_with('\n'));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_departures_list_with_a_third_word_it_does_not_know_changes_nothing(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let before = rows_in(&pool, &TABLES).await;
+    let left = format!("{} 2026-12-02T11:30:00Z", jose.member.id());
+
+    for unreadable in ["posts", "Comments", "comments comments", " comments"] {
+        let list = format!("{left} {unreadable}\n");
+        let refused = api::reapply_leaves(&pool, &common::block_list_key(), &list).await;
+        assert!(
+            matches!(refused, Err(api::ReapplyLeavesError::UnreadableLine(1))),
+            "{unreadable:?}"
+        );
+    }
+
+    assert_eq!(rows_in(&pool, &TABLES).await, before);
 }

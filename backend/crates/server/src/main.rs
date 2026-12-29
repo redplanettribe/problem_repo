@@ -1,6 +1,6 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
 //! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
-//! every hour, the cleanup (ADR 0011). `backend member leave --username <name>` is the
+//! every hour, the cleanup (ADR 0011). `backend member leave --username <name> [--remove-comments]` is the
 //! Operator's command for a **Member** who asks by email to leave the site, and
 //! `backend member departures` and `backend member reapply-leaves` are the two the Operator
 //! runs around the restore of a database backup (ADR 0017). `backend operator email-test`
@@ -34,24 +34,25 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AddressingToStop, AppState, BlockListKey, CommentRemovals, CommentToHide, CommentToRemove,
-    CommentToUnhide, Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat,
-    LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, PostKind, PostToHide,
-    ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter, TagToMerge, allow_tag_by_name,
-    block_by_username, check_schema, clean_up, comment_removals_since, hide_comment_by_number,
-    hide_post_by_number, init_logging, leave_by_username, list_comment_removals, list_departures,
-    list_removals, list_reports, list_solution_removals, merge_tag_by_name, post_number_given,
-    problem_removals_since, reapply_comment_removals, reapply_leaves, reapply_removals,
-    reapply_solution_removals, reconcile_images, refuse_tag_by_name, remove_avatar_by_username,
-    remove_comment_by_number, remove_image_by_key, remove_problem_by_number,
-    remove_solution_by_number, remove_votes_by_username, report_list_since, router,
-    send_operator_email_test, solution_removals_since, stop_addressing, tag_given,
-    unblock_by_username, unblock_login_by_email, unhide_comment_by_number, unhide_post_by_number,
+    CommentToUnhide, CommentsOnLeaving, Config, HostsAdapter, ImageToRemove, JpegCleaner,
+    LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, PostKind,
+    PostToHide, ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter, TagToMerge,
+    allow_tag_by_name, block_by_username, check_schema, clean_up, comment_removals_since,
+    hide_comment_by_number, hide_post_by_number, init_logging, leave_by_username,
+    list_comment_removals, list_departures, list_removals, list_reports, list_solution_removals,
+    merge_tag_by_name, post_number_given, problem_removals_since, reapply_comment_removals,
+    reapply_leaves, reapply_removals, reapply_solution_removals, reconcile_images,
+    refuse_tag_by_name, remove_avatar_by_username, remove_comment_by_number, remove_image_by_key,
+    remove_problem_by_number, remove_solution_by_number, remove_votes_by_username,
+    report_list_since, router, send_operator_email_test, solution_removals_since, stop_addressing,
+    tag_given, unblock_by_username, unblock_login_by_email, unhide_comment_by_number,
+    unhide_post_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
+const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name> [--remove-comments]\
     |member departures|member reapply-leaves\
     |member block --username <name> --reason <category> [--until <date>] [--hide-posts]\
     |member unblock --username <name>|member remove-votes --username <name>\
@@ -88,7 +89,9 @@ async fn main() -> anyhow::Result<ExitCode> {
     let result = match arguments.as_slice() {
         ["migrate", ..] => migrate().await,
         ["serve", ..] => serve().await,
-        ["member", "leave", "--username", username] => member_leave(username).await,
+        ["member", "leave", "--username", username, options @ ..] => {
+            member_leave(username, options).await
+        }
         ["member", "departures"] => member_departures().await,
         ["member", "reapply-leaves"] => member_reapply_leaves().await,
         [
@@ -202,17 +205,29 @@ async fn migrate() -> anyhow::Result<()> {
 /// Makes the **Member** known by `username` leave the site, then exits: the same erasure as
 /// the "Sí, dejar el sitio" button, for a Member who cannot log in and asked by email.
 ///
-/// Their **Avatar** goes with them, its object deleted from the store `IMAGE_STORE` names.
+/// Their **Avatar** goes with them, its object deleted from the store `IMAGE_STORE` names. With
+/// `--remove-comments` every **Comment** of theirs is **Removed** too, as with the box of the page;
+/// without, they stay, posted by nobody. An option it does not know is refused before it connects:
+/// once the Member is gone, the choice cannot be made again.
 ///
-/// The log line carries the id the Member had and never the name: the id is what the
-/// Operator's log of the request keeps (ADR 0017).
-async fn member_leave(username: &str) -> anyhow::Result<()> {
+/// The log line carries the id the Member had, never the name, and whether their **Comments** were
+/// removed: what the Operator's log of the request keeps (ADR 0017).
+async fn member_leave(username: &str, options: &[&str]) -> anyhow::Result<()> {
+    let comments = match options {
+        [] => CommentsOnLeaving::Stay,
+        ["--remove-comments"] => CommentsOnLeaving::Remove,
+        _ => return Err(anyhow!("unknown `member leave` option; {USAGE}")),
+    };
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, block_list_key) = operator_pool().await?;
-    let left = leave_by_username(&pool, &store, &block_list_key, username).await?;
+    let left = leave_by_username(&pool, &store, &block_list_key, username, comments).await?;
     pool.close().await;
     let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
-    tracing::info!(%member_id, "the Member left the site");
+    tracing::info!(
+        %member_id,
+        comments_removed = comments.are_removed(),
+        "the Member left the site"
+    );
     Ok(())
 }
 

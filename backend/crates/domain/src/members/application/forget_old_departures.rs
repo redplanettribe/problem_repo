@@ -29,10 +29,11 @@ mod tests {
 
     use super::super::fakes::{InMemoryMembers, NOW, member};
     use super::*;
+    use crate::members::CommentsOnLeaving::Stay;
 
     /// The record that the **Member** numbered `id` left `ago` before [`NOW`].
     fn departed(id: u128, ago: Duration) -> Departure {
-        Departure::record(member(id, "ana").id(), NOW - ago)
+        Departure::record(member(id, "ana").id(), Stay, NOW - ago)
     }
 
     #[test]

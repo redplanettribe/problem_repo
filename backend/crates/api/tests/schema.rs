@@ -3421,6 +3421,67 @@ async fn a_member_erased_by_the_release_before_comments_leaves_theirs_posted_by_
     assert_eq!(removed, [false], "that release never removes them");
 }
 
+// The release that laid the groundwork for Comments, which records no choice about them (spec #480,
+// "Rollback").
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_first_release_with_comments_leaves_theirs_posted_by_nobody(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    record_comment_removal(&pool, 7, "problem").await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "SELECT FROM problems
+         WHERE posted_by = $1::uuid
+            OR id IN (SELECT problem_id FROM comments WHERE posted_by = $1::uuid)
+         ORDER BY number FOR NO KEY UPDATE",
+        "SELECT FROM solutions
+         WHERE posted_by = $1::uuid
+            OR id IN (SELECT solution_id FROM comments WHERE posted_by = $1::uuid)
+         ORDER BY number FOR NO KEY UPDATE",
+        "SELECT FROM comments WHERE posted_by = $1::uuid ORDER BY number FOR UPDATE",
+        "UPDATE comments SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_comments SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE solutions SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM solution_votes WHERE member_id = $1::uuid",
+        "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1::uuid",
+        "DELETE FROM address_statements WHERE member_id = $1::uuid",
+        "DELETE FROM repository_checks WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO retired_usernames (username_folded)
+         SELECT 'vecina' WHERE $1::uuid IS NOT NULL ON CONFLICT DO NOTHING",
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1::uuid, now())",
+        // Its `reapply-leaves`, for a leave the database holds already.
+        "INSERT INTO departures (member_id, departed_at)
+         SELECT $1::uuid, now()
+         WHERE NOT EXISTS (SELECT FROM departures WHERE member_id = $1::uuid)",
+    ] {
+        run(&mut transaction, older_write, MEMBER).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "members").await, 0);
+    let (there, named): (i64, i64) =
+        sqlx::query_as("SELECT count(text), count(posted_by) FROM comments")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((there, named), (3, 0));
+    let removed: Vec<bool> = sqlx::query_scalar("SELECT comments_removed FROM departures")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(removed, [false], "that release never removes them");
+}
+
 /// The destinations of a login on the way to commenting (spec #480, "Writing").
 const COMMENT_DESTINATIONS: [&str; 6] = [
     "problema-12-comentar",

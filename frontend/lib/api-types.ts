@@ -561,7 +561,9 @@ export interface paths {
          *     on every device, and every login attempt, Pending login and record of a sent Login code
          *     for their address are deleted; their Username is retired, so nobody can take it again,
          *     and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-         *     its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
+         *     its object is deleted from the store. Their Comments stay, posted by nobody, or, with the box
+         *     `remove_comments` ticked, every one is Removed in the same transaction, those under a Hidden
+         *     Post included, as if they had removed each; the departure records the choice. `Location` is then the home page, `/`, with an `aviso` of
          *     `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
          */
         post: operations["leaveTheSite"];
@@ -2348,6 +2350,14 @@ export interface components {
          *     **Solution's** are one page over two kinds of post, so they have one set.
          */
         ImagePageError: components["schemas"]["ImageDescriptionCode"] | components["schemas"]["PictureCode"] | components["schemas"]["ImageCapCode"];
+        /** @description What the form on `/perfil/dejar` posts to leave the site. */
+        LeaveForm: {
+            /**
+             * @description The box "Eliminar también mis comentarios": present, with any value, when it is ticked, as
+             *     a browser posts a checkbox. Without it the Member's Comments stay, posted by nobody.
+             */
+            remove_comments?: string | null;
+        };
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
             version: string;
@@ -4817,7 +4827,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["LeaveForm"];
+            };
+        };
         responses: {
             /** @description The Member left the site, both cookies are cleared and `Location` is the home page with an `aviso`; or nobody is logged in, and `Location` is `/entrar`. */
             303: {
@@ -4829,6 +4843,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
             /** @description The request did not come from the site itself */
             403: {

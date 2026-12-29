@@ -63,6 +63,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
 | `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted, their **Comments** included |
+| `backend member leave --username <name> [--remove-comments]` | [Makes a **Member** who asked by email leave the site](#a-member-who-asks-by-email-to-leave-the-site), and removes all their **Comments** when they asked for it; it cannot be taken back |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems** and on **Solutions** |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
@@ -621,15 +622,21 @@ A **Member** who can log in leaves the site themselves, from their profile page.
 One who cannot, because they lost their mailbox, writes to the Operator, who runs this in the production container, whose environment already has what the command needs:
 
 ```sh
-backend member leave --username <name>
+backend member leave --username <name> [--remove-comments]
 ```
 
 It runs the same erasure as the "Sí, dejar el sitio" button ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)), all of it or nothing, and logs the id the Member had.
 The name is matched as the site matches one, so its capitals and accents do not matter.
 When no Member has that Username it changes nothing and exits with a failure.
-What they posted stays without their name, their **Comments** included, and only a maintainer can remove one of those afterwards, with [`backend comment remove`](#a-request-to-remove-a-comment).
+What they posted stays without their name, their **Comments** included, unless `--remove-comments` is given.
+That option does what the box "Eliminar también mis comentarios" of the page does: every **Comment** of theirs is **Removed** with them, those under a **Hidden** post included, each leaving the record that [removing one](#a-request-to-remove-a-comment) leaves, and the **Replies** of other **Members** stay under "Comentario eliminado".
 
-Record the request in the Operator's log with the date received, the right asked for, the date answered, the outcome and that id; never the email address or the Username.
+The page asks everyone who has **Comments**, so ask too: before running the command, answer the email saying that their **Comments** stay without their name unless they want them all removed, and that afterwards only the site's team can remove one.
+Give `--remove-comments` only when they say so, since a **Removed** **Comment** does not come back; when they do not answer that, leave without it, as the box is unticked.
+Afterwards nothing says which **Comments** were theirs, so the choice cannot be made later: a maintainer can only remove one at a time, with [`backend comment remove`](#a-request-to-remove-a-comment), by the number whoever asks gives.
+An option it cannot read stops the command before it changes anything.
+
+Record the request in the Operator's log with the date received, the right asked for, whether their **Comments** were removed, the date answered, the outcome and that id; never the email address or the Username.
 
 ## Restoring a database backup
 
@@ -648,9 +655,9 @@ Every command below runs in the production container, like the one above.
    backend member departures
    ```
 
-   It prints one line per departure that still holds the id the Member had: the id, a space, and when they left.
+   It prints one line per departure that still holds the id the Member had: the id, a space, and when they left, and then, when they had their **Comments** removed, a space and the word `comments`.
    Copy the output to a file outside the database and outside the container, which a restart empties.
-   The logs share that output, so check that every line of the file is an id and a time and remove any that is not.
+   The logs share that output, so check that every line of the file is an id and a time, with or without `comments`, and remove any that is not.
    A Member who leaves between this step and the restore is not in the list, and the restore brings them back.
    An empty output means nobody left in the last 8 days, and then steps 5 and 6 have nothing to do.
 2. Save the three removals lists, from the day the backup was taken or any day before it:
@@ -679,9 +686,9 @@ Every command below runs in the production container, like the one above.
 
    Where no file can be brought into the container, run it without the redirection, paste the list and end the input with Ctrl-D.
    Each Member in the list whom the backup brought back is erased as leaving erased them, a **Login** the backup holds as **Blocked** joining the block list again, and each departure the backup did not hold is recorded again with the time the Member left.
-   Their **Comments** stay, **posted by** nobody, as leaving left them.
+   Their **Comments** stay, **posted by** nobody, or, on a line that ends in `comments`, are **Removed** again, as leaving left them; a line without the word, as every one saved by an older release is, lets them stay.
    The log line says how many departures were listed and how many Members were erased again.
-   A line that is not an id and a time stops the command before it changes anything, and the error names the line.
+   A line that is not an id and a time, with or without `comments`, stops the command before it changes anything, and the error names the line.
    Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.
 6. Run step 5 a second time and check that it reports no Member erased again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
@@ -720,11 +727,12 @@ Every command below runs in the production container, like the one above.
 What this cannot repair:
 
 - If the database could not be read before the restore, there are no lists.
-  Write the departures list by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
+  Write the departures list by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`, and a space and `comments` after it when their **Comments** were removed.
   List no leave older than 8 days: the backup already holds it, and its departure, which has forgotten the id, would be recorded a second time.
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
   Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove`, `backend solution remove` or `backend comment remove` each one the Operator knows of, such as those answering an emailed request.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
+- A **Comment** a maintainer removed after the backup, by a **Member** who then left with their **Comments** removed, is removed again in step 5 as the Member's own, so its record has the date of the leave and no reason, and step 7 skips it.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.
   Keeping backups longer means lengthening that window first.
 - A **Problem**, a **Solution** or a **Comment** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.

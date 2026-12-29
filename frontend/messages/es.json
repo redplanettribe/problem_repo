@@ -748,9 +748,10 @@
       "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
       "posts": "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.",
       "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. Publicaste <toProblems>{problems, plural, one {# problema} other {# problemas}}</toProblems> y <toSolutions>{solutions, plural, one {# solución} other {# soluciones}}</toSolutions>.",
-      "commentsToRemove": "Tus comentarios seguirán en el sitio, sin tu nombre, y después solo el equipo del sitio podrá eliminarlos. Si quieres eliminar alguno, hazlo antes de dejar el sitio. Escribiste <toComments>{comments, plural, one {# comentario} other {# comentarios}}</toComments>.",
+      "commentsToRemove": "Tus comentarios seguirán en el sitio, sin tu nombre, y después solo el equipo del sitio podrá eliminarlos. Si quieres eliminar solo algunos, hazlo antes de dejar el sitio; para eliminarlos todos, marca la casilla de abajo. Escribiste <toComments>{comments, plural, one {# comentario} other {# comentarios}}</toComments>.",
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
+    "removeComments": "Eliminar también mis comentarios",
     "confirm": "Sí, dejar el sitio",
     "stay": "No, quedarme",
     "declined": "Si no aceptas el nuevo aviso, no puedes seguir siendo Miembro.",

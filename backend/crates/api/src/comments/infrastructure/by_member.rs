@@ -1,6 +1,7 @@
 //! What happens to every **Comment** of a **Member** at once, within a transaction the Members
 //! feature owns: the block that hides them (ADR 0020), and the leave after which they are posted by
-//! nobody (ADR 0017).
+//! nobody (ADR 0017). A leave that removes them instead does it through `erasure`, between the locks
+//! taken here and forgetting who posted what is left.
 
 use domain::members::MemberId;
 use domain::problems::Hiding;

@@ -6,12 +6,12 @@
 //! does, and each helper that runs it says so.
 
 use api::{
-    CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemberCommandError, MemberToBlock,
-    PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository, SESSION_COOKIE,
-    SessionToken, block_by_username, insert_member, leave_by_username, login_cookie,
-    session_cookie,
+    CONSENT_VERSION, CommentsOnLeaving, LOGIN_COOKIE, LoginToken, MemberCommandError,
+    MemberToBlock, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
+    SESSION_COOKIE, SessionToken, block_by_username, insert_member, leave_by_username,
+    login_cookie, session_cookie,
 };
-use axum::http::{Method, header};
+use axum::http::header;
 use domain::members::application::{
     HiddenWithBlock, LoginAttemptRepository, MemberRepository, start_session,
 };
@@ -21,7 +21,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{
-    OnTheSite, TestResponse, assert_sent_to, block_list_key, empty_store, press, read, send,
+    OnTheSite, TestResponse, assert_sent_to, block_list_key, empty_store, press, read,
     set_login_destination,
 };
 
@@ -162,8 +162,17 @@ pub async fn block_hiding_posts(
 /// `member` leaves the site by what `backend member leave --username <the member's>` runs, for a
 /// test about what stays once they are gone.
 pub async fn leave_by_command(pool: &PgPool, member: &LoggedIn) {
+    run_leave(pool, member, CommentsOnLeaving::Stay).await;
+}
+
+/// The same with `--remove-comments`.
+pub async fn leave_removing_comments_by_command(pool: &PgPool, member: &LoggedIn) {
+    run_leave(pool, member, CommentsOnLeaving::Remove).await;
+}
+
+async fn run_leave(pool: &PgPool, member: &LoggedIn, comments: CommentsOnLeaving) {
     let username = member.member.username().as_typed();
-    let left = leave_by_username(pool, &empty_store(), &block_list_key(), username)
+    let left = leave_by_username(pool, &empty_store(), &block_list_key(), username, comments)
         .await
         .unwrap();
     assert!(left.is_some(), "{username} did not leave");
@@ -193,7 +202,11 @@ pub async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
 pub async fn with_departure(pool: &PgPool, ago: Duration) -> Uuid {
     let member_id = Uuid::now_v7();
     PgMemberRepository::new(pool, &block_list_key())
-        .erase_again(MemberId::new(member_id), OffsetDateTime::now_utc() - ago)
+        .erase_again(
+            MemberId::new(member_id),
+            CommentsOnLeaving::Stay,
+            OffsetDateTime::now_utc() - ago,
+        )
         .await
         .unwrap();
     member_id
@@ -368,16 +381,23 @@ fn cookie_header(set_cookie: &str, name: &str) -> String {
     pair.to_owned()
 }
 
-/// `member` leaves the site, in a request with no body and so no content type, which the API takes
-/// too. [`leave_by_the_form`] sends what the browser sends.
+/// `member` presses "Sí, dejar el sitio" with the box about their **Comments** unticked, for a test
+/// that reads the answer.
 pub async fn leave_the_site_as(on: &impl OnTheSite, member: &LoggedIn) -> TestResponse {
-    send(on, Method::POST, "/api/v1/me/leave", Some(&member.cookie)).await
+    press(on, "/api/v1/me/leave", "", Some(&member.cookie)).await
 }
 
-/// `member` presses "Sí, dejar el sitio", an empty form with a form's content type, unlike
-/// [`leave_the_site_as`], and lands on the farewell.
+/// `member` leaves as [`leave_the_site_as`] has them, and lands on the farewell.
 pub async fn leave_by_the_form(on: &impl OnTheSite, member: &LoggedIn) {
-    let left = press(on, "/api/v1/me/leave", "", Some(&member.cookie)).await;
+    let left = leave_the_site_as(on, member).await;
+    assert_sent_to(&left, "/?aviso=despedida");
+}
+
+/// `member` ticks "Eliminar también mis comentarios", presses "Sí, dejar el sitio" and lands on the
+/// farewell.
+pub async fn leave_removing_comments(on: &impl OnTheSite, member: &LoggedIn) {
+    let form = "remove_comments=on";
+    let left = press(on, "/api/v1/me/leave", form, Some(&member.cookie)).await;
     assert_sent_to(&left, "/?aviso=despedida");
 }
 

@@ -3,7 +3,7 @@ use domain::members::application::{
     UnblockLoginError, UnblockMemberError, block_member, block_member_hiding_posts, leave_the_site,
     reapply_leave, remove_avatar, unblock_login, unblock_member,
 };
-use domain::members::{EmailAddress, MemberId, Username};
+use domain::members::{CommentsOnLeaving, EmailAddress, MemberId, Username};
 use domain::problems::application::{RemoveVotesError, RemovedVotes, remove_votes};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
@@ -12,8 +12,8 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::infrastructure::{
-    BlockListKey, PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id,
-    member_with_username,
+    BlockListKey, ListedDeparture, PgMemberRepository, SenderAdapter,
+    departures_that_hold_a_member_id, member_with_username,
 };
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
@@ -45,7 +45,8 @@ pub async fn send_operator_email_test(sender: &SenderAdapter) -> Result<(), Send
 /// match its capitals or accents. Answers the id the Member had, which is what the
 /// Operator's log of the request keeps, or `None` when `username` is no Member's. A
 /// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`, and
-/// the object of their **Avatar** is deleted from `store`.
+/// the object of their **Avatar** is deleted from `store`. Their **Comments** stay or go as
+/// `comments` says (`--remove-comments`), as the box of the page does.
 ///
 /// # Errors
 ///
@@ -55,14 +56,21 @@ pub async fn leave_by_username(
     store: &StoreAdapter,
     block_list_key: &BlockListKey,
     username: &str,
+    comments: CommentsOnLeaving,
 ) -> Result<Option<MemberId>, OperatorCommandError> {
     let Some(member_id) = member_known_as(pool, username).await? else {
         return Ok(None);
     };
     let members = PgMemberRepository::new(pool, block_list_key);
-    let left = leave_the_site(&members, store, member_id, OffsetDateTime::now_utc())
-        .await
-        .map_err(|_| OperatorCommandError)?;
+    let left = leave_the_site(
+        &members,
+        store,
+        member_id,
+        comments,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .map_err(|_| OperatorCommandError)?;
     Ok(left.then_some(member_id))
 }
 
@@ -403,8 +411,13 @@ pub async fn unblock_login_by_email(
         })
 }
 
+/// The third word of a line of the departures list, when the leave removed the **Member's**
+/// **Comments**.
+const COMMENTS_REMOVED: &str = "comments";
+
 /// The departures list: every departure that still holds the id the **Member** had, one per
-/// line as `<Member id> <when they left, RFC 3339>`, from the earliest to the latest.
+/// line as `<Member id> <when they left, RFC 3339>`, and then `comments` when they had their
+/// **Comments** removed, from the earliest to the latest.
 ///
 /// The Operator saves it before restoring a database backup, and hands it to
 /// [`reapply_leaves`] afterwards (ADR 0017). It is read from the database that is about to be
@@ -421,12 +434,17 @@ pub async fn list_departures(pool: &PgPool) -> Result<String, OperatorCommandErr
             OperatorCommandError
         })?;
     let mut list = String::new();
-    for (member_id, departed_at) in departures {
-        let departed_at = departed_at.format(&Rfc3339).map_err(|error| {
+    for departure in departures {
+        let departed_at = departure.departed_at.format(&Rfc3339).map_err(|error| {
             tracing::error!(%error, "cannot write when a Member left");
             OperatorCommandError
         })?;
-        list.push_str(&format!("{member_id} {departed_at}\n"));
+        list.push_str(&format!("{} {departed_at}", departure.member_id));
+        if departure.comments.are_removed() {
+            list.push(' ');
+            list.push_str(COMMENTS_REMOVED);
+        }
+        list.push('\n');
     }
     Ok(list)
 }
@@ -444,9 +462,12 @@ pub struct LeavesReapplied {
 /// Why [`reapply_leaves`] could not finish.
 #[derive(Debug, thiserror::Error)]
 pub enum ReapplyLeavesError {
-    /// A line of the departures list is not a **Member** id, a space and an RFC 3339 time.
-    /// Nothing changed.
-    #[error("line {0} of the departures list is not a Member id and the time they left")]
+    /// A line of the departures list is not a **Member** id, a space and an RFC 3339 time, with
+    /// or without a space and `comments` after them. Nothing changed.
+    #[error(
+        "line {0} of the departures list is not a Member id and the time they left, with or \
+         without `comments`"
+    )]
     UnreadableLine(usize),
     /// The database refused. The leaves before the one that failed are applied; running the
     /// command again applies the rest.
@@ -458,7 +479,8 @@ pub enum ReapplyLeavesError {
 /// database backup was restored, so that the restore brings no erased **Member** back
 /// (ADR 0017).
 ///
-/// Each **Member** listed whom the backup holds is erased as leaving erased them, a
+/// Each **Member** listed whom the backup holds is erased as leaving erased them, their
+/// **Comments** **Removed** again when the line says so, a
 /// **Blocked** **Login** of theirs joining the block list again, and each
 /// departure the backup does not hold is recorded again with the time the Member left. A
 /// leave the restored database already holds is left alone, so running it twice changes
@@ -475,10 +497,15 @@ pub async fn reapply_leaves(
     let departures = read_departures(departures)?;
     let members = PgMemberRepository::new(pool, block_list_key);
     let mut erased_again = 0;
-    for &(member_id, departed_at) in &departures {
-        let erased = reapply_leave(&members, member_id, departed_at)
-            .await
-            .map_err(|_| OperatorCommandError)?;
+    for departure in &departures {
+        let erased = reapply_leave(
+            &members,
+            departure.member_id,
+            departure.comments,
+            departure.departed_at,
+        )
+        .await
+        .map_err(|_| OperatorCommandError)?;
         erased_again += usize::from(erased);
     }
     Ok(LeavesReapplied {
@@ -488,7 +515,7 @@ pub async fn reapply_leaves(
 }
 
 /// Every departure of the list, in its order.
-fn read_departures(list: &str) -> Result<Vec<(MemberId, OffsetDateTime)>, ReapplyLeavesError> {
+fn read_departures(list: &str) -> Result<Vec<ListedDeparture>, ReapplyLeavesError> {
     let lines = list.lines().enumerate();
     lines
         .filter(|(_, line)| !line.trim().is_empty())
@@ -498,10 +525,20 @@ fn read_departures(list: &str) -> Result<Vec<(MemberId, OffsetDateTime)>, Reappl
         .collect()
 }
 
-/// The departure a line of the list holds, or `None` when it is not one.
-fn read_departure(line: &str) -> Option<(MemberId, OffsetDateTime)> {
-    let (member_id, departed_at) = line.trim().split_once(' ')?;
-    let member_id = Uuid::try_parse(member_id).ok()?;
-    let departed_at = OffsetDateTime::parse(departed_at, &Rfc3339).ok()?;
-    Some((MemberId::new(member_id), departed_at))
+/// The departure a line of the list holds, or `None` when it is not one. A line of two words, as
+/// every one written before the choice was recorded, is a leave that let the **Comments** stay.
+fn read_departure(line: &str) -> Option<ListedDeparture> {
+    let words: Vec<&str> = line.trim().split(' ').collect();
+    let (member_id, departed_at, comments) = match words.as_slice() {
+        [member_id, departed_at] => (member_id, departed_at, CommentsOnLeaving::Stay),
+        [member_id, departed_at, COMMENTS_REMOVED] => {
+            (member_id, departed_at, CommentsOnLeaving::Remove)
+        }
+        _ => return None,
+    };
+    Some(ListedDeparture {
+        member_id: MemberId::new(Uuid::try_parse(member_id).ok()?),
+        departed_at: OffsetDateTime::parse(departed_at, &Rfc3339).ok()?,
+        comments,
+    })
 }

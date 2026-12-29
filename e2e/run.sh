@@ -1247,6 +1247,39 @@ E2E_COOKIES=()
 forget_commenters_codes
 pass
 
+check "a Member with no Comments reads nothing of them when leaving, and one with some reads how many, that they stay and an unticked box, and leaves with it ticked, which removes every one"
+log_in "${replier_email}"
+forget_commenters_codes
+open_page /perfil/dejar
+[[ "${E2E_BODY%%</main>*}" != *comentario* ]] || fail "/perfil/dejar speaks of Comments to a Member with none"
+look_within '<form class="form" action="/api/v1/me/leave" method="post">' '</form>' 'form "Sí, dejar el sitio"'
+read_form
+[[ -z "$(boxes remove_comments)" ]] || fail "/perfil/dejar offers the box to a Member with no Comments"
+# One Comment of theirs with one Reply, their own too, so that nothing of them is left in the thread.
+leaving_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problems.id, 'Me voy', members.id, now() FROM problems, members
+    WHERE problems.number = 1 AND username = 'e2h_${run}' RETURNING number" "writing a Comment of the Member who leaves")"
+leaving_reply="$(run_sql "INSERT INTO comments (id, problem_id, replies_to, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problem_id, id, 'Ya casi', posted_by, now() FROM comments
+    WHERE number = ${leaving_comment} RETURNING number" "writing a Reply of the Member who leaves")"
+open_page /perfil/dejar
+expect_page '<li>Tus comentarios seguirán en el sitio, sin tu nombre, y después solo el equipo del sitio podrá eliminarlos.' 'warning about the Comments'
+expect_page 'Escribiste <a href="/perfil/comentarios">2 comentarios</a>.</li>' 'count of 2 Comments, a link to the list'
+expect_page '<span>Eliminar también mis comentarios</span>' 'label of the box'
+look_within '<form class="form" action="/api/v1/me/leave" method="post">' '</form>' 'form "Sí, dejar el sitio"'
+read_form remove_comments
+[[ -z "$(boxes remove_comments ticked)" ]] || fail "the box about the Comments is ticked before anybody ticks it"
+tick remove_comments
+press
+expect_location '^/\?aviso=despedida$'
+follow
+expect_logged_out_header ""
+what_is_left="$(run_sql "SELECT (SELECT count(*) FROM comments WHERE number IN (${leaving_comment}, ${leaving_reply}))
+    || ' ' || (SELECT count(*) FROM removed_comments WHERE number IN (${leaving_comment}, ${leaving_reply}) AND posted_by IS NULL)" "looking for what is left of the Comments")"
+[[ "${what_is_left}" == "0 2" ]] || fail "of the 2 Comments, the rows and the records left are ${what_is_left}"
+E2E_COOKIES=()
+pass
+
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
 
 # vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;

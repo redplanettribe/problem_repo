@@ -91,6 +91,13 @@ export default async function LeavePage() {
           (ADR 0017). */}
       <form className="form" method="post" action={LEAVE_THE_SITE_PATH}>
         <ClearDraftsOnSubmit />
+        {/* Unticked: the Comments stay by default, so that conversations keep their sense (ADR 0017). */}
+        {member.commentCount > 0 && (
+          <label className="form-check">
+            <input type="checkbox" name="remove_comments" />
+            <span>{t("removeComments")}</span>
+          </label>
+        )}
         <button type="submit">{t("confirm")}</button>
       </form>
       <div className="form-links">

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT member_id AS \"member_id!\", departed_at FROM departures\n           WHERE member_id IS NOT NULL ORDER BY departed_at, member_id",
+  "query": "SELECT member_id AS \"member_id!\", departed_at, comments_removed FROM departures\n           WHERE member_id IS NOT NULL ORDER BY departed_at, member_id",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "departed_at"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "comments_removed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "departures",
+            "name": "comments_removed"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       true,
+      false,
       false
     ]
   },
-  "hash": "74efbdda1a2270bee580bd8b4cb6fbee1da56d8337caad236fa8bbff0fdf592f"
+  "hash": "26be9805f648e2a2cf439d09ec2f2d8d5cc34a4b5806b931b1dbb7a078440839"
 }

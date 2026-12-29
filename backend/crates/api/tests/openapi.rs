@@ -1297,12 +1297,19 @@ fn accepting_the_privacy_notice_takes_a_form_and_the_session_cookie_and_answers_
 }
 
 #[test]
-fn leaving_the_site_takes_the_session_cookie_without_needing_one_and_answers_with_a_redirect() {
+fn leaving_the_site_takes_a_form_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let leave = &document["paths"]["/api/v1/me/leave"]["post"];
 
+    assert_eq!(
+        leave["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/LeaveForm"
+    );
+    // The box is optional: unticked, the Comments stay.
+    let form = &document["components"]["schemas"]["LeaveForm"];
+    assert!(form["properties"]["remove_comments"].is_object());
+    assert!(form["required"].is_null());
     assert_eq!(leave["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(leave["requestBody"].is_null());
     assert!(leave["responses"]["303"].is_object());
     assert!(leave["responses"]["401"].is_null());
 }

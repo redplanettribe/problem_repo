@@ -1,4 +1,4 @@
-use domain::members::{AvatarKey, MemberId, Username};
+use domain::members::{AvatarKey, CommentsOnLeaving, MemberId, Username};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -20,24 +20,35 @@ pub async fn login_email(pool: &PgPool, member_id: MemberId) -> Result<String, s
     .await
 }
 
-/// Every departure that still holds the id the **Member** had, with when they left, from the
-/// earliest to the latest: the leaves that a restored database backup can undo (ADR 0017).
+/// A departure that still holds the id the **Member** had, as the departures list carries it.
+pub struct ListedDeparture {
+    pub member_id: MemberId,
+    pub departed_at: OffsetDateTime,
+    pub comments: CommentsOnLeaving,
+}
+
+/// Every departure that still holds the id the **Member** had, from the earliest to
+/// the latest: the leaves that a restored database backup can undo (ADR 0017).
 ///
 /// # Errors
 ///
 /// The database's failure.
 pub async fn departures_that_hold_a_member_id(
     pool: &PgPool,
-) -> Result<Vec<(MemberId, OffsetDateTime)>, sqlx::Error> {
+) -> Result<Vec<ListedDeparture>, sqlx::Error> {
     let departures = sqlx::query!(
-        r#"SELECT member_id AS "member_id!", departed_at FROM departures
+        r#"SELECT member_id AS "member_id!", departed_at, comments_removed FROM departures
            WHERE member_id IS NOT NULL ORDER BY departed_at, member_id"#,
     )
     .fetch_all(pool)
     .await?;
     Ok(departures
         .into_iter()
-        .map(|departure| (MemberId::new(departure.member_id), departure.departed_at))
+        .map(|departure| ListedDeparture {
+            member_id: MemberId::new(departure.member_id),
+            departed_at: departure.departed_at,
+            comments: CommentsOnLeaving::from_box(departure.comments_removed),
+        })
         .collect())
 }
 

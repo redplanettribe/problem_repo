@@ -55,6 +55,14 @@ pub struct ConsentForm {
     pub accepts_privacy_notice: Option<String>,
 }
 
+/// What the form on `/perfil/dejar` posts to leave the site.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LeaveForm {
+    /// The box "Eliminar también mis comentarios": present, with any value, when it is ticked, as
+    /// a browser posts a checkbox. Without it the Member's Comments stay, posted by nobody.
+    pub remove_comments: Option<String>,
+}
+
 /// The form on `/perfil` that sets the **Avatar**: a multipart body with one part.
 // Named `AvatarForm` in the API contract. Only the contract reads it: the route reads the part
 // as it arrives, which no extractor of a whole form does.
