@@ -76,8 +76,20 @@
 #
 # The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
 # the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
-# its page. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
-# own Hidden ones.
+# its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on
+# their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
+# `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
+# on the Problem the run posts, and edits two, before they are Blocked, and those are removed from
+# the thread or with `backend comment remove` within the same checks. Three more are written in the
+# `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, one that
+# a Blocked Member may not edit and removes, and one under somebody else's Hidden Solution, which
+# they remove from the list of their own Comments. Before the block, their consent is moved back to an
+# older Privacy notice, to read the threads of the Problem and the Solution they posted, with a Comment
+# of theirs stored under each for that check, and they
+# accept the one in force; Blocked, and on an older consent again, they accept it once more, from
+# the page that asks for it. vecina's list is read, and nothing removed from it.
+#
+# The Privacy notice and the Posting rules are read logged out, for what they say of Comments.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -976,11 +988,48 @@ open_page "${COMMENTED_SOLUTION}"
     fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
 pass
 
-check "a Post with no Comments shows no thread"
-for page in /problemas/5 /soluciones/3; do
+FULL='Este comentario ya no admite más respuestas'
+
+# The page fetched last says that a Comment is full in place of each "Responder": under it and under each
+# of its 100 Replies.
+expect_full_thread() {
+    [[ "${E2E_BODY}" != *'>Responder<'* ]] || fail "${E2E_PAGE} offers \"Responder\" under a Comment with 100 Replies"
+    [[ "$(grep -o "<p class=\"comment-closed\">${FULL}</p>" <<<"${E2E_BODY}" | wc -l)" == 101 ]] ||
+        fail "${E2E_PAGE} does not show the sentence under the Comment and each of its 100 Replies"
+}
+
+# Every "Responder" on the page fetched last, of the Post whose login destinations start with $1,
+# leads to log in and back to the Comment it is under, those being the numbers after it. A Reply under
+# a Hidden Comment, where nobody writes, has none.
+expect_log_in_to_reply() {
+    local code="$1" number
+    shift
+    [[ "$(grep -o '>Responder<' <<<"${E2E_BODY}" | wc -l)" == "$#" ]] || fail "${E2E_PAGE} does not show $# \"Responder\""
+    for number in "$@"; do
+        expect_page "<a href=\"/entrar?destino=${code}-comentario-${number}\">Responder</a>" "\"Responder\" under ${number}, a link to log in"
+    done
+}
+
+check "nobody logged in finds \"Entra para comentar\" in place of the form, on a thread with no Comments too, and \"Responder\" as a link to log in"
+for shown in "/problemas/5 problema-5" "/soluciones/3 solucion-3" "${COMMENTED_PROBLEM} problema-1 1 2 3 4 5 6 11 14" \
+    "${COMMENTED_SOLUTION} solucion-2 15 16 17 18 24"; do
+    read -r page code numbers <<<"${shown}"
     open_page "${page}"
-    [[ "${E2E_BODY}" != *'comment-thread'* && "${E2E_BODY}" != *'id="comentarios"'* ]] || fail "${E2E_PAGE} shows a thread"
+    expect_page '<section class="comment-thread" id="comentarios"' 'thread'
+    [[ -n "${numbers}" ]] || expect_page '>0 comentarios</h2>' 'count of no Comments'
+    expect_page "<div id=\"comentar\" class=\"new-comment\"><p class=\"comment-closed\"><a href=\"/entrar?destino=${code}-comentar\">Entra para comentar</a></p></div>" '"Entra para comentar"'
+    [[ "${E2E_BODY}" != *'<textarea'* && "${E2E_BODY}" != *'<details id="responder-'* ]] || fail "${E2E_PAGE} shows nobody a form"
+    # Split into one argument for each number.
+    # shellcheck disable=SC2086
+    expect_log_in_to_reply "${code}" ${numbers}
 done
+open_page /problemas/11
+expect_full_thread
+pass
+
+check "nobody logged in is led from the list of a Member's own Comments, and from the page that removes one, to log in"
+expect_redirect /perfil/comentarios 307 /entrar
+expect_redirect /perfil/comentarios/3/eliminar 307 /entrar
 pass
 
 check "a Comment shows who wrote it, with their Avatar or their letter, its date as a link to it, its last edit and its links"
@@ -1141,6 +1190,102 @@ expect_page 'aria-label="Votar: merece usarse (0 votos)"' 'outlined pill, with n
 E2E_COOKIES=()
 pass
 
+# Two Members of their own, each logging in twice: the codes sent to them are forgotten in between, since
+# an address is sent one a minute, and at the end, since a client is sent 20 an hour.
+commenter_email="e2e-${run}-comenta@example.test"
+replier_email="e2e-${run}-responde@example.test"
+forget_commenters_codes() {
+    run_sql "DELETE FROM sent_login_codes WHERE address IN ('${commenter_email}', '${replier_email}')" "forgetting the Login codes of the Members who comment"
+}
+
+# Opens $1 and sets E2E_LOGIN to where its "Entra para comentar" leads.
+open_log_in_to_comment() {
+    open_page "$1"
+    [[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\"\>Entra\ para\ comentar\</a\> ]] || fail "$1 shows no link \"Entra para comentar\""
+    E2E_LOGIN="${BASH_REMATCH[1]}"
+}
+
+# Opens $1 and sets E2E_LOGIN to where "Responder" under the Comment $2 leads.
+open_log_in_to_reply() {
+    open_page "$1"
+    look_within "<li id=\"comentario-$2\">" '>Responder</a>' "Comment $2 with its \"Responder\""
+    [[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\"\>Responder\</a\> ]] || fail "$1 shows no link \"Responder\" under $2"
+    E2E_LOGIN="${BASH_REMATCH[1]}"
+}
+
+# Logging in landed on $1, the form at the end of a thread, open and empty.
+expect_landed_on_form() {
+    [[ "${E2E_PAGE}" == "$1#comentar" ]] || fail "logging in from \"Entra para comentar\" landed on ${E2E_PAGE}"
+    look_within '<div id="comentar"' '</form>' 'form for a new Comment'
+    read_form text
+    expect_field text ""
+}
+
+# Logging in landed on $1, at the Comment $2, with its form folded under it.
+expect_landed_on_comment() {
+    [[ "${E2E_PAGE}" == "$1#comentario-$2" ]] || fail "logging in from \"Responder\" landed on ${E2E_PAGE}"
+    look_within "<li id=\"comentario-$2\">" '</details>' "Comment $2 with its form"
+    expect_page "<details id=\"responder-$2\" class=\"reply\"><summary>Responder</summary>" 'folded form'
+}
+
+check "a person becomes a Member from \"Entra para comentar\" and lands on the form of that thread, and logs in from a Solution's"
+open_log_in_to_comment "${long_thread}?pagina=2"
+log_in_new_member "${commenter_email}" "e2g_${run}" "${E2E_LOGIN}"
+expect_landed_on_form "${long_thread}"
+E2E_COOKIES=()
+forget_commenters_codes
+open_log_in_to_comment "${COMMENTED_SOLUTION}"
+log_in "${commenter_email}" "${E2E_LOGIN}"
+expect_landed_on_form "${COMMENTED_SOLUTION}"
+E2E_COOKIES=()
+pass
+
+check "a person becomes a Member from \"Responder\" and lands on that Comment, on its page of the thread, and logs in from a Reply under a Solution"
+open_log_in_to_reply "${long_thread}?pagina=2" 48
+log_in_new_member "${replier_email}" "e2h_${run}" "${E2E_LOGIN}"
+expect_landed_on_comment "${long_thread}?pagina=2" 48
+E2E_COOKIES=()
+forget_commenters_codes
+open_log_in_to_reply "${COMMENTED_SOLUTION}" 24
+log_in "${replier_email}" "${E2E_LOGIN}"
+expect_landed_on_comment "${COMMENTED_SOLUTION}" 24
+E2E_COOKIES=()
+forget_commenters_codes
+pass
+
+check "a Member with no Comments reads nothing of them when leaving, and one with some reads how many, that they stay and an unticked box, and leaves with it ticked, which removes every one"
+log_in "${replier_email}"
+forget_commenters_codes
+open_page /perfil/dejar
+[[ "${E2E_BODY%%</main>*}" != *comentario* ]] || fail "/perfil/dejar speaks of Comments to a Member with none"
+look_within '<form class="form" action="/api/v1/me/leave" method="post">' '</form>' 'form "Sí, dejar el sitio"'
+read_form
+[[ -z "$(boxes remove_comments)" ]] || fail "/perfil/dejar offers the box to a Member with no Comments"
+# One Comment of theirs with one Reply, their own too, so that nothing of them is left in the thread.
+leaving_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problems.id, 'Me voy', members.id, now() FROM problems, members
+    WHERE problems.number = 1 AND username = 'e2h_${run}' RETURNING number" "writing a Comment of the Member who leaves")"
+leaving_reply="$(run_sql "INSERT INTO comments (id, problem_id, replies_to, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problem_id, id, 'Ya casi', posted_by, now() FROM comments
+    WHERE number = ${leaving_comment} RETURNING number" "writing a Reply of the Member who leaves")"
+open_page /perfil/dejar
+expect_page '<li>Tus comentarios seguirán en el sitio, sin tu nombre, y después solo el equipo del sitio podrá eliminarlos.' 'warning about the Comments'
+expect_page 'Escribiste <a href="/perfil/comentarios">2 comentarios</a>.</li>' 'count of 2 Comments, a link to the list'
+expect_page '<span>Eliminar también mis comentarios</span>' 'label of the box'
+look_within '<form class="form" action="/api/v1/me/leave" method="post">' '</form>' 'form "Sí, dejar el sitio"'
+read_form remove_comments
+[[ -z "$(boxes remove_comments ticked)" ]] || fail "the box about the Comments is ticked before anybody ticks it"
+tick remove_comments
+press
+expect_location '^/\?aviso=despedida$'
+follow
+expect_logged_out_header ""
+what_is_left="$(run_sql "SELECT (SELECT count(*) FROM comments WHERE number IN (${leaving_comment}, ${leaving_reply}))
+    || ' ' || (SELECT count(*) FROM removed_comments WHERE number IN (${leaving_comment}, ${leaving_reply}) AND posted_by IS NULL)" "looking for what is left of the Comments")"
+[[ "${what_is_left}" == "0 2" ]] || fail "of the 2 Comments, the rows and the records left are ${what_is_left}"
+E2E_COOKIES=()
+pass
+
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
 
 # vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;
@@ -1237,6 +1382,39 @@ expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Probl
 open_page "/buscar?q=luminarias"
 look_within_problem_card 4
 expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 4, whose only Solution is Hidden'
+pass
+
+# The card of the Problem 1, on the list at $1, says it has $2, a link to its thread.
+expect_comments_on_problem_1() {
+    open_page "$1"
+    look_within_problem_card 1
+    expect_page "Soluciones</a> · <a href=\"${COMMENTED_PROBLEM}#comentarios\">$2</a>" "\"$2\" on the card of Problem 1"
+}
+
+check "a card of either kind counts the Comments its thread shows, 0 included, the same on the lists, the home page, in the results of a search and on a Public page"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments in the thread of Problem 1'
+for page in "/problemas?categoria=movilidad" "/buscar?q=horarios" "${VECINA}" /; do
+    expect_comments_on_problem_1 "${page}" "9 comentarios"
+done
+open_page "${COMMENTED_SOLUTION}"
+expect_page '>6 comentarios</h2>' 'count of 6 Comments in the thread of Solution 2'
+for page in /soluciones "/buscar?q=buses&tipo=soluciones" "${VECINA}/soluciones" /; do
+    open_page "${page}"
+    look_within 'id="solucion-2"' '</article>' "card of Solution 2"
+    expect_page "</time> · <a href=\"${COMMENTED_SOLUTION}#comentarios\">6 comentarios</a>" '"6 comentarios" on the card of Solution 2'
+done
+open_page /soluciones
+look_within_solution_card /soluciones/3-paradas-de-quito "Paradas de Quito"
+expect_page '#comentarios">0 comentarios</a>' '"0 comentarios" on the card of Solution 3'
+open_page "/buscar?q=cuidado"
+look_within_problem_card 5
+expect_page '#comentarios">0 comentarios</a>' '"0 comentarios" on the card of Problem 5'
+"${E2E_COMPOSE[@]}" exec -T prod backend comment hide --number 1 --reason spam >/dev/null ||
+    fail "'backend comment hide' failed in the prod container"
+expect_comments_on_problem_1 "/problemas?categoria=movilidad" "8 comentarios"
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null ||
+    fail "'backend comment unhide' failed in the prod container"
 pass
 
 check "a card says \"y 2 más\" of a third Problem, names the next Problem once the first is Hidden, and a Problem's drops a Solution once it is Hidden"
@@ -1369,8 +1547,123 @@ open_page "${COMMENTED_SOLUTION}"
 [[ "${hidden_post_status}" == 404 ]] || fail "the Report form of a Comment under a Hidden Solution answered ${hidden_post_status}, not 404"
 expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
 [[ "${E2E_BODY}" != *'/reportar"'* ]] || fail "${E2E_PAGE}, Hidden, offers a Report"
+[[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows a form"
 expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+pass
+
+check "the edit page of a Comment is its own Member's, says why a Hidden one takes no edit, and is the 404 page for anybody else"
+open_page "${COMMENTED_SOLUTION}"
+expect_page "<a href=\"${COMMENTED_SOLUTION}/comentarios/16/editar\">Editar</a>" '"Editar" of the Comment 16, of vecina'
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_BODY}" != *"/comentarios/7/editar\""* ]] || fail "${E2E_PAGE} offers to edit 7, which is Hidden"
+expect_redirect "/soluciones/2/comentarios/16/editar" 308 "${COMMENTED_SOLUTION}/comentarios/16/editar"
+open_page "${COMMENTED_SOLUTION}/comentarios/16/editar"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+open_page "${COMMENTED_PROBLEM}/comentarios/7/editar?error=comentario-oculto&text=Hola"
+expect_page '<p class="comment-closed" role="alert">Mientras este comentario esté oculto no se puede editar.</p>' 'sentence that it is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
+# The place of a removed one, that of somebody else's Hidden one, and none.
+for page in "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" "${COMMENTED_PROBLEM}/comentarios/999999999"; do
+    request GET "${page}/editar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/editar answered ${E2E_STATUS}, not 404"
+done
+pass
+
+# The page at $1/eliminar confirms removing the Comment at $1, saying $2, over the Comment.
+expect_comment_removal() {
+    open_page "$1/eliminar"
+    [[ "${E2E_PAGE}" == "$1/eliminar" ]] || fail "$1/eliminar led to ${E2E_PAGE}"
+    expect_page "<h1>¿Eliminar este comentario?</h1><p>$2</p>" "question, and \"$2\""
+    expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+    expect_page '<div class="comment-to-remove"><p class="comment-byline">' 'the Comment'
+    expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+}
+
+check "each Comment and Reply of a Member offers \"Eliminar\", a Hidden one included, and its confirmation page says how many Replies stay, and is the 404 page for anybody else"
+open_page "${COMMENTED_PROBLEM}"
+for own in 7 9 13; do
+    expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/${own}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Hidden ${own}, of vecina"
+done
+# Of tendera, of nobody, and a line in the place of a removed one.
+for number in 1 4 10; do
+    [[ "${E2E_BODY}" != *"/comentarios/${number}/eliminar\""* ]] || fail "${E2E_PAGE} offers to remove ${number}"
+done
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/7" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/9" "No se puede deshacer."
+expect_redirect "/soluciones/4/comentarios/7/eliminar" 308 "${COMMENTED_PROBLEM}/comentarios/7/eliminar"
+# The first two are under the Problem she posted.
+for page in "${COMMENTED_PROBLEM}/comentarios/1" "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" "${COMMENTED_PROBLEM}/comentarios/999999999"; do
+    request GET "${page}/eliminar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/eliminar answered ${E2E_STATUS}, not 404"
+done
+pass
+
+# Narrows the page fetched last to the Comment $1 of the list of its Member's own.
+look_within_own_comment() {
+    [[ "${E2E_BODY}" == *"/perfil/comentarios/$1/eliminar"* ]] || fail "${E2E_PAGE} does not list the Comment $1"
+    local before="${E2E_BODY%%"/perfil/comentarios/$1/eliminar"*}" after="${E2E_BODY#*"/perfil/comentarios/$1/eliminar"}"
+    E2E_BODY="${before##*<li>}/perfil/comentarios/$1/eliminar${after%%</li>*}"
+}
+
+check "a Member finds all their Comments on their own list, newest first in pages of 20, a Hidden one marked and offering \"Eliminar\" alone, and /perfil counts and links to it"
+open_page /perfil
+expect_page '<h2>Tus comentarios</h2><p><a href="/perfil/comentarios">45 comentarios</a>.</p>' 'count of 45 Comments, a link to the list'
+open_page /perfil/dejar
+expect_page 'Escribiste <a href="/perfil/comentarios">45 comentarios</a>.</li>' 'the same count on the leave confirmation'
+open_page /perfil/comentarios
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page 'Página 1 de 3' 'first of 3 pages'
+expect_redirect "/perfil/comentarios?pagina=9" 307 "/perfil/comentarios?pagina=3"
+open_page "/perfil/comentarios?pagina=3"
+# Without what React sends beside the HTML, which holds each link again.
+own_page="${E2E_BODY%%</main>*}"
+listed="$(grep -oE '/perfil/comentarios/[0-9]+/eliminar' <<<"${own_page}" | grep -oE '[0-9]+' | paste -sd ' ' -)"
+[[ "${listed}" == "16 13 9 7 3" ]] || fail "${E2E_PAGE} lists the Comments ${listed}"
+look_within_own_comment 3
+expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/3\">Horarios de buses en tiempo real</a>" 'title of the Problem as a link to the Comment'
+expect_page "<a href=\"${COMMENTED_PROBLEM}/comentarios/3/editar\">Editar</a>" '"Editar"'
+[[ "${E2E_BODY}" != *'Oculto'* ]] || fail "the Comment 3 is marked as Hidden"
+E2E_BODY="${own_page}"
+look_within_own_comment 16
+expect_page "<a href=\"${COMMENTED_SOLUTION}/comentarios/16\">" 'link to the Comment under the Solution'
+E2E_BODY="${own_page}"
+look_within_own_comment 7
+expect_page '<span class="hidden-badge">Oculto</span>' 'mark "Oculto"'
+[[ "${E2E_BODY}" != *'>Editar<'* ]] || fail "the Hidden Comment 7 offers \"Editar\" on the list"
+expect_comment_removal /perfil/comentarios/7 "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_page '<a href="/perfil/comentarios">Cancelar</a>' '"Cancelar" back to the list'
+# Of tendera, a line in the place of a removed one, and none.
+for number in 1 10 999999999 uno; do
+    request GET "/perfil/comentarios/${number}/eliminar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "/perfil/comentarios/${number}/eliminar answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "a Hidden Solution's thread shows its poster no form, but the text of a Comment refused for it"
+open_page "${HIDDEN_SOLUTION}"
+expect_page '>0 comentarios</h2>' 'count of no Comments'
+[[ "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows the form or its place"
+open_page "${HIDDEN_SOLUTION}?error=comentario-publicacion-oculta&text=Hola"
+look_within '<div id="comentar"' '</textarea>' 'place of the form'
+expect_page 'role="alert">Mientras esta publicación esté oculta no se puede comentar.</p>' 'sentence that the Solution is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
+pass
+
+check "the edit page of a Comment under a Hidden Solution of its own Member says why it takes no edit, over the text refused"
+hidden_place_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), solutions.id, 'De antes', members.id, now() FROM solutions, members
+    WHERE solutions.number = 6 AND username = 'vecina' RETURNING number" "writing a Comment of vecina under a Hidden Solution")"
+open_page /perfil/comentarios
+look_within_own_comment "${hidden_place_comment}"
+expect_page "<a href=\"${HIDDEN_SOLUTION}/comentarios/${hidden_place_comment}\">" 'title of their own Hidden Solution, still a link'
+[[ "${E2E_BODY}" != *'>Editar<'* ]] || fail "a Comment under a Hidden Solution offers \"Editar\" on the list"
+open_page "${HIDDEN_SOLUTION}/comentarios/${hidden_place_comment}/editar?error=comentario-publicacion-oculta&text=Hola"
+run_sql "DELETE FROM comments WHERE number = ${hidden_place_comment}" "deleting the Comment of vecina"
+expect_page 'role="alert">Mientras esta publicación esté oculta no se puede editar el comentario.</p>' 'sentence that the Solution is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
 pass
 
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
@@ -1463,6 +1756,10 @@ for wait in "&minutos=1260:1260 minutos" "&minutos=49:49 minutos" "&minutos=-3:1
 done
 pass
 
+# What both boxes that accept the Privacy notice, at the first login and when it changed, say after
+# naming it.
+WHAT_IS_PUBLIC='Mi nombre de usuario, lo que publique, mis comentarios y mi página pública son visibles para cualquier persona, y otros Miembros pueden mencionarme.</span>'
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
 check "a new Member logs in through the pill on a Problem's page, told of a code and a Username refused and of an error neither page knows, and lands back on it, having cast nothing"
@@ -1478,6 +1775,7 @@ follow
 expect_page 'role="alert">El código tiene 6 números.</p>' 'sentence "El código tiene 6 números."'
 type_login_code "${email}"
 expect_unknown_refusal '/entrar/nombre?error=no-existe'
+expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
 read_form username
 fill username "a b"
 tick is_15_or_older
@@ -1600,10 +1898,10 @@ pass
 check "a card of the list and a row of the search results link the Problem's Solutions, counted, and its Categories on the meta line"
 open_page /problemas
 look_within "${CARD[@]}"
-expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · <a href=\"${problem}#comentarios\">0 comentarios</a> · ${CATEGORY_LINKS}</p>" "counts of Solutions and Comments and Categories as links after the posting date"
 open_page "/buscar?q=${run}"
 look_within "${CARD[@]}"
-expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · <a href=\"${problem}#comentarios\">0 comentarios</a> · ${CATEGORY_LINKS}</p>" "counts of Solutions and Comments and Categories as links after the posting date"
 pass
 
 # The seed's Problem 16 is filed under nothing and carries no Tag, as one from before
@@ -1814,6 +2112,15 @@ for page in / /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arbole
     expect_logged_out_header ""
     expect_site_name
 done
+take_session_back
+pass
+
+check "logged out, the Privacy notice says which features have not arrived yet, and the Posting rules say what a good Comment is"
+put_session_aside
+open_page /privacidad
+expect_page '<li>Los votos en los comentarios, las menciones y las notificaciones todavía no están en el sitio.' 'line on what has not arrived yet'
+open_page /normas
+expect_page '>Qué es un buen comentario</h2><p>Un buen comentario ayuda a entender el Problema o a mejorar la Solución' 'section "Qué es un buen comentario"'
 take_session_back
 pass
 
@@ -2062,9 +2369,9 @@ pass
 # their own Public page does.
 POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
 POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
-# What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
-# the Member's Problems, whether or not they have either.
-LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
+# What /perfil and the leave confirmation say leaving does to the Avatar, and what /perfil says it
+# does to the Images on what the Member posted and to their Comments, whether or not they have any.
+LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste, con sus fotos, y tus comentarios se quedan en el sitio, sin tu nombre. Al irte puedes pedir que borremos todos tus comentarios.</p>'
 AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
 # The leave confirmation counts what the Member logged in posted, $2 such as "1 problema" and $3
@@ -2084,7 +2391,7 @@ expect_profile_and_leaving_counts() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page "<p><a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</p>" "\"$2 y $3.\", each a link"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
-    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images and the Comments stay'
     expect_leaving_counts "$@"
 }
 
@@ -2095,7 +2402,7 @@ expect_nothing_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page '<p>Todavía no has publicado nada.</p>' 'sentence "Todavía no has publicado nada."'
     expect_page "<a href=\"$1\">Ver mi página pública</a>" "\"Ver mi página pública\" linking to $1"
-    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images and the Comments stay'
     open_page /perfil/dejar
     expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
     expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre."'
@@ -2426,7 +2733,7 @@ pass
 # The file of the Avatar the run sets: the seed's own, drawn for the repository.
 AVATAR_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/avatar-sun.jpg"
 AVATAR_LABEL='<dt id="avatar-label">Foto de perfil</dt>'
-AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
+AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública y junto a tus comentarios. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
 AVATAR_BLOCKED='<p class="profile-hint">Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.</p>'
 AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
 # The form "Quitar la foto" is in, as `look_within` takes it.
@@ -4473,6 +4780,425 @@ for page in "/problemas?pagina=2" "/problemas?categoria=movilidad&etiqueta=buses
 done
 pass
 
+# The Comments of this run are written on the Problem it posted, by its poster, and removed again at the
+# end of these checks. A Member writes 2 a minute, so theirs are made older when a third is due, and 10
+# on their first day, which these stay under until the last check fills the day.
+REMINDER='<p class="form-hint">Tu comentario es público. No incluyas datos personales, tampoco los tuyos. Lee las <a href="/normas" target="_blank">Normas para publicar</a>.</p>'
+
+# Moves the Comments of the run's Member $1 minutes into the past.
+age_comments() {
+    run_sql "UPDATE comments SET written_at = written_at - interval '$1 minutes' FROM members
+             WHERE posted_by = members.id AND username = '${username}'" "making the run's Comments older"
+}
+
+# Narrows the page fetched last to the form at the end of its thread.
+look_within_new_comment() {
+    look_within '<div id="comentar"' '</form>' 'form for a new Comment'
+}
+
+# Narrows the page fetched last to the form under the Comment $1, which is $2, `folded` or `open`.
+look_within_reply_form() {
+    local open=""
+    [[ "$2" == folded ]] || open=' open=""'
+    look_within "<details id=\"responder-$1\" class=\"reply\"${open}><summary>Responder</summary>" '</details>' "$2 form under the Comment $1"
+}
+
+# The form narrowed to holds the text $1, a line break being sent as two characters and read as one.
+expect_text() {
+    read_form text
+    form_has text
+    [[ "${E2E_FORM_VALUES[${E2E_FIELD}]//$'\r'/}" == "${1//$'\r'/}" ]] ||
+        fail "the form on ${E2E_PAGE} holds the text \"${E2E_FORM_VALUES[${E2E_FIELD}]:0:200}\""
+}
+
+# The form narrowed to says $1 beside its field.
+expect_reason() {
+    expect_page "role=\"alert\">$1</p>" "sentence \"$1\""
+}
+
+# On the page fetched last, folded forms are the only ones but those $1 counts.
+expect_open_forms() {
+    [[ "$(grep -o '<details id="responder-[0-9]*" class="reply" open=""' <<<"${E2E_BODY}" | wc -l)" == "$1" ]] ||
+        fail "${E2E_PAGE} does not show $1 open forms"
+}
+
+# Follows the 303 to the Comment just written, of which the notice $1 is said, and sets E2E_COMMENT
+# to its number.
+expect_written() {
+    expect_location "^${problem}\\?aviso=$1#comentario-([1-9][0-9]*)\$"
+    E2E_COMMENT="${BASH_REMATCH[1]}"
+    follow
+    expect_page "<p class=\"form-status\" role=\"status\">$2</p><ol class=\"comments\">" "notice \"$2\" at the head of the thread"
+    expect_open_forms 0
+}
+
+LONG_TEXT="$(printf 'La acción número «%d» & \"más\".\r\n' {1..90})"
+
+check "a Member writes a Comment from the form at the end of a thread with none, refused first when it is blank or too long, with its text kept, and the Problem's card counts it"
+open_page "${problem}"
+expect_page '>0 comentarios</h2>' 'count of no Comments'
+look_within_new_comment
+expect_page "${REMINDER}" 'reminder under the form'
+expect_text ""
+fill text $' \r\n '
+press
+expect_location "^${problem}\\?error=comentario-vacio&text=[^#]+#comentar\$"
+follow
+look_within_new_comment
+expect_reason "Escribe tu comentario."
+expect_text $' \r\n '
+fill text "${LONG_TEXT}"
+press
+expect_location "^${problem}\\?error=comentario-largo&text=[^#]+#comentar\$"
+follow
+expect_open_forms 0
+look_within_new_comment
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_text "${LONG_TEXT}"
+fill text $'A mí también me pasa, @vecina.\r\n\r\nPrueba '"${run}"
+press
+expect_written comentario-publicado "Tu comentario fue publicado."
+comment="${E2E_COMMENT}"
+look_within_comment "${comment}"
+expect_page '<div class="comment-text"><p>A mí también me pasa, @vecina.</p><p>Prueba '"${run}"'</p>' 'text of the Comment'
+open_page "/buscar?q=${run}"
+look_within "${CARD[@]}"
+expect_page "<a href=\"${problem}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Problem's card"
+pass
+
+check "a Member answers the Comment from the form folded under it, which a refusal opens with the text in it"
+open_page "${problem}"
+look_within_reply_form "${comment}" folded
+expect_page "${REMINDER}" 'reminder under the form'
+expect_text ""
+fill text "${LONG_TEXT}"
+press
+expect_location "^${problem}\\?error=comentario-largo&responder=${comment}&text=[^#]+#responder-${comment}\$"
+follow
+page_body="${E2E_BODY}"
+expect_open_forms 1
+look_within_reply_form "${comment}" open
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_text "${LONG_TEXT}"
+fill text "Una respuesta de la prueba ${run}"
+E2E_BODY="${page_body}"
+look_within_new_comment
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "the form at the end says why the Reply was refused"
+press
+expect_written respuesta-publicada "Tu respuesta fue publicada."
+reply="${E2E_COMMENT}"
+look_within "<li id=\"comentario-${comment}\">" '</ol>' "Replies to the Comment ${comment}"
+expect_page "<li id=\"comentario-${reply}\">" 'Reply under the Comment'
+pass
+
+check "a Member answers the Reply too, refused at 2 a minute with the text in its open form, and it hangs under the same Comment"
+open_page "${problem}"
+look_within_reply_form "${reply}" folded
+expect_page "${REMINDER}" 'reminder under the form'
+read_form text
+fill text "Otra respuesta de la prueba ${run}"
+press
+expect_location "^${problem}\\?error=limite-comentarios-minuto&responder=${reply}&minutos=1&text=[^#]+#responder-${reply}\$"
+follow
+expect_open_forms 1
+look_within_reply_form "${reply}" open
+expect_reason "Acabas de escribir varios comentarios. Espera un minuto antes de enviar otro."
+expect_text "Otra respuesta de la prueba ${run}"
+age_comments 15
+press
+expect_written respuesta-publicada "Tu respuesta fue publicada."
+look_within "<li id=\"comentario-${comment}\">" '</ol>' "Replies to the Comment ${comment}"
+expect_page "<li id=\"comentario-${E2E_COMMENT}\">" 'Reply to the Reply, under the same Comment'
+pass
+
+# Narrows the edit page fetched last to its form.
+look_within_edit_form() {
+    look_within '<form class="form comment-form"' '</form>' 'edit form of the Comment'
+}
+
+check "a Member edits a Comment from its thread, refused first when it is blank or too long, with its text kept, and it shows \"editado\""
+open_page "${problem}"
+comment_edit_page="${problem}/comentarios/${comment}/editar"
+expect_page "<a href=\"${comment_edit_page}\">Editar</a>" "\"Editar\" of the Comment ${comment}"
+look_within_comment "${comment}"
+[[ "${E2E_BODY}" != *'editado el'* ]] || fail "the Comment ${comment} shows \"editado\" before any edit"
+open_page "${comment_edit_page}"
+expect_page '<h1>Editar tu comentario</h1>' 'heading'
+expect_page "<a href=\"${problem}#comentario-${comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
+look_within_edit_form
+expect_page "${REMINDER}" 'reminder under the form'
+expect_text $'A mí también me pasa, @vecina.\n\nPrueba '"${run}"
+fill text $' \r\n '
+press
+expect_location "^${comment_edit_page}\\?error=comentario-vacio&text=[^#]+\$"
+follow
+look_within_edit_form
+expect_reason "Escribe tu comentario."
+expect_text $' \r\n '
+fill text "${LONG_TEXT}"
+press
+expect_location "^${comment_edit_page}\\?error=comentario-largo&text=[^#]+\$"
+follow
+look_within_edit_form
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_text "${LONG_TEXT}"
+fill text "Ya no me pasa. Prueba ${run}"
+press
+expect_location "^${problem}\\?aviso=comentario-editado#comentario-${comment}\$"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue editado.</p>' 'notice at the head of the thread'
+look_within_comment "${comment}"
+expect_page 'editado el <time' '"editado" with its date'
+expect_page "<div class=\"comment-text\"><p>Ya no me pasa. Prueba ${run}</p>" 'text as edited'
+pass
+
+check "a Reply saved with the text it had shows no \"editado\", and with another it does"
+open_page "${problem}/comentarios/${reply}/editar"
+look_within_edit_form
+expect_text "Una respuesta de la prueba ${run}"
+press
+expect_location "^${problem}\\?aviso=comentario-editado#comentario-${reply}\$"
+follow
+look_within_comment "${reply}"
+[[ "${E2E_BODY}" != *'editado el'* ]] || fail "the Reply ${reply} shows \"editado\" though nothing changed"
+for text in "Una respuesta corregida ${run}" "Una respuesta de la prueba ${run}"; do
+    open_page "${problem}/comentarios/${reply}/editar"
+    look_within_edit_form
+    read_form text
+    fill text "${text}"
+    press
+    follow
+    look_within_comment "${reply}"
+    expect_page 'editado el <time' '"editado" with its date'
+    expect_page "<p>${text}</p>" 'text as edited'
+done
+pass
+
+check "the edit page says that a refusal that no longer holds can be sent again, fills in the stored text when none came back, and shows an unknown refusal at the top"
+open_page "${comment_edit_page}?error=comentario-bloqueado&text=Hola"
+look_within_edit_form
+expect_reason "Cuando lo enviaste no se podía guardar, pero ahora sí: vuelve a guardarlo."
+expect_text "Hola"
+open_page "${comment_edit_page}?error=comentario-largo&incompleto=1"
+look_within_edit_form
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_page 'Lo que escribiste era demasiado largo para traerlo de vuelta.' 'line on a text left out'
+expect_text "Ya no me pasa. Prueba ${run}"
+expect_unknown_refusal "${comment_edit_page}?error=no-existe"
+pass
+
+check "the text of a Comment already there comes back with a link to it"
+open_page "${problem}"
+look_within_reply_form "${comment}" folded
+read_form text
+fill text "Una respuesta de la prueba ${run}"
+press
+expect_location "^${problem}\\?error=comentario-repetido&responder=${comment}&comentario=${reply}&text="
+follow
+look_within_reply_form "${comment}" open
+expect_reason "<a href=\"${problem}/comentarios/${reply}\">Ya escribiste este comentario.</a>"
+pass
+
+check "a refusal that no longer holds says that the text can be sent again, one with a text left out says so, and an unknown one shows at the top alone"
+open_page "${problem}?error=limite-comentarios-diario&responder=${comment}&horas=3&text=Hola"
+look_within_reply_form "${comment}" open
+expect_reason "Cuando lo enviaste no se podía publicar, pero ahora sí: vuelve a enviarlo."
+expect_text "Hola"
+open_page "${problem}?error=comentario-largo&incompleto=1"
+look_within_new_comment
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_page 'Lo que escribiste era demasiado largo para traerlo de vuelta.' 'line on a text left out'
+expect_unknown_refusal "${problem}?error=no-existe&responder=${comment}&text=Hola"
+expect_open_forms 0
+# The form it names is not on the page, so the text shows at the end.
+open_page "${problem}?error=respuestas-completas&responder=1&text=Hola"
+look_within_new_comment
+expect_reason "El comentario al que respondías ya no está disponible."
+expect_text "Hola"
+pass
+
+check "a Reply whose Comment is gone comes back in the form at the end of the thread, with its text"
+open_page "${problem}"
+look_within_reply_form "${reply}" folded
+read_form text
+fill text "Una respuesta tardía ${run}"
+"${E2E_COMPOSE[@]}" exec -T prod backend comment remove --number "${comment}" --reason spam --with-replies >/dev/null ||
+    fail "'backend comment remove' failed in the prod container"
+press
+expect_location "^${problem}\\?error=comentario-no-disponible&text=[^#]+#comentar\$"
+follow
+look_within_new_comment
+expect_reason "El comentario al que respondías ya no está disponible."
+expect_text "Una respuesta tardía ${run}"
+pass
+
+check "a Comment with 100 Replies shows its sentence in place of every \"Responder\" under it, over the text of one refused for it"
+open_page /problemas/11
+full_thread="${E2E_PAGE}"
+expect_full_thread
+full_comment="$(comments_shown)"
+full_comment="${full_comment%% *}"
+look_within_new_comment
+open_page "${full_thread}?error=respuestas-completas&responder=${full_comment}&text=Hola"
+look_within "<div id=\"responder-${full_comment}\"" '</textarea>' 'place of the form'
+expect_reason "${FULL}"
+expect_page '>Hola</textarea>' 'text refused'
+pass
+
+check "a Member writes a Comment under a Solution, refused first when it is blank, and lands on it, and the Solution's card counts it"
+open_page /soluciones/3
+commented_solution="${E2E_PAGE}"
+look_within_new_comment
+expect_text ""
+press
+expect_location "^${commented_solution}\\?error=comentario-vacio#comentar\$"
+follow
+look_within_new_comment
+expect_reason "Escribe tu comentario."
+read_form text
+fill text "Prueba bajo una Solución ${run}"
+press
+expect_location "^${commented_solution}\\?aviso=comentario-publicado#comentario-([1-9][0-9]*)\$"
+solution_comment="${BASH_REMATCH[1]}"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue publicado.</p>' 'notice at the head of the thread'
+look_within_comment "${solution_comment}"
+expect_page "Prueba bajo una Solución ${run}" 'text of the Comment'
+open_page /soluciones
+look_within 'id="solucion-3"' '</article>' "card of Solution 3"
+expect_page "<a href=\"${commented_solution}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Solution's card"
+pass
+
+check "a Member removes a Comment from the thread, whose Reply stays under a line with nothing of theirs, and then the Reply"
+age_comments 15
+open_page "${commented_solution}"
+look_within_reply_form "${solution_comment}" folded
+read_form text
+fill text "Una respuesta que se queda ${run}"
+press
+expect_location "^${commented_solution}\\?aviso=respuesta-publicada#comentario-([1-9][0-9]*)\$"
+solution_reply="${BASH_REMATCH[1]}"
+follow
+# The next check sends one more, and a removed one still counts among the 2 a minute.
+age_comments 15
+expect_page "<a href=\"${commented_solution}/comentarios/${solution_comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${solution_comment}"
+expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+expect_page "<a href=\"${commented_solution}#comentario-${solution_comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
+read_form post
+press
+expect_location "^${commented_solution}\\?aviso=comentario-eliminado#comentarios\$"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+[[ "${E2E_BODY}" != *"Prueba bajo una Solución ${run}"* ]] || fail "${E2E_PAGE} still shows the text removed"
+look_within "<li id=\"comentario-${solution_comment}\">" '<ol class="replies">' "place of the Comment ${solution_comment}"
+expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
+[[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+    fail "the place of the Comment ${solution_comment} shows a link, a date or an Avatar"
+expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "No se puede deshacer."
+read_form post
+press
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice at the head of the thread'
+expect_page '>0 comentarios</h2>' 'count of no Comments'
+[[ "${E2E_BODY}" != *'class="comment-gone"'* ]] || fail "${E2E_PAGE} keeps a line for the Comment ${solution_comment}"
+pass
+
+# Said in place of the form at the end and of each "Responder" of the seed's Problem 1.
+expect_commenting_closed() {
+    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'action="/api/v1/comments/'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
+        fail "${E2E_PAGE} shows a form"
+    local number
+    for number in 1 2 3 4 5 6 11; do
+        expect_page "<div id=\"responder-${number}\" class=\"reply-closed\"><p class=\"comment-closed\">$1" "sentence in place of \"Responder\" under ${number}"
+    done
+    # The 8 is under a Hidden Comment, where nobody writes, whoever they are.
+    [[ "${E2E_BODY}" != *'id="responder-8"'* ]] || fail "${E2E_PAGE} shows a place for a form under 8"
+    expect_page "<div id=\"comentar\" class=\"new-comment\"><p class=\"comment-closed\">$1" 'sentence in place of the form at the end'
+}
+
+check "a Member who wrote 10 Comments on their first day reads the limit and its wait in place of the form and of every \"Responder\", with the text of one refused for it"
+open_page "${problem}"
+look_within_new_comment
+read_form text
+fill text "Uno más ${run}"
+run_sql "INSERT INTO removed_comments (number, post_kind, post_number, written_at, removed_at, posted_by)
+         SELECT -(${run} * 10 + n), 'problem', ${number}, now() - interval '3 hours', now(), members.id
+         FROM generate_series(1, 7) AS n, members WHERE username = '${username}'" "filling the day of the run's Member"
+press
+expect_location "^${problem}\\?error=limite-comentarios-primer-dia&horas=21&text=[^#]+#comentar\$"
+follow
+FIRST_DAY="En tu primer día puedes escribir 10 comentarios. Podrás escribir otro en 21 horas."
+look_within '<div id="comentar"' '</textarea>' 'place of the form'
+expect_reason "${FIRST_DAY}"
+expect_page ">Uno más ${run}</textarea>" 'text refused'
+open_page "${COMMENTED_PROBLEM}"
+expect_commenting_closed "${FIRST_DAY}</p>"
+run_sql "DELETE FROM removed_comments USING members
+         WHERE posted_by = members.id AND username = '${username}'" "forgetting the Comments of the run's Member"
+pass
+
+# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
+# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
+# container, as a Member who consented before a material change to the notice would hold it.
+move_consent() {
+    local moved
+    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
+        fail "moving the consent of ${username} failed in the prod-db container"
+    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
+}
+
+# The page fetched last is that of the Post at $1, whose poster, the reader, is on an older consent: it asks
+# them to accept the Privacy notice in force in place of the form at the end of the thread, has no form under
+# any Comment, and still shows the text $3 of their own, $2, with its links, and the Post's "Eliminar".
+expect_consent_asked_first() {
+    [[ "${E2E_PAGE}" == "$1" ]] || fail "$1 sent its poster, on an older consent, to ${E2E_PAGE}"
+    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="responder-'* && "${E2E_BODY}" != *'action="/api/v1/comments/'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
+        fail "$1 shows a form to a Member on an older consent"
+    expect_page '<div id="comentar" class="new-comment"><p class="comment-closed">Cambiamos el Aviso de privacidad. Para comentar, primero <a href="/privacidad/aceptar">acepta el aviso vigente</a>.</p>' 'sentence in place of the form at the end'
+    expect_page "<li id=\"comentario-$2\">" "Comment $2"
+    expect_page "$3</p>" "text of the Comment $2"
+    local link
+    for link in editar:Editar eliminar:Eliminar reportar:Reportar; do
+        expect_page "<a href=\"$1/comentarios/$2/${link%:*}\">${link#*:}</a>" "\"${link#*:}\" of the Comment $2"
+    done
+    expect_page "<a href=\"$1/eliminar\">Eliminar</a>" '"Eliminar" of the Post'
+}
+
+check "a Member on an older consent finds no form in the thread of their own Problem and Solution, but the way to accept the Privacy notice, and every \"Eliminar\", is sent there by a form left open, and finds the forms again once they accept"
+# Written straight to the database, so that the limits by the minute count none of the run's.
+own_problem_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problems.id, 'Bajo mi problema', members.id, now() - interval '1 hour' FROM problems, members
+    WHERE problems.number = ${number} AND username = '${username}' RETURNING number" "writing a Comment under the run's Problem")"
+own_solution_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), solutions.id, 'Bajo mi solución', members.id, now() - interval '1 hour' FROM solutions, members
+    WHERE solutions.number = ${solution_number} AND username = '${username}' RETURNING number" "writing a Comment under the run's Solution")"
+open_page "${problem}"
+look_within_new_comment
+read_form text
+fill text "Con el aviso anterior ${run}"
+move_consent -1
+press
+expect_location '^/privacidad/aceptar$'
+open_page "${problem}"
+expect_consent_asked_first "${problem}" "${own_problem_comment}" "Bajo mi problema"
+[[ "${E2E_BODY}" != *"Con el aviso anterior ${run}"* ]] || fail "${problem} shows a Comment sent on an older consent"
+open_page "${solution_page}"
+expect_consent_asked_first "${solution_page}" "${own_solution_comment}" "Bajo mi solución"
+open_page /privacidad/aceptar
+read_form accepts_privacy_notice
+tick accepts_privacy_notice
+press
+expect_location '^/$'
+for thread in "${problem} ${own_problem_comment}" "${solution_page} ${own_solution_comment}"; do
+    open_page "${thread% *}"
+    look_within_new_comment
+    open_page "${thread% *}"
+    look_within_reply_form "${thread#* }" folded
+done
+run_sql "DELETE FROM comments WHERE number IN (${own_problem_comment}, ${own_solution_comment})" "forgetting the Comments under the run's own Posts"
+pass
+
 check "a Blocked Member's press of a pill on the list is refused, and the list says so"
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
@@ -4547,6 +5273,80 @@ check "a Blocked Member reads the same sentence in the block of a Solution's pag
 open_page "/soluciones/2-buses-en-vivo?q=turnos"
 expect_no_problem_search "a Blocked Member"
 expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
+pass
+
+check "a Blocked Member reads that they may not comment in place of the form of a thread and of every \"Responder\""
+open_page "${COMMENTED_PROBLEM}"
+expect_commenting_closed "No puedes comentar: tu acceso para publicar y comentar está bloqueado. Escríbenos a <a href=\"mailto:"
+pass
+
+check "a Blocked Member reads that they may not edit in place of the form of their Comment, over the text refused"
+blocked_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problems.id, 'De antes', members.id, now() FROM problems, members
+    WHERE problems.number = 1 AND username = '${username}' RETURNING number" "writing a Comment of the run's Member")"
+open_page "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}/editar?error=comentario-bloqueado&text=Hola"
+expect_page 'role="alert">No puedes editar: tu acceso para publicar, comentar y editar está bloqueado. Escríbenos a <a href="mailto:' 'sentence of the block'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
+pass
+
+# The page fetched last is the list of the run's Member, just after a removal.
+expect_removed_from_the_list() {
+    expect_location '^/perfil/comentarios\?aviso=comentario-eliminado$'
+    follow
+    [[ "${E2E_PAGE}" == "/perfil/comentarios?aviso=comentario-eliminado" ]] || fail "the removal landed on ${E2E_PAGE}"
+    expect_page '<p class="form-status" role="status">Tu comentario fue eliminado.</p>' 'notice over the list'
+    [[ "${E2E_BODY}" != *"/perfil/comentarios/$1/eliminar"* ]] || fail "${E2E_PAGE} still lists the Comment $1"
+}
+
+check "a Blocked Member on an older consent opens their list from the leave confirmation and removes from it a Comment under somebody else's Hidden Solution, of which it says nothing"
+unseen_place_comment="$(run_sql "INSERT INTO comments (id, solution_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), solutions.id, 'Bajo una oculta', members.id, now() FROM solutions, members
+    WHERE solutions.number = 6 AND username = '${username}' RETURNING number" "writing a Comment of the run's Member under a Hidden Solution")"
+move_consent -1
+open_page /perfil/dejar
+expect_page 'Escribiste <a href="/perfil/comentarios">2 comentarios</a>.</li>' 'count of 2 Comments, a link to the list'
+open_page /perfil/comentarios
+[[ "${E2E_PAGE}" == /perfil/comentarios ]] || fail "the list led a Member on an older consent to ${E2E_PAGE}"
+look_within_own_comment "${unseen_place_comment}"
+expect_page '<span>en una publicación que ya no está visible</span>' 'sentence in place of the title'
+[[ "${E2E_BODY}" != *'>Editar<'* && "${E2E_BODY}" != *'/soluciones/'* ]] || fail "the list offers an edit or a link under a Hidden Solution"
+expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "No se puede deshacer."
+[[ "${E2E_BODY%%</main>*}" != *'/soluciones/'* ]] || fail "${E2E_PAGE} links to the Hidden Solution"
+read_form page
+press
+expect_removed_from_the_list "${unseen_place_comment}"
+pass
+
+check "the same Member removes another from its Post's confirmation page and returns to the list too, while an edit sends them to accept the notice in force"
+expect_redirect "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}/editar" 307 /privacidad/aceptar
+expect_comment_removal "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}" "No se puede deshacer."
+read_form post
+press
+expect_removed_from_the_list "${blocked_comment}"
+expect_page 'No tienes ningún comentario' 'line of an empty list'
+pass
+
+check "the same Member is told what changed in the Privacy notice, is refused with the box unticked, accepts it, and is not asked again"
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${COMMENTED_PROBLEM} sent a Member on an older consent to ${E2E_PAGE}"
+expect_page ': ahora los Miembros pueden escribir comentarios, y más adelante podrán votar por ellos, mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
+expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
+expect_page '<a href="/perfil/dejar">No acepto</a>' 'link "No acepto"'
+read_form accepts_privacy_notice
+press
+expect_location '^/privacidad/aceptar\?error=casilla$'
+follow
+expect_page 'role="alert">Marca la casilla para aceptar el aviso.</p>' 'sentence "Marca la casilla para aceptar el aviso."'
+read_form accepts_privacy_notice
+tick accepts_privacy_notice
+press
+expect_location '^/$'
+follow
+[[ "${E2E_PAGE}" == / ]] || fail "accepting the notice led to ${E2E_PAGE}"
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_PAGE}" == "${COMMENTED_PROBLEM}" ]] || fail "a Member who accepted the notice was sent on to ${E2E_PAGE}"
+[[ "${E2E_BODY}" != *"id=\"comentario-${blocked_comment}\""* ]] || fail "${E2E_PAGE} still shows the Comment ${blocked_comment}"
 pass
 
 check "a Blocked Member reads the same sentence at /publicar/solucion, in place of the field"
@@ -4658,7 +5458,17 @@ count_pills
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
 pass
 
+check "a Hidden Problem's thread shows its Blocked poster no form, but the block over the text of a Comment refused for it"
+open_page "${problem}"
+[[ "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${problem}, Hidden, shows the form or its place"
+open_page "${problem}?error=comentario-bloqueado&text=Hola"
+look_within '<div id="comentar"' '</textarea>' 'place of the form'
+expect_page 'role="alert">No puedes comentar: tu acceso para publicar y comentar está bloqueado.' 'sentence of the block'
+expect_page '>Hola</textarea>' 'text refused'
+pass
+
 check "a Hidden Problem's page, read by its poster, shows \"Soluciones\" and no block to propose one"
+open_page "${problem}"
 expect_page '<h2 id="soluciones">Soluciones</h2>' 'heading "Soluciones"'
 [[ "${E2E_BODY}" != *'id="proponer"'* ]] || fail "${problem}, Hidden, shows the block \"Proponer una Solución\""
 pass
@@ -4751,17 +5561,6 @@ expect_location "^/entrar\\?destino=problema-${number}\$"
 open_page "${problem}"
 expect_page "<h1>${edited_title}</h1>" "<h1> of the Problem, still there"
 pass
-
-# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
-# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
-# container, as a Member who consented before a material change to the notice would hold it.
-move_consent() {
-    local moved
-    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
-        fail "moving the consent of ${username} failed in the prod-db container"
-    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
-}
 
 check "its poster, on an older consent, is still sent from the home page and the list to /privacidad/aceptar, which shows one generic line at its top for an unknown error"
 move_consent -1

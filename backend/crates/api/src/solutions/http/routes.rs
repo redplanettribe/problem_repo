@@ -1282,9 +1282,9 @@ async fn public_page_solutions(
 
 /// One page of the list of every Solution anyone can see, newest first or by **Votes**, each
 /// as a **Public page** shows it, whether or not it still addresses a Problem: with how many
-/// Problems anyone can see it addresses, the one of them it was said to address first, its own
-/// **Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking
-/// holds one.
+/// Problems anyone can see it addresses, the one of them it was said to address first, how many
+/// **Comments** everyone sees under it, its own **Categories** and **Tags**, its count of **Votes**
+/// and whether the logged-in Member asking holds one.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -1492,14 +1492,8 @@ async fn read(
         .await?
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
-    let filing = infrastructure::filing_of(&state.pool, &[solution.id])
-        .await?
-        .remove(&solution.id)
-        .unwrap_or_default();
-    let votes = infrastructure::votes_on(&state.pool, &[solution.id], reader)
-        .await?
-        .remove(&solution.id)
-        .unwrap_or_default();
+    let cards =
+        infrastructure::on_cards(&state.pool, std::slice::from_ref(&solution), reader).await?;
     let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
     let addressing = match &member {
         Some(member) if !solution.hidden => {
@@ -1518,7 +1512,7 @@ async fn read(
         None => None,
     };
     Ok(Json(SolutionResponse::new(
-        solution, filing, votes, problems, images, cap, addressing,
+        solution, cards, problems, images, cap, addressing,
     )))
 }
 

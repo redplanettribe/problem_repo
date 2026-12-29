@@ -189,6 +189,7 @@ async fn each_solution_listed_is_the_card_of_a_public_page_without_whether_it_is
             "votes": 0,
             "votedByMe": false,
             "problemCount": 0,
+            "commentCount": 0,
             "firstProblem": null,
             "categories": [{ "slug": "otro", "name": "Otro" }],
             "tags": [],

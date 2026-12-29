@@ -149,6 +149,7 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         "votes": 0,
         "votedByMe": false,
         "problemCount": 1,
+        "commentCount": 0,
         "firstProblem": {
             "number": 1,
             "title": "Falta alumbrado en el parque",

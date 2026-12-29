@@ -13,6 +13,8 @@ const USERNAME = "nombre";
 /** The site writes this one too, when the second step of proposing leads back to the first. */
 export const ADDRESSING_SOLUTION = "solucion";
 const ADDRESSED_PROBLEM = "problema";
+const ANSWERED_COMMENT = "responder";
+const EARLIER_COMMENT = "comentario";
 
 // No wait is longer than a day, which the login page says in minutes: four digits.
 const COUNT = /^[1-9][0-9]{0,3}$/;
@@ -29,7 +31,7 @@ export function waitIn(query: Query): Wait | null {
   return hours === null ? null : { hours };
 }
 
-// The number of a post, or null when the address names none.
+// The number of a post or of a Comment, or null when the address names none.
 function numberIn(value: string | string[] | undefined): number | null {
   // A number alone, not the segment of an address, which may go on after a hyphen.
   return typeof value === "string" && !value.includes("-")
@@ -50,6 +52,16 @@ export function addressingSolutionIn(query: Query): number | null {
 /** The number of the Problem that the Solution it was picked for already addresses. */
 export function addressedProblemIn(query: Query): number | null {
   return numberIn(query[ADDRESSED_PROBLEM]);
+}
+
+/** The number of the Comment, a Reply or not, whose form a refused Reply was sent from. */
+export function answeredCommentIn(query: Query): number | null {
+  return numberIn(query[ANSWERED_COMMENT]);
+}
+
+/** The number of the Comment the Member had written already with the same text, in the same place. */
+export function earlierCommentIn(query: Query): number | null {
+  return numberIn(query[EARLIER_COMMENT]);
 }
 
 // How much of the Tag a refusal names a page shows: the API cuts it to 40 characters already, and

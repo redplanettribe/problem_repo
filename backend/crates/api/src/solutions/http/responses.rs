@@ -18,8 +18,8 @@ use crate::problems::{
 };
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
-    SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel, SolutionSearchReadModel,
-    SolutionSitemapEntryReadModel, SolutionVotesReadModel,
+    SolutionCardsReadModel, SolutionReadModel, SolutionSearchReadModel,
+    SolutionSitemapEntryReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -204,13 +204,13 @@ pub struct SolutionResponse {
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses `problems`,
-    /// in their order, and holds `images` in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
-    /// one does, and who may say that it addresses another as `addressing` tells.
+    /// The Solution `solution`, with what `cards` holds for it by its id, which addresses `problems`,
+    /// in their order, and holds `images` in upload order, as read by a Member the upload `cap`
+    /// refuses one more **Image** from, if one does, and who may say that it addresses another as
+    /// `addressing` tells.
     pub fn new(
         solution: SolutionReadModel,
-        filing: SolutionFilingReadModel,
-        votes: SolutionVotesReadModel,
+        mut cards: SolutionCardsReadModel,
         problems: Vec<AddressedProblemReadModel>,
         images: Vec<ImageReadModel>,
         cap: Option<CapReached>,
@@ -219,10 +219,6 @@ impl SolutionResponse {
         let image_adding = solution
             .posted_by_me
             .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
-        let problem_count = i64::try_from(problems.len()).unwrap_or(i64::MAX);
-        let first_problem = problems
-            .first()
-            .map(|first| FirstProblemResponse::new(first.number, first.title.clone()));
         Self {
             images: images.into_iter().map(ImageResponse::from).collect(),
             image_adding,
@@ -235,13 +231,7 @@ impl SolutionResponse {
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::new(
-                solution,
-                filing,
-                votes,
-                problem_count,
-                first_problem,
-            ),
+            summary: SolutionSummaryResponse::from_cards(solution, &mut cards),
         }
     }
 }
@@ -567,6 +557,9 @@ pub struct SolutionSummaryResponse {
     /// The one of them it was said to address first; null when there is none.
     #[schema(required = true)]
     pub first_problem: Option<FirstProblemResponse>,
+    /// How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.
+    #[schema(minimum = 0)]
+    pub comment_count: i64,
     /// The **Categories** it is filed under, one to three, in the list's order: its own, whatever
     /// those of the Problems it addresses; none for a Solution posted before Solutions had them,
     /// until its poster edits it.
@@ -592,26 +585,16 @@ impl SolutionSummaryResponse {
     }
 
     /// The Solution `solution`, with what `cards` holds for it by its id, which it takes out: no
-    /// Problem, no Category and no Tag, or no Vote, when it is not a key.
+    /// Problem, no Category and no Tag, no Vote, or no Comment, when it is not a key.
     fn from_cards(solution: SolutionReadModel, cards: &mut SolutionCardsReadModel) -> Self {
         let filing = cards.filed.remove(&solution.id).unwrap_or_default();
         let votes = cards.voted.remove(&solution.id).unwrap_or_default();
-        let Some(problems) = cards.addressed.remove(&solution.id) else {
-            return Self::new(solution, filing, votes, 0, None);
-        };
-        let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
-        Self::new(solution, filing, votes, problems.count, Some(first))
-    }
-
-    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses
-    /// `problem_count` Problems anyone can see, the first of them `first_problem`.
-    fn new(
-        solution: SolutionReadModel,
-        filing: SolutionFilingReadModel,
-        votes: SolutionVotesReadModel,
-        problem_count: i64,
-        first_problem: Option<FirstProblemResponse>,
-    ) -> Self {
+        let comment_count = cards.commented.remove(&solution.id).unwrap_or(0);
+        let addressed = cards.addressed.remove(&solution.id);
+        let (problem_count, first_problem) = addressed.map_or((0, None), |problems| {
+            let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
+            (problems.count, Some(first))
+        });
         Self {
             id: solution.id,
             number: solution.number,
@@ -629,6 +612,7 @@ impl SolutionSummaryResponse {
             voted_by_me: votes.voted_by_me,
             problem_count,
             first_problem,
+            comment_count,
             categories: filing
                 .categories
                 .into_iter()

@@ -6,7 +6,8 @@
 //! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333);
 //! and the form that posts a **Solution** from no **Problem's** page, and the list of
 //! **Solutions** ordered by **Votes**, and the block on a **Solution's** page that says it
-//! addresses another **Problem** (spec #402).
+//! addresses another **Problem** (spec #402); and the form for a **Comment** and one **Comment**,
+//! under a **Post** of either kind (spec #480).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.
@@ -214,6 +215,47 @@ async fn a_login_on_the_way_to_post_a_solution_lands_on_its_form(pool: PgPool) {
     assert_logged_in_at(&returned, "/publicar/solucion");
 }
 
+/// The destinations of a login on the way to commenting, each with the address it lands on. No
+/// test here stores a **Post** or a **Comment**: the address is built from the code alone.
+const ON_THE_WAY_TO_COMMENT: [(&str, &str); 4] = [
+    ("problema-12-comentar", "/problemas/12#comentar"),
+    ("solucion-12-comentar", "/soluciones/12#comentar"),
+    ("problema-12-comentario-57", "/problemas/12/comentarios/57"),
+    ("solucion-12-comentario-57", "/soluciones/12/comentarios/57"),
+];
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_returning_member_on_the_way_to_comment_lands_on_the_form_or_the_comment(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+
+    for (code, page) in ON_THE_WAY_TO_COMMENT {
+        let cookie = ask_for_code(&site, &vecina.email, &format!("&destination={code}")).await;
+
+        let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+        assert_logged_in_at(&response, page);
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_new_member_on_the_way_to_comment_lands_on_the_form_or_the_comment_once_they_consent(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+
+    for (index, (code, page)) in ON_THE_WAY_TO_COMMENT.into_iter().enumerate() {
+        let email = format!("ana{index}@example.test");
+        let cookie = ask_for_code(&site, &email, &format!("&destination={code}")).await;
+        type_the_code(&site, &cookie, &email).await;
+
+        let response = pick(&site, &cookie, &format!("Ana{index}")).await;
+
+        assert_logged_in_at(&response, page);
+    }
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
     let site = Site::new(&pool);
@@ -334,6 +376,31 @@ async fn a_problems_page_with_no_number_as_the_site_writes_it_is_ignored_and_the
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_with_no_number_as_the_site_writes_it_is_ignored_and_the_login_lands_home(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let off_the_list = [
+        "problema-0-comentar",
+        "problema-12-comentario-",
+        "problema-12-comentario-0",
+        "solucion-12-comentario-9223372036854775808",
+    ];
+
+    for destination in off_the_list {
+        let cookie =
+            ask_for_code(&site, &vecina.email, &format!("&destination={destination}")).await;
+        assert_eq!(stored_destinations(&pool).await, [None], "{destination:?}");
+
+        let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+        assert_logged_in_at(&response, "/");
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
     let site = Site::new(&pool);
 
@@ -344,6 +411,10 @@ async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
         "solucion-para-12",
         "solucion-12",
         "publicar-solucion",
+        "problema-12-comentar",
+        "solucion-12-comentar",
+        "problema-12-comentario-57",
+        "solucion-12-comentario-57",
     ]
     .into_iter()
     .enumerate()
@@ -372,6 +443,10 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         "solucion-para-12",
         "solucion-12",
         "publicar-solucion",
+        "problema-12-comentar",
+        "solucion-12-comentar",
+        "problema-12-comentario-57",
+        "solucion-12-comentario-57",
     ] {
         let on_the_list = press(&site, SEND, format!("email=no&destination={code}"), None).await;
 

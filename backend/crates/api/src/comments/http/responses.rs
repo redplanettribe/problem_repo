@@ -1,16 +1,19 @@
+use domain::comments::application::CommentingState;
 use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
-use domain::problems::{PostKind, PostNumber};
+use domain::problems::{CapReached, PostKind, PostNumber};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::comments::infrastructure::{
-    CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
-    ThreadPlaceReadModel,
+    CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
+    ThreadCountReadModel, ThreadPlaceReadModel,
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
+use crate::http::wait::WaitResponse;
+use crate::problems::PostTitleReadModel;
 
 /// One page of the thread of a **Post**: the **Comments** under it, oldest first.
 // Named `ThreadPage` in the API contract.
@@ -19,8 +22,8 @@ use crate::http::posted_by::PostedByResponse;
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
     /// The **Comments** directly under the **Post** that this page holds, and the lines in the
-    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
-    /// its last page.
+    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when
+    /// the thread is, and past its last page.
     pub comments: Vec<ThreadPlaceResponse>,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
@@ -34,25 +37,96 @@ pub struct ThreadPageResponse {
     /// one.
     #[schema(minimum = 0)]
     pub comment_count: i64,
+    /// Whether the **Member** asking may write a **Comment** or a **Reply** now; null when nobody is
+    /// logged in. It says nothing of the **Post**: under a **Hidden** one nobody writes.
+    #[schema(required = true)]
+    pub commenting: Option<CommentingStateResponse>,
+}
+
+/// Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
+/// write. Both fields are null when they may. The cap by the minute is judged only when one is sent,
+/// so it is never said here.
+// Named `CommentingState` in the API contract, as the use case's answer is named in the domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CommentingState)]
+pub struct CommentingStateResponse {
+    /// Why one would be refused now, or null when it would not.
+    #[schema(required = true)]
+    pub refusal: Option<CommentingRefusalResponse>,
+    /// How long until one more fits, for a cap; null otherwise.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl From<CommentingState> for CommentingStateResponse {
+    fn from(state: CommentingState) -> Self {
+        let (refusal, wait) = match state {
+            // The use case never answers the cap by the minute, which closes no form.
+            CommentingState::Open | CommentingState::CapReached(CapReached::PerMinute(_)) => {
+                (None, None)
+            }
+            CommentingState::ConsentNotCurrent => {
+                (Some(CommentingRefusalResponse::ConsentNotCurrent), None)
+            }
+            CommentingState::Blocked => (Some(CommentingRefusalResponse::Blocked), None),
+            CommentingState::CapReached(CapReached::SiteWide(wait)) => {
+                (Some(CommentingRefusalResponse::SiteWide), Some(wait))
+            }
+            CommentingState::CapReached(CapReached::FirstDay(wait)) => {
+                (Some(CommentingRefusalResponse::FirstDay), Some(wait))
+            }
+            CommentingState::CapReached(CapReached::PerDay(wait)) => {
+                (Some(CommentingRefusalResponse::PerDay), Some(wait))
+            }
+        };
+        Self {
+            refusal,
+            wait: wait.map(WaitResponse::from),
+        }
+    }
+}
+
+/// Why a **Comment** would be refused now, whatever it says and wherever it goes: an older consent
+/// before a block, a block before any cap, and a cap of the whole site before the **Member's**.
+// Named `CommentingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CommentingRefusal)]
+pub enum CommentingRefusalResponse {
+    /// The **Member's** consent is to an older **Privacy notice**: they must accept the one in force
+    /// first.
+    ConsentNotCurrent,
+    /// The **Member** is **Blocked**, and may write to the **Operator** if they think it a mistake.
+    Blocked,
+    /// The whole site took 200 in the last hour or 600 in the last day: commenting is closed for
+    /// everyone.
+    SiteWide,
+    /// The **Member**, within 24 hours of consenting, wrote 10 in the last day.
+    FirstDay,
+    /// The **Member** wrote 50 in the last day.
+    PerDay,
 }
 
 impl ThreadPageResponse {
-    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted.
+    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted, to a
+    /// reader who may write as `commenting` says, or who is nobody.
     pub fn new(
         request: PageRequest,
         places: Vec<ThreadPlaceReadModel>,
         count: &ThreadCountReadModel,
         post_posted_by: Option<&str>,
+        commenting: Option<CommentingState>,
     ) -> Self {
-        let per_page = request.limit();
         Self {
             comments: places
                 .into_iter()
                 .map(|place| ThreadPlaceResponse::new(place, post_posted_by))
                 .collect(),
             page: request.page,
-            total_pages: (count.places.max(1) + per_page - 1) / per_page,
+            total_pages: count.pages_of(request.limit()),
             comment_count: count.comment_count,
+            commenting: commenting.map(CommentingStateResponse::from),
         }
     }
 }
@@ -195,6 +269,9 @@ pub struct CommentResponse {
     /// Whether that **Member** is the one the **Post** was **posted by**; false once they left
     /// the site.
     pub by_the_poster: bool,
+    /// Whether the person asking is that **Member**; false when nobody is logged in. Only its own
+    /// **Member** edits it, while neither it nor its **Post** is **Hidden**, and removes it, always.
+    pub posted_by_me: bool,
     /// When it was written. RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub written_at: OffsetDateTime,
@@ -219,6 +296,7 @@ impl CommentResponse {
                 && comment.posted_by.as_deref() == post_posted_by,
             posted_by: comment.posted_by.map(PostedByResponse::from),
             avatar_key: comment.avatar_key,
+            posted_by_me: comment.posted_by_reader,
             written_at: comment.written_at,
             edited_at: comment.edited_at,
             hidden: comment.hidden,
@@ -275,6 +353,72 @@ impl CommentedPostResponse {
             kind: post.kind.into(),
             number: post.number,
             slug: text::slug(title),
+        }
+    }
+}
+
+/// A **Comment**, a **Reply** or not, as the **Member** it was **posted by** finds it on their own list.
+// Named `OwnComment` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnComment)]
+pub struct OwnCommentResponse {
+    /// Its public number, from 1.
+    #[schema(minimum = 1)]
+    pub number: i64,
+    /// The **Post** it is under; null while that is **Hidden** and somebody else posted it. The
+    /// **Member** may still remove the **Comment** then, and not edit it.
+    #[schema(required = true)]
+    pub post: Option<OwnCommentPostResponse>,
+    /// When it was written. RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub written_at: OffsetDateTime,
+    /// Whether it is **Hidden** itself, whatever its **Post** is: its **Member** may remove it, and
+    /// not edit it.
+    pub hidden: bool,
+    /// How many **Replies** under it the **Member** reads, from 0, which stay when it is removed.
+    #[schema(minimum = 0)]
+    pub reply_count: i64,
+    /// Its text split into pieces, as `Comment` carries it.
+    pub text: Vec<TextPieceResponse>,
+}
+
+impl OwnCommentResponse {
+    /// `comment`, under `post` when its **Member** sees that.
+    pub fn new(comment: &OwnCommentReadModel, post: Option<&PostTitleReadModel>) -> Self {
+        let kind = comment.post.kind;
+        Self {
+            number: comment.number,
+            post: post.map(|post| OwnCommentPostResponse::new(kind, post)),
+            written_at: comment.written_at,
+            hidden: comment.hidden,
+            reply_count: comment.reply_count,
+            text: pieces_of(&comment.text),
+        }
+    }
+}
+
+/// The **Post** one of a **Member's** own **Comments** is under, which they see.
+// Named `OwnCommentPost` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnCommentPost)]
+pub struct OwnCommentPostResponse {
+    #[serde(flatten)]
+    pub post: CommentedPostResponse,
+    /// The title of the **Problem** or the name of the **Solution**.
+    pub title: String,
+    /// Whether it is **Hidden**: true only when the **Member** posted it too.
+    pub hidden: bool,
+}
+
+impl OwnCommentPostResponse {
+    fn new(kind: PostKind, post: &PostTitleReadModel) -> Self {
+        let number = post.number;
+        Self {
+            post: CommentedPostResponse::new(PostNumber { kind, number }, &post.title),
+            title: post.title.clone(),
+            hidden: post.hidden,
         }
     }
 }

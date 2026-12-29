@@ -1,7 +1,8 @@
 //! Locking a **Comment** with its **Replies**, for whatever changes what becomes of them, and erasing
 //! them within a transaction: what a removal leaves of the rows, as the `domain` crate decides it,
 //! and the records in `removed_comments` (ADR 0022). So go every one under a **Post** within the
-//! transaction that removes it, which the feature of that **Post** owns.
+//! transaction that removes it, which the feature of that **Post** owns, and every one of a **Member**
+//! who asks for it within the one in which they leave, which the Members feature owns.
 
 use std::collections::HashMap;
 
@@ -16,13 +17,15 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::comment_repository::post_columns;
+use super::comment_repository::{post_columns, post_numbered};
 use crate::problems::{listed_removal, stored_hiding};
 
 /// A row of `comments`, locked: a **Comment**, a **Reply** or a placeholder, without its text.
 pub struct LockedComment {
     id: Uuid,
     number: i64,
+    /// The row a **Reply** hangs under, null for one directly under its **Post**.
+    replies_to: Option<Uuid>,
     posted_by: Option<Uuid>,
     /// Null on a placeholder alone, as the table's check asks.
     written_at: Option<OffsetDateTime>,
@@ -130,8 +133,8 @@ pub async fn lock_with_replies(
 ) -> Result<Option<LockedWithReplies>, sqlx::Error> {
     let comment = sqlx::query_as!(
         LockedComment,
-        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
-                hidden_with_comment
+        "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
+                hidden_note, hidden_with_comment
          FROM comments WHERE number = $1 FOR UPDATE",
         number,
     )
@@ -144,8 +147,8 @@ pub async fn lock_with_replies(
     // written meanwhile is stored by then and is seen here, so nothing removes what it hangs from.
     let replies = sqlx::query_as!(
         LockedComment,
-        "SELECT id, number, posted_by, written_at, hidden_at, hidden_reason, hidden_note,
-                hidden_with_comment
+        "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
+                hidden_note, hidden_with_comment
          FROM comments WHERE replies_to = $1 ORDER BY number FOR UPDATE",
         comment.id,
     )
@@ -239,7 +242,8 @@ async fn lock_all_under(
     post: PostId,
 ) -> Result<Vec<LockedWithReplies>, sqlx::Error> {
     let (problem_id, solution_id) = post_columns(post);
-    let rows = sqlx::query!(
+    let rows = sqlx::query_as!(
+        LockedComment,
         "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
                 hidden_note, hidden_with_comment
          FROM comments WHERE problem_id = $1 OR solution_id = $2
@@ -249,29 +253,103 @@ async fn lock_all_under(
     )
     .fetch_all(transaction)
     .await?;
+    Ok(with_their_replies(rows))
+}
+
+/// Each one of `rows` directly under its **Post**, with those of its **Replies** that are in `rows`.
+fn with_their_replies(rows: Vec<LockedComment>) -> Vec<LockedWithReplies> {
     let mut directly_under = Vec::new();
     let mut replies: HashMap<Uuid, Vec<LockedComment>> = HashMap::new();
     for row in rows {
-        let locked = LockedComment {
-            id: row.id,
-            number: row.number,
-            posted_by: row.posted_by,
-            written_at: row.written_at,
-            hidden_at: row.hidden_at,
-            hidden_reason: row.hidden_reason,
-            hidden_note: row.hidden_note,
-            hidden_with_comment: row.hidden_with_comment,
-        };
         match row.replies_to {
-            Some(above) => replies.entry(above).or_default().push(locked),
-            None => directly_under.push(locked),
+            Some(above) => replies.entry(above).or_default().push(row),
+            None => directly_under.push(row),
         }
     }
-    Ok(directly_under
+    directly_under
         .into_iter()
         .map(|comment| LockedWithReplies {
             replies: replies.remove(&comment.id).unwrap_or_default(),
             comment,
+        })
+        .collect()
+}
+
+/// Removes every **Comment** and **Reply** of the **Member** `member_id` at `removed_at`, **Hidden**
+/// ones and those under a **Hidden** **Post** included, as their own removal of each would, but all at
+/// once: one whose only **Replies** are theirs leaves no placeholder. The caller, who erases the
+/// Member, holds the locks on them and, by `lock_posts_of`, on the **Posts**, and forgets by
+/// `forget_who_commented` whom the records name.
+pub async fn erase_comments_of(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+    removed_at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let threads = lock_threads_with(transaction, member_id).await?;
+    let posts = posts_of(transaction, &threads).await?;
+    for thread in threads {
+        let post = *posts
+            .get(&thread.comment.id)
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let theirs: Vec<i64> = thread
+            .rows()
+            .filter(|row| row.posted_by == Some(member_id.as_uuid()))
+            .map(|row| row.number)
+            .collect();
+        erase(transaction, post, &[thread], &theirs, None, removed_at).await?;
+    }
+    Ok(())
+}
+
+/// Locks every **Comment** of the **Member** `member_id`, the row above each **Reply** of theirs and
+/// every **Reply** beside or under them, whoever wrote it, by ascending number until the transaction
+/// ends.
+async fn lock_threads_with(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<Vec<LockedWithReplies>, sqlx::Error> {
+    let rows = sqlx::query_as!(
+        LockedComment,
+        "WITH threads AS (
+             SELECT coalesce(replies_to, id) AS id FROM comments WHERE posted_by = $1
+         )
+         SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
+                hidden_note, hidden_with_comment
+         FROM comments
+         WHERE id IN (
+             SELECT id FROM threads
+             UNION ALL
+             SELECT reply.id FROM comments AS reply JOIN threads ON reply.replies_to = threads.id
+         )
+         ORDER BY number FOR UPDATE",
+        member_id.as_uuid(),
+    )
+    .fetch_all(transaction)
+    .await?;
+    Ok(with_their_replies(rows))
+}
+
+/// The **Post** each of `threads` is under, by the id of the row directly under it.
+async fn posts_of(
+    connection: &mut PgConnection,
+    threads: &[LockedWithReplies],
+) -> Result<HashMap<Uuid, PostNumber>, sqlx::Error> {
+    let ids: Vec<Uuid> = threads.iter().map(|thread| thread.comment.id).collect();
+    let rows = sqlx::query!(
+        r#"SELECT comments.id AS "id!", problems.number AS "problem?", solutions.number AS "solution?"
+           FROM comments
+           LEFT JOIN problems ON problems.id = comments.problem_id
+           LEFT JOIN solutions ON solutions.id = comments.solution_id
+           WHERE comments.id = ANY($1)"#,
+        &ids,
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let post = post_numbered(row.problem, row.solution)?;
+            Some((row.id, post))
         })
         .collect())
 }

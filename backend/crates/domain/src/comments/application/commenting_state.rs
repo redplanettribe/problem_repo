@@ -12,6 +12,9 @@ use crate::problems::CapReached;
 pub enum CommentingState {
     /// One more **Comment** of theirs fits.
     Open,
+    /// The **Member's** consent is to an older **Privacy notice**, which they must accept again
+    /// first (ADR 0014).
+    ConsentNotCurrent,
     /// The **Member** is **Blocked** (ADR 0020).
     Blocked,
     /// A cap of the whole site or the **Member's** daily one is reached, and the wait until one
@@ -23,10 +26,12 @@ pub enum CommentingState {
 /// before they write rather than after.
 ///
 /// It asks what [`write_comment`](super::write_comment) asks, in the same order, leaving out what
-/// needs the text or its place: a **Member** who may not write, as [`may_write`] answers, is
-/// [`CommentingState::Blocked`]; then the caps of [`COMMENT_FORM_CAPS`] judge one more, which leave
-/// out the cap by the minute. The consent check is left to the page, which sends a **Member** on an
-/// older **Privacy notice** to accept it first. The check when it is sent stays the backstop.
+/// needs the text or its place: a **Member** whose consent is not to the **Privacy notice** at
+/// `consent_version`, the one in force, is [`CommentingState::ConsentNotCurrent`]; one who may not
+/// write, as [`may_write`] answers, is [`CommentingState::Blocked`]; then the caps of
+/// [`COMMENT_FORM_CAPS`] judge one more, which leave out the cap by the minute. The consent is asked
+/// here because the page of a **Post** opens on an older one to whoever posted it, so that they reach
+/// its "Eliminar". The check when it is sent stays the backstop.
 ///
 /// # Errors
 ///
@@ -35,8 +40,12 @@ pub async fn commenting_state<M: MemberRepository, C: CommentRepository>(
     members: &M,
     comments: &C,
     member: &Member,
+    consent_version: u32,
     now: OffsetDateTime,
 ) -> Result<CommentingState, RepositoryError> {
+    if !member.consent_is_current(consent_version) {
+        return Ok(CommentingState::ConsentNotCurrent);
+    }
     if !may_write(members, member.id(), now).await? {
         return Ok(CommentingState::Blocked);
     }
@@ -69,6 +78,8 @@ mod tests {
     use crate::problems::{PostNumber, Wait};
     use crate::reports::ReportReason;
 
+    /// The version of the **Privacy notice** the fake Members consented to.
+    const IN_FORCE: u32 = 1;
     const PROBLEM: PostNumber = PostNumber::problem(1);
 
     fn ana() -> Member {
@@ -86,7 +97,7 @@ mod tests {
             let text = format!("Escrito el {at}");
             let request = WriteCommentRequest {
                 member: &ana,
-                consent_version: 1,
+                consent_version: IN_FORCE,
                 id: Uuid::nil(),
                 sent_to: SentTo::Post(PROBLEM),
                 text: &text,
@@ -97,7 +108,7 @@ mod tests {
     }
 
     fn state_of_ana(comments: &InMemoryComments, now: OffsetDateTime) -> CommentingState {
-        block_on(commenting_state(&site(), comments, &ana(), now)).unwrap()
+        block_on(commenting_state(&site(), comments, &ana(), IN_FORCE, now)).unwrap()
     }
 
     #[test]
@@ -132,9 +143,26 @@ mod tests {
         let members = site().with_block(&address("ana"), block);
         let comments = InMemoryComments::default();
 
-        let state = block_on(commenting_state(&members, &comments, &ana(), NOW));
+        let state = block_on(commenting_state(&members, &comments, &ana(), IN_FORCE, NOW));
 
         assert_eq!(state, Ok(CommentingState::Blocked));
+    }
+
+    #[test]
+    fn a_member_on_an_older_consent_is_told_so_before_a_block() {
+        let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
+        let members = site().with_block(&address("ana"), block);
+        let comments = InMemoryComments::default();
+
+        let state = block_on(commenting_state(
+            &members,
+            &comments,
+            &ana(),
+            IN_FORCE + 1,
+            NOW,
+        ));
+
+        assert_eq!(state, Ok(CommentingState::ConsentNotCurrent));
     }
 
     #[test]
@@ -142,7 +170,7 @@ mod tests {
         let comments = InMemoryComments::default();
         comments.fail();
 
-        let state = block_on(commenting_state(&site(), &comments, &ana(), NOW));
+        let state = block_on(commenting_state(&site(), &comments, &ana(), IN_FORCE, NOW));
 
         assert_eq!(state, Err(RepositoryError));
     }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE comments SET text = $2, edited_at = $3 WHERE number = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "363bf018de287c56858ba9743d3c6907c7c84fa70c8e522b4728dd4ade710e04"
+}

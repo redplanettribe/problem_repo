@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
-    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
+    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use crate::comments::{
     AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
@@ -32,6 +32,7 @@ pub struct KeptComment {
     pub hangs_under: Option<i64>,
     /// What was written, and by whom; `None` for one a test only stands there.
     pub written: Option<(NewComment, MemberId)>,
+    pub edited_at: Option<OffsetDateTime>,
     pub state: CommentState,
     /// What was recorded when it was **Hidden**, if it is.
     pub hide: Option<KeptHide>,
@@ -218,6 +219,7 @@ impl InMemoryComments {
         for kept in comments.iter_mut() {
             if left.placeholder == Some(kept.number) {
                 kept.written = None;
+                kept.edited_at = None;
                 kept.hide = None;
                 kept.state = CommentState::Placeholder;
             }
@@ -260,6 +262,7 @@ impl InMemoryComments {
             post,
             hangs_under,
             written,
+            edited_at: None,
             state,
             hide: (state == CommentState::Hidden).then(|| KeptHide {
                 hiding: stood_hiding(),
@@ -282,8 +285,8 @@ impl InMemoryComments {
         }
     }
 
-    /// The **Post** and the place of a **Reply** sent to `number`.
-    fn judge_reply(&self, number: i64) -> Result<(PostNumber, ReplyPlace), NotWritten> {
+    /// The **Post** of a **Reply** sent to `number` and the **Comment** it answers, if both are open.
+    fn judge_answered(&self, number: i64) -> Result<(PostNumber, AnsweredComment), NotWritten> {
         let kept = self.numbered(number).ok_or(NotWritten::NoComment)?;
         self.judge_post(kept.post)?;
         let stored = |kept: &KeptComment| StoredComment {
@@ -295,17 +298,17 @@ impl InMemoryComments {
             comment: stored(&kept),
             above: above.as_ref().map(stored),
         };
-        let hangs_under = answered.hangs_under();
-        let replies = self.comments.borrow();
-        let replies = replies
+        answered.judge_open()?;
+        Ok((kept.post, answered))
+    }
+
+    /// How many **Replies** hang under the **Comment** numbered `number`, **Hidden** ones counted.
+    fn replies_under(&self, number: i64) -> usize {
+        let comments = self.comments.borrow();
+        let replies = comments
             .iter()
-            .filter(|kept| kept.hangs_under == Some(hangs_under));
-        answered.judge(replies.count())?;
-        let place = ReplyPlace {
-            hangs_under,
-            sent_to: number,
-        };
-        Ok((kept.post, place))
+            .filter(|kept| kept.hangs_under == Some(number));
+        replies.count()
     }
 
     /// The latest **Comment** `posted_by` wrote with the text of `comment` at the place `reply`
@@ -379,15 +382,25 @@ impl CommentRepository for InMemoryComments {
         let judged = match sent_to {
             SentTo::Post(post) => self.judge_post(post).map(|()| (post, None)),
             SentTo::Comment(number) => self
-                .judge_reply(number)
-                .map(|(post, place)| (post, Some(place))),
+                .judge_answered(number)
+                .map(|(post, answered)| (post, Some(answered))),
         };
-        let (post, reply) = match judged {
-            Ok(place) => place,
+        let (post, answered) = match judged {
+            Ok(open) => open,
             Err(refused) => return Ok(Err(refused)),
         };
+        let reply = answered.map(|answered| ReplyPlace {
+            hangs_under: answered.hangs_under(),
+            sent_to: answered.comment.number,
+        });
         if let Some(earlier) = self.earlier(comment, post, reply, posted_by) {
             return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+        }
+        if let Some(answered) = answered {
+            let replies = self.replies_under(answered.hangs_under());
+            if let Err(refused) = answered.judge(replies) {
+                return Ok(Err(refused.into()));
+            }
         }
         let counted = self.counted(posted_by, caps.counted_after());
         let fills_site_cap = match caps.judge(counted.stored()) {
@@ -408,6 +421,43 @@ impl CommentRepository for InMemoryComments {
             },
             fills_site_cap,
         }))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        if self.departed == Some(edited_by) {
+            return Ok(CommentEditing::NoMember);
+        }
+        let mut comments = self.comments.borrow_mut();
+        let Some(kept) = comments.iter_mut().find(|kept| kept.number == number) else {
+            return Ok(CommentEditing::NoComment);
+        };
+        let Some((written, _)) = kept.written.as_mut().filter(|(_, by)| *by == edited_by) else {
+            return Ok(CommentEditing::NoComment);
+        };
+        if self.judge_post(kept.post).is_err() {
+            return Ok(CommentEditing::HiddenPost);
+        }
+        if kept.state == CommentState::Hidden {
+            return Ok(CommentEditing::Hidden);
+        }
+        let Some(text) = text else {
+            return Ok(CommentEditing::Refused);
+        };
+        if written.text == *text {
+            return Ok(CommentEditing::Unchanged);
+        }
+        written.text = text.clone();
+        kept.edited_at = Some(edited_at);
+        Ok(CommentEditing::Edited)
     }
 
     async fn remove(

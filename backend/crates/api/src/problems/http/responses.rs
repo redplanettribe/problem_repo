@@ -196,14 +196,20 @@ pub struct ProblemSummaryResponse {
     /// How many **Solutions** anyone can see address it, from 0.
     #[schema(minimum = 0)]
     pub solution_count: i64,
+    /// How many **Comments** everyone sees in its thread, **Replies** included, from 0. A **Hidden**
+    /// one is not counted, even for its own **Member**, nor is the line in the place of one.
+    #[schema(minimum = 0)]
+    pub comment_count: i64,
 }
 
 impl ProblemSummaryResponse {
-    /// The Problem `problem`, with the count `solution_counts` holds for it by its id; one that
-    /// is not a key has none.
-    fn new(problem: ProblemReadModel, solution_counts: &HashMap<Uuid, i64>) -> Self {
+    /// The Problem `problem`, with what `counts` holds for it.
+    fn new(problem: ProblemReadModel, counts: &ProblemCounts) -> Self {
+        let count_in =
+            |of_each: &HashMap<Uuid, i64>| of_each.get(&problem.id).copied().unwrap_or(0);
         Self {
-            solution_count: solution_counts.get(&problem.id).copied().unwrap_or(0),
+            solution_count: count_in(&counts.solutions),
+            comment_count: count_in(&counts.comments),
             id: problem.id,
             number: problem.number,
             slug: text::slug(&problem.title),
@@ -217,6 +223,15 @@ impl ProblemSummaryResponse {
             voted_by_me: problem.voted_by_me,
         }
     }
+}
+
+/// What the cards of several **Problems** count beside their **Votes**, each by the Problem's id.
+/// One that is not a key has none.
+pub struct ProblemCounts {
+    /// The **Solutions** anyone can see that address each.
+    pub solutions: HashMap<Uuid, i64>,
+    /// The **Comments** everyone sees under each.
+    pub comments: HashMap<Uuid, i64>,
 }
 
 /// A Problem as the list and the search results show it: as every list does, with the
@@ -234,12 +249,12 @@ pub struct ProblemListItemResponse {
 }
 
 impl ProblemListItemResponse {
-    /// Each of `problems`, in its order, with the **Categories** `categories` and the count of
-    /// **Solutions** `solution_counts` hold for it by its id.
+    /// Each of `problems`, in its order, with the **Categories** `categories` holds for it by its
+    /// id, and what `counts` does.
     pub fn each(
         problems: Vec<ProblemReadModel>,
         mut categories: HashMap<Uuid, Vec<CategoryReadModel>>,
-        solution_counts: &HashMap<Uuid, i64>,
+        counts: &ProblemCounts,
     ) -> Vec<Self> {
         problems
             .into_iter()
@@ -250,7 +265,7 @@ impl ProblemListItemResponse {
                     .into_iter()
                     .map(CategoryResponse::from)
                     .collect(),
-                summary: ProblemSummaryResponse::new(problem, solution_counts),
+                summary: ProblemSummaryResponse::new(problem, counts),
             })
             .collect()
     }
@@ -380,15 +395,15 @@ pub struct ProblemSearchResultsResponse {
 
 impl ProblemSearchResultsResponse {
     /// What a search found, on the page asked for, for the words as cleaned, each Problem with
-    /// the **Categories** `categories` and the count of **Solutions** `solution_counts` hold for
-    /// it by its id. Similar Problems are one page whatever page was asked for, with `total` the
-    /// number listed, so the answer describes what it holds.
+    /// the **Categories** `categories` holds for it by its id, and what `counts` does. Similar
+    /// Problems are one page whatever page was asked for, with `total` the number listed, so the
+    /// answer describes what it holds.
     pub fn new(
         found: ProblemSearchReadModel,
         page: PageRequest,
         query: String,
         categories: HashMap<Uuid, Vec<CategoryReadModel>>,
-        solution_counts: &HashMap<Uuid, i64>,
+        counts: &ProblemCounts,
     ) -> Self {
         let (page, problems, total, similar) = match found {
             ProblemSearchReadModel::Matched { problems, total } => (page, problems, total, false),
@@ -405,7 +420,7 @@ impl ProblemSearchResultsResponse {
                 (one_page, problems, listed, true)
             }
         };
-        let items = ProblemListItemResponse::each(problems, categories, solution_counts);
+        let items = ProblemListItemResponse::each(problems, categories, counts);
         Self {
             page: Page::new(page, items, total),
             query,
@@ -502,17 +517,13 @@ pub struct PublicPageProblemResponse {
 }
 
 impl PublicPageProblemResponse {
-    /// Each of `problems`, in its order, with the count of **Solutions** `solution_counts` holds
-    /// for it by its id.
-    pub fn each(
-        problems: Vec<ProblemReadModel>,
-        solution_counts: &HashMap<Uuid, i64>,
-    ) -> Vec<Self> {
+    /// Each of `problems`, in its order, with what `counts` holds for it.
+    pub fn each(problems: Vec<ProblemReadModel>, counts: &ProblemCounts) -> Vec<Self> {
         problems
             .into_iter()
             .map(|problem| Self {
                 hidden: problem.hidden,
-                item: ProblemSummaryResponse::new(problem, solution_counts),
+                item: ProblemSummaryResponse::new(problem, counts),
             })
             .collect()
     }

@@ -11,8 +11,9 @@ use super::ports::{
     RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    AvatarKey, Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode,
-    LoginCodeHash, Member, MemberId, Session, SessionTokenHash, Username,
+    AvatarKey, Block, CommentsOnLeaving, Departure, EmailAddress, LoginAttempt,
+    LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member, MemberId, Session, SessionTokenHash,
+    Username,
 };
 use crate::problems::{CapsInForce, Hiding, PostKind, StoredPosts};
 
@@ -633,11 +634,12 @@ impl InMemoryMembers {
     }
 
     /// Erases the **Member** `member_id` with their **Login**, their sessions and their
-    /// **Avatar**, lists each block in force at `departed_at`, retires their **Username**, and
+    /// **Avatar**, and their **Comments** when they chose so, lists each block in force at `departed_at`, retires their **Username**, and
     /// answers what was erased, if there was such a Member.
     fn erase_what_is_kept_of(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Option<ErasedMember> {
         let mut members = self.members.borrow_mut();
@@ -662,6 +664,11 @@ impl InMemoryMembers {
         let mut retired = self.retired_usernames.borrow_mut();
         if !retired.contains(&folded) {
             retired.push(folded);
+        }
+        if comments.are_removed() {
+            self.comments
+                .borrow_mut()
+                .retain(|(poster, _)| *poster != member_id);
         }
         for upload in self.avatar_uploads.borrow_mut().iter_mut() {
             if upload.0 == Some(member_id) {
@@ -769,31 +776,35 @@ impl MemberRepository for InMemoryMembers {
     async fn erase(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<Option<ErasedMember>, RepositoryError> {
         self.working()?;
-        let Some(erased) = self.erase_what_is_kept_of(member_id, departed_at) else {
+        let Some(erased) = self.erase_what_is_kept_of(member_id, comments, departed_at) else {
             return Ok(None);
         };
         self.departures
             .borrow_mut()
-            .push(Departure::record(member_id, departed_at));
+            .push(Departure::record(member_id, comments, departed_at));
         Ok(Some(erased))
     }
 
     async fn erase_again(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.working()?;
-        let erased = self.erase_what_is_kept_of(member_id, departed_at).is_some();
+        let erased = self
+            .erase_what_is_kept_of(member_id, comments, departed_at)
+            .is_some();
         let mut departures = self.departures.borrow_mut();
         if !departures
             .iter()
             .any(|departure| departure.member_id() == Some(member_id))
         {
-            departures.push(Departure::record(member_id, departed_at));
+            departures.push(Departure::record(member_id, comments, departed_at));
         }
         Ok(erased)
     }

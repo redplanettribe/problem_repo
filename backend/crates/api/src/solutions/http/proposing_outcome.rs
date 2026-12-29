@@ -30,7 +30,9 @@ use crate::http::redirect::{
 };
 use crate::http::site_pages;
 use crate::http::wait::wait_in_query;
-use crate::problems::{ProblemPageError, ProblemPageNotice, problem_number_path, problem_path};
+use crate::problems::{
+    ProblemNoticeCode, ProblemPageError, ProblemPageNotice, problem_number_path, problem_path,
+};
 
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
@@ -66,12 +68,18 @@ pub fn repository_in_query(repository: &PublicRepository) -> String {
 
 /// To the page of the **Problem** the **Solution** was posted for, which says it was posted.
 pub fn posted(problem: &ProposalProblem) -> Response {
-    to_the_page(problem, ProblemPageNotice::SolutionPosted)
+    to_the_page(
+        problem,
+        ProblemPageNotice::Post(ProblemNoticeCode::SolutionPosted),
+    )
 }
 
 /// To the page of the **Problem** a **Solution** was said to address, which says so.
 pub fn said(problem: &ProposalProblem) -> Response {
-    to_the_page(problem, ProblemPageNotice::SolutionAddresses)
+    to_the_page(
+        problem,
+        ProblemPageNotice::Post(ProblemNoticeCode::SolutionAddresses),
+    )
 }
 
 /// Back to the block, naming why a **Solution** may not be said to address `problem`.
@@ -86,7 +94,10 @@ pub fn not_said(problem: &ProposalProblem, refusal: StatementRefusal) -> Respons
 
 /// To the page of the **Problem** a **Solution** is no longer said to address, which says so.
 pub fn withdrawn(problem: &ProposalProblem) -> Response {
-    to_the_page(problem, ProblemPageNotice::SolutionWithdrawn)
+    to_the_page(
+        problem,
+        ProblemPageNotice::Post(ProblemNoticeCode::SolutionWithdrawn),
+    )
 }
 
 /// To the page of the **Problem**, naming why the **Solution** is still said to address it. Not

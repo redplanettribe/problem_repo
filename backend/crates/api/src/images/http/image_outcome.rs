@@ -21,12 +21,12 @@ use super::outcome_codes::ImagePageError;
 use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 use crate::http::wait::wait_in_query;
 use crate::problems::{
-    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
-    post_path, problem_number_path,
+    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemNoticeCode, ProblemPageError,
+    ProblemPageNotice, post_path, problem_number_path,
 };
 use crate::solutions::{
-    SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
-    solution_number_path,
+    SolutionEditPageError, SolutionFormCode, SolutionNoticeCode, SolutionPageError,
+    SolutionPageNotice, solution_number_path,
 };
 
 /// The page of the post an **Image** hangs from, at its address as stored.
@@ -58,16 +58,28 @@ impl PostPage {
 /// The post's page, which says the **Image** was added.
 pub fn added(page: &PostPage) -> Response {
     match page.kind {
-        PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageAdded),
-        PostKind::Solution => see_other_with_code(&page.path, SolutionPageNotice::ImageAdded),
+        PostKind::Problem => see_other_with_code(
+            &page.path,
+            ProblemPageNotice::Post(ProblemNoticeCode::ImageAdded),
+        ),
+        PostKind::Solution => see_other_with_code(
+            &page.path,
+            SolutionPageNotice::Post(SolutionNoticeCode::ImageAdded),
+        ),
     }
 }
 
 /// The post's page, which says the **Image** was deleted.
 pub fn deleted(page: &PostPage) -> Response {
     match page.kind {
-        PostKind::Problem => see_other_with_code(&page.path, ProblemPageNotice::ImageDeleted),
-        PostKind::Solution => see_other_with_code(&page.path, SolutionPageNotice::ImageDeleted),
+        PostKind::Problem => see_other_with_code(
+            &page.path,
+            ProblemPageNotice::Post(ProblemNoticeCode::ImageDeleted),
+        ),
+        PostKind::Solution => see_other_with_code(
+            &page.path,
+            SolutionPageNotice::Post(SolutionNoticeCode::ImageDeleted),
+        ),
     }
 }
 

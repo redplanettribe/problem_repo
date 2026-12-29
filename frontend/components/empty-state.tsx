@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-// An empty list: the whole site with no Problem or no Solution yet, or a narrowed list with
-// none in it. Both lists offer to post in their header; one with somewhere else to go on, such as
+// An empty list: the whole site with no Problem or no Solution yet, a narrowed list with none in
+// it, or a Member with no Comments. The lists of Posts offer to post in their header; one with somewhere else to go on, such as
 // the list of Solutions to the Problems, passes that as `action`, under the body.
 export function EmptyState({
   title,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { COMMENT_ERRORS } from "@/components/comment-forms";
 import { CommentThread } from "@/components/comment-thread";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
@@ -31,6 +32,7 @@ import {
   problemPath,
   removalFormPath,
 } from "@/lib/api/problems";
+import type { CommentNoticeCode } from "@/lib/api/comments";
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { readProblemSolutions, type WithdrawalCode } from "@/lib/api/solutions";
@@ -52,8 +54,8 @@ const POSTED = "publicado" satisfies ProblemPageNotice;
 const EDITED = "editado" satisfies ProblemPageNotice;
 const SOLUTION_POSTED = "solucion-publicada" satisfies ProblemPageNotice;
 
-// The line the page says each notice with. The one of a Problem just posted depends on whether its
-// poster may add Images.
+// The line the page says each notice with, but those of its thread (COMMENT_NOTICES). The one of a
+// Problem just posted depends on whether its poster may add Images.
 const NOTICES = {
   [POSTED]: "posted",
   [EDITED]: "edited",
@@ -63,7 +65,7 @@ const NOTICES = {
   [SOLUTION_POSTED]: "solutionPosted",
   "solucion-enlazada": "solutionAddresses",
   "solucion-desenlazada": "solutionWithdrawn",
-} as const satisfies OutcomeCopy<ProblemPageNotice>;
+} as const satisfies OutcomeCopy<Exclude<ProblemPageNotice, CommentNoticeCode>>;
 
 // Why "Quitar de este Problema" was refused, on a page left open since: the button is beside no
 // Solution the Member may not take off.
@@ -84,6 +86,7 @@ const ERRORS = {
   ...VOTE_ERRORS,
   ...WITHDRAWAL_ERRORS,
   ...HIDDEN_ERRORS,
+  ...COMMENT_ERRORS,
 } as const satisfies OutcomeCopy<ProblemPageError>;
 
 export async function generateMetadata({
@@ -131,7 +134,7 @@ export async function generateMetadata({
 // and when it was last edited if it ever was, the Categories and Tags it is filed under, its
 // Images if it has any, with "Eliminar esta foto" under each for its poster, a description, the
 // count again with a line inviting the reader to vote, the Solutions that address it with the
-// block that proposes another, the thread of its Comments if it has any, and the way to report it,
+// block that proposes another, the thread of its Comments with its forms, and the way to report it,
 // with "Editar", "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
 // changes saved, an Image added or deleted, or a Solution posted, said to address it or taken
 // off it. A Hidden one, which only its poster reads, says so
@@ -330,7 +333,7 @@ export default async function ProblemPage({
           />
         )}
       </ProblemSolutions>
-      <CommentThread post={post} thread={thread} />
+      <CommentThread post={post} thread={thread} query={query} />
       {(!problem.hidden || removable) && (
         <p className="post-actions">
           {!problem.hidden && (

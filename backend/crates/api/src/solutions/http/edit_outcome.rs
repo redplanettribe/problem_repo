@@ -12,7 +12,8 @@ use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
 use super::outcome_codes::{
-    SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
+    SolutionEditPageError, SolutionFormCode, SolutionNoticeCode, SolutionPageError,
+    SolutionPageNotice,
 };
 use super::refused_fields::RefusedFields;
 use super::requests::TypedSolution;
@@ -24,7 +25,7 @@ use crate::problems::HiddenPostCode;
 /// saved: they were, or there was nothing to change.
 pub fn saved(solution: &EditedSolution) -> Response {
     let page = solution_path(solution.number, &solution.name);
-    see_other_with_code(&page, SolutionPageNotice::Edited)
+    see_other_with_code(&page, SolutionPageNotice::Post(SolutionNoticeCode::Edited))
 }
 
 /// To the login page, which then leads back to the **Solution's** page: nobody is logged in.

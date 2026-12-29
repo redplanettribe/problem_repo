@@ -9,11 +9,12 @@
 //!
 //! A login on the way somewhere returns the person there instead of the home page, but only
 //! to a page on the fixed list of [`LoginDestination`], so login cannot be used as an open
-//! redirect (specs #202, #237, #333 and #402).
+//! redirect (specs #202, #237, #333, #402 and #480).
 
 use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
-use domain::members::{LoginDestination, UsernameError};
+use domain::members::{DestinationNumber, LoginDestination, UsernameError};
+use domain::problems::{PostKind, PostNumber};
 use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
@@ -21,13 +22,14 @@ use super::outcome_codes::{
     ConsentPageError, LoginCodePageError, LoginCodePageNotice, LoginPageError, UsernamePageError,
 };
 use super::session_cookie::{cleared_session_cookie, session_cookie};
+use crate::comments::{comment_form_path, comment_path};
 use crate::http::redirect::{
     percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
 };
 use crate::http::site_pages::{self, HOME_PAGE, LOGIN_PAGE, RECONSENT_PAGE, destination_in_query};
 use crate::http::wait::minutes_in_query;
 use crate::members::infrastructure::{LoginToken, SessionToken};
-use crate::problems::{HomePageNotice, problem_number_path};
+use crate::problems::{HomePageNotice, post_number_path, problem_number_path};
 use crate::solutions::{addressing_block_path, proposing_block_path, solution_number_path};
 
 /// The page that says the code was sent and asks for it.
@@ -212,7 +214,8 @@ pub fn other_browser() -> Response {
 /// A **Problem's** page, and a **Solution's**, is its bare number, which redirects to its
 /// current address, or renders the `404` page when the **Member** may not see it, as when one
 /// somebody else posted was **Hidden** meanwhile. A browser carries the fragment of the block that
-/// proposes a **Solution**, or that says one addresses another **Problem**, along that redirect.
+/// proposes a **Solution**, or that says one addresses another **Problem**, along that redirect, and
+/// that of the form for a **Comment**. A **Comment's** address redirects to where it is read.
 fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     destination.map_or_else(
         || otherwise.to_owned(),
@@ -224,8 +227,22 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
             LoginDestination::SolutionPage(number) => solution_number_path(number.get()),
             LoginDestination::AddressingBlock(number) => addressing_block_path(number.get()),
             LoginDestination::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
+            LoginDestination::CommentForm(kind, post) => comment_form_path(&post_page(kind, post)),
+            LoginDestination::Comment {
+                kind,
+                post,
+                comment,
+            } => comment_path(&post_page(kind, post), comment.get()),
         },
     )
+}
+
+/// The page of the post of `kind` with that number, whatever its slug.
+fn post_page(kind: PostKind, number: DestinationNumber) -> String {
+    post_number_path(PostNumber {
+        kind,
+        number: number.get(),
+    })
 }
 
 /// Back to the login page with `code`, the minutes to wait when a cap refused, and `destination`'s code, so

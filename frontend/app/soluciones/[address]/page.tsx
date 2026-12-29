@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { COMMENT_ERRORS } from "@/components/comment-forms";
 import { CommentThread } from "@/components/comment-thread";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { OutsideLink } from "@/components/outside-link";
@@ -23,6 +24,7 @@ import {
   solutionImageDeletionPath,
   solutionImageFormPath,
 } from "@/lib/api/images";
+import type { CommentNoticeCode } from "@/lib/api/comments";
 import { currentMember } from "@/lib/api/members";
 import type { HiddenPostCode } from "@/lib/api/problems";
 import { solutionReportFormPath } from "@/lib/api/reports";
@@ -53,7 +55,7 @@ const POSTED = "solucion-publicada" satisfies SolutionPageNotice;
 const POSTED_WITH_PROBLEM =
   "solucion-y-problema-publicados" satisfies SolutionPageNotice;
 
-// The line the page says each notice with.
+// The line the page says each notice with, but those of its thread (COMMENT_NOTICES).
 const NOTICES = {
   reporte: "reported",
   [EDITED]: "edited",
@@ -62,7 +64,9 @@ const NOTICES = {
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",
-} as const satisfies OutcomeCopy<SolutionPageNotice>;
+} as const satisfies OutcomeCopy<
+  Exclude<SolutionPageNotice, CommentNoticeCode>
+>;
 
 const HIDDEN_ERRORS = {
   "edicion-oculto": "editHidden",
@@ -74,6 +78,7 @@ const ERRORS = {
   ...ADDRESSING_ERRORS,
   ...VOTE_ERRORS,
   ...HIDDEN_ERRORS,
+  ...COMMENT_ERRORS,
 } as const satisfies OutcomeCopy<SolutionPageError>;
 
 export async function generateMetadata({
@@ -118,7 +123,7 @@ export async function generateMetadata({
 
 // One Solution's page: its name with its count of Votes, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
 // if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
-// that says it addresses another, the thread of its Comments if it has any, and the way to report it,
+// that says it addresses another, the thread of its Comments with its forms, and the way to report it,
 // with "Editar", "Agregar una imagen" and "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
 // received, the changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
 // poster reads, says so instead of offering a Vote, the Report, an edit, an Image or another Problem, none
@@ -271,7 +276,7 @@ export default async function SolutionPage({
       {!solution.hidden && (
         <AddressingBlock solution={solution} query={query} />
       )}
-      <CommentThread post={post} thread={thread} />
+      <CommentThread post={post} thread={thread} query={query} />
       <p className="post-actions">
         {!solution.hidden && (
           <Link href={solutionReportFormPath(solution)}>{t("report")}</Link>

@@ -1,4 +1,4 @@
-use domain::problems::PostNumber;
+use domain::problems::{PostId, PostNumber};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -13,6 +13,8 @@ pub struct CommentReadModel {
     pub posted_by: Option<String>,
     /// The key of that **Member's** **Avatar**; `None` when they have none or left the site.
     pub avatar_key: Option<String>,
+    /// Whether that **Member** is the reader.
+    pub posted_by_reader: bool,
     pub written_at: OffsetDateTime,
     /// When its **Member** last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,
@@ -55,7 +57,24 @@ pub struct SingleCommentReadModel {
     /// The number of the **Comment** whose place decides the page: itself, or the one a
     /// **Reply** hangs under.
     pub directly_under_the_post: i64,
+    /// Whether it is **Hidden**, or the one it hangs under is: its **Member** still reads it, and
+    /// anyone a **Reply** in view under a **Hidden** one, but nobody answers either.
+    pub hidden_or_under_hidden: bool,
     pub text: String,
+}
+
+/// A **Comment** as the **Member** it was posted by finds it on their own list, a **Reply** or not.
+#[derive(Debug)]
+pub struct OwnCommentReadModel {
+    pub number: i64,
+    /// The **Post** it is under, which the **Member** may not see any more.
+    pub post: PostId,
+    pub written_at: OffsetDateTime,
+    pub text: String,
+    /// Whether it is **Hidden** itself, whatever its **Post** is.
+    pub hidden: bool,
+    /// How many **Replies** under it the **Member** reads.
+    pub reply_count: i64,
 }
 
 /// What a thread holds across every page.
@@ -67,4 +86,16 @@ pub struct ThreadCountReadModel {
     /// How many **Comments** there are, **Replies** included, as everyone sees them: neither a
     /// **Hidden** one, to its own **Member** either, nor a placeholder.
     pub comment_count: i64,
+}
+
+impl ThreadCountReadModel {
+    /// How many pages of `per_page` places the thread has. One with no places has one, which is empty.
+    pub fn pages_of(&self, per_page: i64) -> i64 {
+        pages_of(self.places, per_page)
+    }
+}
+
+/// How many pages of `per_page` a list of `total` has. An empty one has one, which is empty.
+pub fn pages_of(total: i64, per_page: i64) -> i64 {
+    (total.max(1) + per_page - 1) / per_page
 }

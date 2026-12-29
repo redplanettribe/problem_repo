@@ -1,8 +1,8 @@
 //! One **Comment** found by its number as a reader sees it, with the **Post** it is under: for its
-//! own read, and for a **Report** about it.
+//! own read, for a **Report** about it, and for the way back to the thread after writing.
 
 use domain::members::MemberId;
-use domain::problems::{PostId, PostKind};
+use domain::problems::{PostId, PostKind, PostNumber};
 use sqlx::PgPool;
 
 use super::routes::COMMENTS_PER_PAGE;
@@ -49,17 +49,31 @@ pub async fn comment_seen_by(
     let Some(comment) = infrastructure::single_comment(pool, number, reader).await? else {
         return Ok(None);
     };
-    let post = match comment.post.kind {
-        PostKind::Problem => problems::by_number(pool, comment.post.number, reader)
-            .await?
-            .map(|problem| (PostId::problem(problem.id), problem.title)),
-        PostKind::Solution => solutions::by_number(pool, comment.post.number, reader)
-            .await?
-            .map(|solution| (PostId::solution(solution.id), solution.name)),
-    };
+    let post = post_seen_by(pool, comment.post, reader).await?;
     Ok(post.map(|(post, post_title)| SeenComment {
         comment,
         post,
         post_title,
     }))
+}
+
+/// The id of `post` and its title, or its name when it is a **Solution**, or `None` when `reader`
+/// sees no such **Post**.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn post_seen_by(
+    pool: &PgPool,
+    post: PostNumber,
+    reader: Option<MemberId>,
+) -> Result<Option<(PostId, String)>, sqlx::Error> {
+    Ok(match post.kind {
+        PostKind::Problem => problems::by_number(pool, post.number, reader)
+            .await?
+            .map(|problem| (PostId::problem(problem.id), problem.title)),
+        PostKind::Solution => solutions::by_number(pool, post.number, reader)
+            .await?
+            .map(|solution| (PostId::solution(solution.id), solution.name)),
+    })
 }

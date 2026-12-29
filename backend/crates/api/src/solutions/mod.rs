@@ -38,13 +38,13 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    ProposingCode, SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
-    WithdrawalCode, addressing_block_path, proposing_block_path, public_page_routes, routes,
-    solution_number_path, solution_path, solution_routes,
+    ProposingCode, SolutionEditPageError, SolutionFormCode, SolutionNoticeCode, SolutionPageError,
+    SolutionPageNotice, WithdrawalCode, addressing_block_path, proposing_block_path,
+    public_page_routes, routes, solution_number_path, solution_path, solution_routes,
 };
 pub use infrastructure::{
     HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository, by_number,
-    count_of_each_problem, count_posted_by_member, image_seen_by, visible_tag,
+    count_of_each_problem, count_posted_by_member, image_seen_by, titles_of, visible_tag,
 };
 pub use operator::{
     AddressingToStop, ReapplySolutionRemovalsError, SolutionCommandError, SolutionToRemove,

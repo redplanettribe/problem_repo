@@ -9,7 +9,7 @@ use api::{
 };
 use domain::comments::CommentText;
 use domain::comments::application::{
-    CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
+    CommentEditing, CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
     RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
     remove_comment, write_comment,
 };
@@ -21,8 +21,8 @@ use uuid::Uuid;
 use super::posts::refuse_hides_in;
 use super::problems::caps_refusing_nothing;
 use super::{
-    LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
-    with_solution,
+    LoggedIn, NewProblem, NewSolution, OnTheSite, TestResponse, block_list_key, logged_in_member,
+    press, with_problem, with_solution,
 };
 
 /// Where the thread of `post` is read.
@@ -47,8 +47,33 @@ pub async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
     ana
 }
 
-/// `member` sends the form that writes `text` to `sent_to`, now: the use case, over the adapters
-/// production uses, since no route calls it yet.
+/// `member` sends the form at the end of the thread of `post`, with the fields of `body`.
+pub async fn send_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    post: PostNumber,
+    body: &str,
+) -> TestResponse {
+    press(on, &thread_uri(post), body, Some(&member.cookie)).await
+}
+
+/// `member` sends the form under the **Comment** numbered `answered`, with the fields of `body`.
+pub async fn send_reply_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    answered: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &replies_uri(answered), body, Some(&member.cookie)).await
+}
+
+/// Where the form under the **Comment** numbered `answered` posts.
+pub fn replies_uri(answered: i64) -> String {
+    format!("/api/v1/comments/{answered}/replies")
+}
+
+/// `member` writes `text` to `sent_to`, now: the use case, over the adapters production uses, for a
+/// test about what it answers and not about the page the browser is sent to.
 pub async fn write_comment_as(
     pool: &PgPool,
     member: &LoggedIn,
@@ -83,12 +108,13 @@ pub async fn write_comment_telling(
     .await
 }
 
-/// Whether `member` may write a **Comment** now, as the thread will ask before it shows the form.
+/// Whether `member` may write a **Comment** now, as the thread asks before it shows the form.
 pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
     commenting_state(
         &PgMemberRepository::new(pool, &block_list_key()),
         &PgCommentRepository::new(pool),
         &member.member,
+        CONSENT_VERSION,
         OffsetDateTime::now_utc(),
     )
     .await
@@ -159,8 +185,58 @@ async fn store(
         .number
 }
 
-/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, now: the use case, over the
-/// adapter production uses, since no route calls it yet.
+/// Where the edit form of the **Comment** numbered `number` posts.
+pub fn comment_edit_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/edit")
+}
+
+/// `member` saves the edit form of the **Comment** numbered `number`, with the fields of `body`.
+pub async fn send_comment_edit_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &comment_edit_uri(number), body, Some(&member.cookie)).await
+}
+
+/// Stores `text` over that of the **Comment** numbered `number`, which `poster` posted, edited at
+/// `at`: the adapter production uses, for a test that names the date.
+pub async fn with_comment_edited_at(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    number: i64,
+    text: &str,
+    at: OffsetDateTime,
+) {
+    let text = CommentText::new(text).unwrap();
+    let edited = PgCommentRepository::new(pool)
+        .edit(number, poster.member.id(), Some(&text), at)
+        .await
+        .unwrap();
+    assert_eq!(edited, CommentEditing::Edited, "the Comment {number}");
+}
+
+/// Where the confirmation page of removing the **Comment** numbered `number` posts.
+pub fn comment_removal_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/remove")
+}
+
+/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, on the confirmation page
+/// reached from page `page` of the thread of `post`.
+pub async fn press_remove_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    post: PostNumber,
+    page: i64,
+) -> TestResponse {
+    let body = format!("post={}-{}&page={page}", post.kind.name(), post.number);
+    press(on, &comment_removal_uri(number), body, Some(&member.cookie)).await
+}
+
+/// `member` removes the **Comment** numbered `number`, now: the use case, over the adapter production
+/// uses, for a test about what it answers and not about the page the browser is sent to.
 pub async fn remove_comment_as(
     pool: &PgPool,
     member: &LoggedIn,
@@ -227,6 +303,29 @@ pub async fn unhide_comment_with_replies_by_command(
 ) -> Result<(), CommentCommandError> {
     let comment = CommentToUnhide::read(&number.to_string()).unwrap();
     unhide_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// Stores `text` as a **Reply** by `poster` under the **Comment** numbered `above` within
+/// `transaction`, which the write adapter cannot do, for a test about a write that waits for it.
+/// Answers its number.
+pub async fn insert_reply(
+    transaction: &mut PgConnection,
+    poster: &LoggedIn,
+    above: i64,
+    text: &str,
+) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO comments
+             (id, problem_id, solution_id, replies_to, text, posted_by, written_at)
+         SELECT gen_random_uuid(), problem_id, solution_id, id, $2, $3, now()
+         FROM comments WHERE number = $1 RETURNING number",
+    )
+    .bind(above)
+    .bind(text)
+    .bind(poster.member.id().as_uuid())
+    .fetch_one(transaction)
+    .await
+    .unwrap()
 }
 
 /// Locks the row of the **Comment** numbered `number` on `transaction`, so that a test decides when

@@ -13,7 +13,9 @@ use domain::members::application::{
     CodeChecked, ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent,
     MembershipRequest, PrivacyNoticeAccepted, SendLoginCodeError, SetAvatarError, SetAvatarRequest,
 };
-use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, Member, MemberId};
+use domain::members::{
+    AvatarKey, CommentsOnLeaving, EmailAddress, LoginCode, LoginDestination, Member, MemberId,
+};
 use domain::problems::CapReached;
 use time::OffsetDateTime;
 use utoipa::OpenApi;
@@ -28,7 +30,7 @@ use super::outcome_codes::{
     ConsentPageError, LoginCodePageError, LoginCodePageNotice, LoginPageError, ProfilePageError,
     ProfilePageNotice, UsernamePageError,
 };
-use super::requests::{ConsentForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
+use super::requests::{ConsentForm, LeaveForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
 use super::responses::{AvatarSettingResponse, CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
@@ -46,7 +48,7 @@ use crate::members::infrastructure::{
 };
 // Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::{CONSENT_VERSION, CurrentMember};
-use crate::solutions;
+use crate::{comments, solutions};
 
 /// The outcome codes of the feature's pages, which no route returns: a `303` carries one in its
 /// `Location`, and the site types its copy with them (ADR 0028).
@@ -82,8 +84,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(leave_the_site))
 }
 
-/// The Member who is logged in, with their Avatar, whether they may set one now and how many
-/// Solutions they posted.
+/// The Member who is logged in, with their Avatar, whether they may set one now, how many Solutions
+/// they posted and how many Comments they wrote.
 #[utoipa::path(
     get,
     path = "/me",
@@ -115,12 +117,14 @@ async fn me(
     let setting = avatar_setting(&state, &member).await?;
     let solutions =
         solutions::count_posted_by_member(&state.pool, member.id(), Some(member.id())).await?;
+    let comments = comments::count_posted_by_member(&state.pool, member.id()).await?;
     Ok(Json(CurrentMemberResponse::new(
         &member,
         email,
         avatar.as_ref(),
         setting,
         solutions.total,
+        comments,
     )))
 }
 
@@ -350,8 +354,10 @@ async fn login_attempt(
             description = "The Member is logged in and `Location` is `/`, or the page of the \
                            destination the login attempt keeps (`/publicar`, `/publicar/solucion`, \
                            `/problemas?orden=votos`, `/problemas/<number>`, \
-                           `/problemas/<number>#proponer`, `/soluciones/<number>` or \
-                           `/soluciones/<number>#otro-problema`); or nobody is, and \
+                           `/problemas/<number>#proponer`, `/soluciones/<number>`, \
+                           `/soluciones/<number>#otro-problema`, or, under `/problemas/<number>` \
+                           or `/soluciones/<number>`, `#comentar` or \
+                           `/comentarios/<number>`); or nobody is, and \
                            `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` \
                            when the address is no Member's Login.",
             headers(
@@ -455,9 +461,10 @@ async fn check_login_code(
                            were, or the page of the destination the Pending login keeps \
                            (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, \
                            `/problemas/<number>`, `/problemas/<number>#proponer`, \
-                           `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); \
-                           or nobody became a Member, and `Location` is `/entrar/nombre` or \
-                           `/entrar` with an `error`.",
+                           `/soluciones/<number>`, `/soluciones/<number>#otro-problema`, or, \
+                           under `/problemas/<number>` or `/soluciones/<number>`, `#comentar` or \
+                           `/comentarios/<number>`); or nobody became a Member, and \
+                           `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),
                 (
@@ -665,14 +672,17 @@ async fn accept_privacy_notice(
 /// on every device, and every login attempt, Pending login and record of a sent Login code
 /// for their address are deleted; their Username is retired, so nobody can take it again,
 /// and the departure is recorded. Their Avatar goes with them: its address answers `404` and
-/// its object is deleted from the store. `Location` is then the home page, `/`, with an `aviso` of
-/// `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
+/// its object is deleted from the store. Their Comments stay, posted by nobody, or, with the box
+/// `remove_comments` ticked, every one is Removed in the same transaction, those under a Hidden
+/// Post included, as if they had removed each; the departure records the choice. `Location`
+/// is then the home page, `/`, with an `aviso` of `HomePageNotice`. When nobody is logged in nothing changes and `Location` is `/entrar`.
 #[utoipa::path(
     post,
     path = "/me/leave",
     tag = "members",
     operation_id = "leaveTheSite",
     security((), ("sessionCookie" = [])),
+    request_body(content = LeaveForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (
             status = SEE_OTHER,
@@ -687,6 +697,12 @@ async fn accept_privacy_notice(
                                    a second header clears the login cookie"
                 ),
             ),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
         ),
         (
             status = FORBIDDEN,
@@ -705,17 +721,25 @@ async fn accept_privacy_notice(
 async fn leave_the_site(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
+    form: Result<Form<LeaveForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Some(CurrentMember(member)) = member else {
         return Ok(login_outcome::nobody_to_leave());
     };
+    let Form(form) = form?;
+    let comments = CommentsOnLeaving::removed_if(form.remove_comments.is_some());
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let now = OffsetDateTime::now_utc();
     // `false` when the Member left from another device a moment ago: this browser is told
     // the same, since they are gone either way. The log line names nobody: the id is kept
     // in the departure alone, which forgets it after 8 days (ADR 0017).
-    if application::leave_the_site(&members, &state.image_store, member.id(), now).await? {
-        tracing::info!("a Member left the site");
+    let left =
+        application::leave_the_site(&members, &state.image_store, member.id(), comments, now);
+    if left.await? {
+        tracing::info!(
+            comments_removed = comments.are_removed(),
+            "a Member left the site"
+        );
     }
     Ok(login_outcome::left_the_site())
 }

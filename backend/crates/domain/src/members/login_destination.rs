@@ -1,10 +1,12 @@
+use crate::problems::PostKind;
+
 /// Where a login returns the person to once they are logged in, when they logged in on the way
-/// to somewhere other than the home page (specs #202, #237, #333 and #402).
+/// to somewhere other than the home page (specs #202, #237, #333, #402 and #480).
 ///
 /// A fixed list of pages, so that login cannot be used as an open redirect: a login attempt
 /// keeps the code of one of them, never an address, and a code that names none of them is
-/// ignored. Four destinations carry a value, a post's number, read as a number and nothing else,
-/// so the page each names is always one of the site's.
+/// ignored. The values some destinations carry, the number of a post or of a **Comment**, are read
+/// as numbers and nothing else, so the page each names is always one of the site's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoginDestination {
     /// The form a **Member** posts a **Problem** with: `publicar`.
@@ -25,6 +27,17 @@ pub enum LoginDestination {
     /// The form a **Member** posts a **Solution** with, started from no **Problem's** page:
     /// `publicar-solucion`.
     SolutionPostingForm,
+    /// The form at the end of the thread of one post, where a **Member** writes a **Comment**:
+    /// `problema-<number>-comentar` or `solucion-<number>-comentar`.
+    CommentForm(PostKind, DestinationNumber),
+    /// One **Comment**: `problema-<number>-comentario-<number>` or
+    /// `solucion-<number>-comentario-<number>`. It carries the number of its post too, so that
+    /// its address is built without a read.
+    Comment {
+        kind: PostKind,
+        post: DestinationNumber,
+        comment: DestinationNumber,
+    },
 }
 
 /// The code of the posting form.
@@ -50,6 +63,20 @@ const ADDRESSING_BLOCK: &str = "otro-problema-";
 /// The code of the form that posts a **Solution** from no **Problem's** page.
 const SOLUTION_POSTING_FORM: &str = "publicar-solucion";
 
+/// What the code of the form for a **Comment** ends with, after that of its post's page.
+const COMMENT_FORM: &str = "-comentar";
+
+/// What stands between the code of a post's page and the number of a **Comment** under it.
+const COMMENT: &str = "-comentario-";
+
+/// What the code of the page of a post of `kind` starts with, before its number.
+const fn post_page_prefix(kind: PostKind) -> &'static str {
+    match kind {
+        PostKind::Problem => PROBLEM_PAGE,
+        PostKind::Solution => SOLUTION_PAGE,
+    }
+}
+
 impl LoginDestination {
     /// The destination's code, as the login page passes it on and as it is stored.
     #[must_use]
@@ -62,6 +89,19 @@ impl LoginDestination {
             Self::SolutionPage(number) => format!("{SOLUTION_PAGE}{}", number.get()),
             Self::AddressingBlock(number) => format!("{ADDRESSING_BLOCK}{}", number.get()),
             Self::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
+            Self::CommentForm(kind, post) => {
+                format!("{}{}{COMMENT_FORM}", post_page_prefix(kind), post.get())
+            }
+            Self::Comment {
+                kind,
+                post,
+                comment,
+            } => format!(
+                "{}{}{COMMENT}{}",
+                post_page_prefix(kind),
+                post.get(),
+                comment.get()
+            ),
         }
     }
 
@@ -80,19 +120,35 @@ impl LoginDestination {
                     .or_else(|| numbered(PROPOSING_BLOCK).map(Self::ProposingBlock))
                     .or_else(|| numbered(SOLUTION_PAGE).map(Self::SolutionPage))
                     .or_else(|| numbered(ADDRESSING_BLOCK).map(Self::AddressingBlock))
+                    .or_else(|| Self::about_comments(PostKind::Problem, code))
+                    .or_else(|| Self::about_comments(PostKind::Solution, code))
             }
         }
     }
+
+    /// The form for a **Comment** or the **Comment** that `code` names under a post of `kind`.
+    fn about_comments(kind: PostKind, code: &str) -> Option<Self> {
+        let under_post = code.strip_prefix(post_page_prefix(kind))?;
+        if let Some(post) = under_post.strip_suffix(COMMENT_FORM) {
+            return DestinationNumber::parse(post).map(|post| Self::CommentForm(kind, post));
+        }
+        let (post, comment) = under_post.split_once(COMMENT)?;
+        Some(Self::Comment {
+            kind,
+            post: DestinationNumber::parse(post)?,
+            comment: DestinationNumber::parse(comment)?,
+        })
+    }
 }
 
-/// The number of the **Problem** or the **Solution** whose page a login returns to: positive and
-/// small enough for the column, as every number of either is (ADR 0018). Whether one anyone can
-/// see has it is for its page to answer.
+/// The number of the **Problem**, the **Solution** or the **Comment** a login returns to: positive
+/// and small enough for the column, as every number of each is (ADR 0018, ADR 0029). Whether one
+/// anyone can see has it is for its page to answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DestinationNumber(i64);
 
 impl DestinationNumber {
-    /// `number`, or `None` when it is not positive, which no post's is.
+    /// `number`, or `None` when it is not positive, which no post's or **Comment's** is.
     #[must_use]
     pub fn new(number: i64) -> Option<Self> {
         (number > 0).then_some(Self(number))
@@ -136,6 +192,18 @@ mod tests {
             LoginDestination::AddressingBlock(DestinationNumber(12)),
             LoginDestination::AddressingBlock(DestinationNumber(i64::MAX)),
             LoginDestination::SolutionPostingForm,
+            LoginDestination::CommentForm(PostKind::Problem, DestinationNumber(i64::MAX)),
+            LoginDestination::CommentForm(PostKind::Solution, DestinationNumber(i64::MAX)),
+            LoginDestination::Comment {
+                kind: PostKind::Problem,
+                post: DestinationNumber(i64::MAX),
+                comment: DestinationNumber(i64::MAX),
+            },
+            LoginDestination::Comment {
+                kind: PostKind::Solution,
+                post: DestinationNumber(i64::MAX),
+                comment: DestinationNumber(i64::MAX),
+            },
         ] {
             assert_eq!(
                 LoginDestination::from_code(&destination.code()),
@@ -220,6 +288,36 @@ mod tests {
     }
 
     #[test]
+    fn the_form_for_a_comment_is_its_posts_page_and_comentar() {
+        for (code, kind) in [
+            ("problema-12-comentar", PostKind::Problem),
+            ("solucion-12-comentar", PostKind::Solution),
+        ] {
+            let destination = LoginDestination::CommentForm(kind, DestinationNumber(12));
+
+            assert_eq!(LoginDestination::from_code(code), Some(destination));
+            assert_eq!(destination.code(), code);
+        }
+    }
+
+    #[test]
+    fn a_comment_is_its_posts_page_and_comentario_and_its_number() {
+        for (code, kind) in [
+            ("problema-12-comentario-57", PostKind::Problem),
+            ("solucion-12-comentario-57", PostKind::Solution),
+        ] {
+            let destination = LoginDestination::Comment {
+                kind,
+                post: DestinationNumber(12),
+                comment: DestinationNumber(57),
+            };
+
+            assert_eq!(LoginDestination::from_code(code), Some(destination));
+            assert_eq!(destination.code(), code);
+        }
+    }
+
+    #[test]
     fn a_number_no_post_has_names_no_destination() {
         assert_eq!(DestinationNumber::new(12), Some(DestinationNumber(12)));
         for number in [0, -1, i64::MIN] {
@@ -280,6 +378,34 @@ mod tests {
             "Publicar-solucion",
             "/publicar/solucion",
             "soluciones",
+            "comentar",
+            "problema-comentar",
+            "problema--comentar",
+            "problema-0-comentar",
+            "problema-012-comentar",
+            "problema-abc-comentar",
+            "problema-9223372036854775808-comentar",
+            "problema-12-comentar-",
+            "problema-12-comentar-57",
+            "problema-12-Comentar",
+            "problema-12-comentario",
+            "problema-12-comentario-",
+            "problema-12-comentario-0",
+            "problema-12-comentario-057",
+            "problema-12-comentario-abc",
+            "problema-12-comentario-+57",
+            "problema-12-comentario-9223372036854775808",
+            "problema-12-comentario-57/../x",
+            "problema-12-comentario-57-comentar",
+            "problema-12-comentarios-57",
+            "problema-0-comentario-57",
+            "solucion-012-comentario-57",
+            "solucion--comentario-57",
+            "solucion-para-12-comentar",
+            "otro-problema-12-comentario-57",
+            "Solucion-12-comentar",
+            "/problemas/12#comentar",
+            "/problemas/12/comentarios/57",
         ] {
             assert_eq!(LoginDestination::from_code(code), None, "{code:?}");
         }

@@ -3,7 +3,8 @@ use domain::members::application::{
     MemberRepository, NotSet, RepositoryError,
 };
 use domain::members::{
-    AvatarKey, Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
+    AvatarKey, Block, CommentsOnLeaving, EmailAddress, LoginAttemptTokenHash, Member, MemberId,
+    Session, Username,
 };
 use domain::problems::{CapsInForce, Hiding};
 use domain::reports::ReportReason;
@@ -113,6 +114,7 @@ impl MemberRepository for PgMemberRepository<'_> {
     async fn erase(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<Option<ErasedMember>, RepositoryError> {
         let erase = async {
@@ -121,6 +123,7 @@ impl MemberRepository for PgMemberRepository<'_> {
                 &mut transaction,
                 self.block_list_key,
                 member_id,
+                comments,
                 departed_at,
             )
             .await?;
@@ -133,6 +136,7 @@ impl MemberRepository for PgMemberRepository<'_> {
     async fn erase_again(
         &self,
         member_id: MemberId,
+        comments: CommentsOnLeaving,
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         let erase = async {
@@ -141,6 +145,7 @@ impl MemberRepository for PgMemberRepository<'_> {
                 &mut transaction,
                 self.block_list_key,
                 member_id,
+                comments,
                 departed_at,
             )
             .await?;

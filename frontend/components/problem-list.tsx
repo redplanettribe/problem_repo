@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CommentCount } from "@/components/comment-count";
 import { CategoryLinks } from "@/components/filed-under";
 import { PostedBy } from "@/components/posted-by";
 import { VotePill } from "@/components/vote-pill";
@@ -26,7 +27,7 @@ import { listPath } from "@/lib/list-address";
 //
 // Every list sends how many Solutions address the Problem, which a card links to on the Problem's
 // page, 0 included: an open Problem is told from an answered one here, and its link leads to where
-// a Solution is proposed.
+// a Solution is proposed. How many Comments it has follows, 0 included too.
 //
 // The lists and the search results send each Problem's Categories, which its card names on
 // its meta line; a Public page sends none, so its cards name none. Each kind of card is
@@ -84,6 +85,15 @@ export async function ProblemList({
               <Link href={`${problemPath(problem)}#soluciones`}>
                 {t("solutions", { count: problem.solutionCount })}
               </Link>
+              {" · "}
+              <CommentCount
+                post={{
+                  kind: "problem",
+                  number: problem.number,
+                  slug: problem.slug,
+                }}
+                count={problem.commentCount}
+              />
               {problem.categories !== undefined &&
                 problem.categories.length > 0 && (
                   <>

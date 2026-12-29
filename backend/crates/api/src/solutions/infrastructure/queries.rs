@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use domain::images::ImageKey;
 use domain::members::MemberId;
-use domain::problems::Tag;
+use domain::problems::{PostKind, Tag};
 use domain::solutions::RepositoryAddress;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -13,8 +13,9 @@ use super::read_models::{
     ProposedSolutionReadModel, SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel,
     SolutionSearchReadModel, SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
+use crate::comments;
 use crate::problems::{
-    self, CategoryReadModel, ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX,
+    self, CategoryReadModel, ListNarrowing, ListOrder, PostTitleReadModel, SIMILAR_PROBLEMS_MAX,
     SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
 };
 
@@ -83,12 +84,13 @@ pub async fn on_cards(
         addressed: problems::addressed_by_each(pool, &ids).await?,
         filed: filing_of(pool, &ids).await?,
         voted: votes_on(pool, &ids, reader).await?,
+        commented: comments::count_of_each_post(pool, PostKind::Solution, &ids).await?,
     })
 }
 
 /// The **Votes** on each of the Solutions `solution_ids`, and whether `reader` holds one of them,
 /// by the Solution's id. One that holds none is not a key.
-pub async fn votes_on(
+async fn votes_on(
     pool: &PgPool,
     solution_ids: &[Uuid],
     reader: Option<MemberId>,
@@ -118,7 +120,7 @@ pub async fn votes_on(
 
 /// The **Categories** each of the Solutions `solution_ids` is filed under and the **Tags** it
 /// carries, its own and not its **Problems'**, by the Solution's id. One with neither is not a key.
-pub async fn filing_of(
+async fn filing_of(
     pool: &PgPool,
     solution_ids: &[Uuid],
 ) -> Result<HashMap<Uuid, SolutionFilingReadModel>, sqlx::Error> {
@@ -282,6 +284,28 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// The titles of the **Solutions** with the ids in `ids` that `reader` sees, in no order: one they do not see
+/// is left out.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn titles_of(
+    pool: &PgPool,
+    ids: &[Uuid],
+    reader: Option<MemberId>,
+) -> Result<Vec<PostTitleReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_solutions!(to reader, query_as!(
+        PostTitleReadModel,
+        r#"SELECT id, number, name AS title, hidden_at IS NOT NULL AS "hidden!""#,
+        "AND id = ANY($2)",
+        ids,
+    ))
+    .fetch_all(pool)
     .await
 }
 

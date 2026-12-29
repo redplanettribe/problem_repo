@@ -14,10 +14,12 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at,
+    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block,
+    consent_to_the_notice_in_force, consent_to_the_older_notice, end_first_day_of,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
     read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
-    with_avatar_the_store_lacks, with_comment, with_comments_ago, with_reply,
+    with_avatar_the_store_lacks, with_comment, with_comment_edited_at, with_comments_ago,
+    with_reply,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
@@ -58,6 +60,18 @@ fn counts_in(thread: &Value) -> [i64; 3] {
     ["page", "totalPages", "commentCount"].map(|field| thread[field].as_i64().unwrap())
 }
 
+/// Makes `thread` say what it says to nobody of what is its reader's alone: whether they may write, and
+/// which **Comments** they posted.
+fn forget_what_is_the_readers(thread: &mut Value) {
+    thread["commenting"] = Value::Null;
+    for comment in thread["comments"].as_array_mut().unwrap() {
+        comment["postedByMe"] = false.into();
+        for reply in comment["replies"].as_array_mut().unwrap() {
+            reply["postedByMe"] = false.into();
+        }
+    }
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nobody_and_a_member_read_the_same_thread_oldest_first_with_replies_under_each(
     pool: PgPool,
@@ -82,7 +96,9 @@ async fn nobody_and_a_member_read_the_same_thread_oldest_first_with_replies_unde
         );
         assert_eq!(counts_in(&thread), [1, 1, 5]);
         for reader in [&ana, &beto] {
-            assert_eq!(page_of(&pool, post, 1, Some(reader)).await, thread);
+            let mut read = page_of(&pool, post, 1, Some(reader)).await;
+            forget_what_is_the_readers(&mut read);
+            assert_eq!(read, thread);
         }
     }
 }
@@ -113,6 +129,7 @@ async fn a_comment_carries_who_posted_it_when_and_its_text_in_pieces(pool: PgPoo
             "postedBy": { "username": "José_Peña", "usernameFolded": "jose_pena" },
             "avatarKey": AVATAR,
             "byThePoster": false,
+            "postedByMe": false,
             "writtenAt": null,
             "editedAt": null,
             "hidden": false,
@@ -145,6 +162,26 @@ async fn a_comment_and_a_reply_by_whoever_posted_the_post_say_so(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_and_a_reply_say_whether_the_reader_posted_them(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let by_ana = with_comment(&pool, &ana, post, "Sigue igual.").await;
+        with_reply(&pool, &beto, by_ana, "¿Avisaste?").await;
+
+        for (reader, expected) in [
+            (None, [false, false]),
+            (Some(&ana), [true, false]),
+            (Some(&beto), [false, true]),
+        ] {
+            let comment = page_of(&pool, post, 1, reader).await["comments"][0].clone();
+            let told = [&comment, &comment["replies"][0]].map(|told| told["postedByMe"] == true);
+            assert_eq!(told, expected);
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_comment_posted_by_nobody_carries_no_name_even_under_a_post_by_nobody(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     with_avatar_the_store_lacks(&pool, &ana, AVATAR).await;
@@ -167,7 +204,14 @@ async fn a_comment_posted_by_nobody_carries_no_name_even_under_a_post_by_nobody(
 async fn an_edited_comment_carries_the_date_of_its_last_edit(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let number = with_comment(&pool, &ana, PROBLEM, "Sigue igual.").await;
-    comment_edited_at(&pool, number, datetime!(2027-01-02 03:04:05 UTC)).await;
+    with_comment_edited_at(
+        &pool,
+        &ana,
+        number,
+        "Ya no.",
+        datetime!(2027-01-02 03:04:05 UTC),
+    )
+    .await;
 
     let comment = thread_of(&pool, PROBLEM).await["comments"][0].clone();
 
@@ -577,4 +621,90 @@ async fn a_page_that_is_no_page_number_answers_400(pool: PgPool) {
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{page}");
         }
     }
+}
+
+// Whether the reader may write.
+
+/// Whether `reader` may write a **Comment**, as the thread of each **Post** says, the same in both.
+async fn commenting_for(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
+    let [under_the_problem, under_the_solution] = [
+        page_of(pool, PROBLEM, 1, reader).await["commenting"].clone(),
+        page_of(pool, SOLUTION, 1, reader).await["commenting"].clone(),
+    ];
+    assert_eq!(under_the_problem, under_the_solution);
+    under_the_problem
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_says_whether_its_reader_may_write_and_nothing_to_nobody(pool: PgPool) {
+    ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    let open = json!({ "refusal": null, "wait": null });
+
+    assert_eq!(commenting_for(&pool, None).await, Value::Null);
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+
+    // As many as a minute takes, which the thread never says.
+    with_comment(&pool, &beto, PROBLEM, "Uno").await;
+    with_comment(&pool, &beto, PROBLEM, "Dos").await;
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+
+    with_comments_ago(&pool, &beto, PROBLEM, 8, Duration::hours(2)).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "firstDay", "wait": { "hours": 22 } })
+    );
+    assert_eq!(commenting_for(&pool, Some(&carla)).await, open);
+
+    end_first_day_of(&pool, &beto).await;
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+    with_comments_ago(&pool, &beto, SOLUTION, 40, Duration::hours(2)).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "perDay", "wait": { "hours": 22 } })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_is_closed_for_every_member_by_a_cap_of_the_site_and_for_a_blocked_one_first(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    with_comments_ago(&pool, &ana, PROBLEM, 600, Duration::hours(3)).await;
+    block(&pool, &carla, "spam").await;
+
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "siteWide", "wait": { "hours": 21 } })
+    );
+    assert_eq!(
+        commenting_for(&pool, Some(&carla)).await,
+        json!({ "refusal": "blocked", "wait": null })
+    );
+    assert_eq!(commenting_for(&pool, None).await, Value::Null);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_tells_a_member_on_an_older_consent_so_until_they_accept(pool: PgPool) {
+    // She posted both Posts, whose pages she still reads on an older consent.
+    let ana = ana_and_two_posts(&pool).await;
+    with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let before = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+
+    consent_to_the_older_notice(&pool, &ana).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&ana)).await,
+        json!({ "refusal": "consentNotCurrent", "wait": null })
+    );
+    let meanwhile = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    assert_eq!(meanwhile["comments"], before["comments"]);
+
+    consent_to_the_notice_in_force(&pool, &ana).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&ana)).await,
+        json!({ "refusal": null, "wait": null })
+    );
 }

@@ -1,14 +1,15 @@
 //! What happens to every **Comment** of a **Member** at once, within a transaction the Members
 //! feature owns: the block that hides them (ADR 0020), and the leave after which they are posted by
-//! nobody (ADR 0017).
+//! nobody (ADR 0017). A leave that removes them instead does it through `erasure`, between the locks
+//! taken here and forgetting who posted what is left.
 
 use domain::members::MemberId;
 use domain::problems::Hiding;
 use sqlx::PgConnection;
 
 /// Locks every **Post** that the **Member** `member_id` posted or wrote a **Comment** under,
-/// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`] and
-/// [`forget_who_commented`], and before the caller writes on the **Posts** of the Member, which is
+/// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`],
+/// `erase_comments_of` and [`forget_who_commented`], and before the caller writes on the **Posts** of the Member, which is
 /// why theirs are locked here too.
 ///
 /// All at once, the **Problems** before the **Solutions** and each by ascending number, so that two

@@ -19,8 +19,9 @@ use domain::solutions::application::{
 use super::address::solution_path;
 use super::addressing_outcome;
 use super::outcome_codes::{
-    NewProblemCode, ProblemChoiceCode, RepositoryCheckCode, SolutionFormCode, SolutionPageNotice,
-    SolutionPostingFormPageError, SolutionPostingPageError, UnusableRepositoryCode,
+    NewProblemCode, ProblemChoiceCode, RepositoryCheckCode, SolutionFormCode, SolutionNoticeCode,
+    SolutionPageNotice, SolutionPostingFormPageError, SolutionPostingPageError,
+    UnusableRepositoryCode,
 };
 use super::proposing_outcome::repository_in_query;
 use super::refused_fields::RefusedFields;
@@ -102,12 +103,18 @@ fn posting_cap_reached(reached: CapReached) -> Response {
 
 /// To the page of the **Solution** posted, which says it was.
 pub fn posted(solution: &NamedSolution) -> Response {
-    to_the_page(solution, SolutionPageNotice::Posted)
+    to_the_page(
+        solution,
+        SolutionPageNotice::Post(SolutionNoticeCode::Posted),
+    )
 }
 
 /// To the page of the **Solution** posted, which says that it and its **Problem** were.
 pub fn posted_with_its_problem(solution: &NamedSolution) -> Response {
-    to_the_page(solution, SolutionPageNotice::PostedWithProblem)
+    to_the_page(
+        solution,
+        SolutionPageNotice::Post(SolutionNoticeCode::PostedWithProblem),
+    )
 }
 
 fn to_the_page(solution: &NamedSolution, notice: SolutionPageNotice) -> Response {

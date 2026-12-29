@@ -17,15 +17,17 @@ use super::requests::ReportForm;
 use crate::comments::{comment_fragment, comment_number_path, thread_page_path};
 use crate::http::redirect::{see_other, with_code};
 use crate::http::typed_in_query::with_typed;
-use crate::problems::{ProblemPageNotice, problem_number_path};
-use crate::solutions::{SolutionPageNotice, solution_number_path};
+use crate::problems::{ProblemNoticeCode, ProblemPageNotice, problem_number_path};
+use crate::solutions::{SolutionNoticeCode, SolutionPageNotice, solution_number_path};
 
 /// Where the person is thanked for a **Report** about a post of the `kind`: its page, at `page`,
 /// told that the site received the **Report**, whether it was stored or not.
 pub fn thanks_on_post(kind: PostKind, page: &str) -> String {
     match kind {
-        PostKind::Problem => with_code(page, ProblemPageNotice::Reported),
-        PostKind::Solution => with_code(page, SolutionPageNotice::Reported),
+        PostKind::Problem => with_code(page, ProblemPageNotice::Post(ProblemNoticeCode::Reported)),
+        PostKind::Solution => {
+            with_code(page, SolutionPageNotice::Post(SolutionNoticeCode::Reported))
+        }
     }
 }
 

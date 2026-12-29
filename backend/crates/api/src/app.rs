@@ -79,12 +79,14 @@ fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
         // The Problems and the Solutions a Member posted sit under the Member, as their Public
-        // page does.
+        // page does, and the Comments they wrote under the Member who is logged in, as nobody else
+        // reads that list.
         .nest(
             "/api/v1",
             members::routes()
                 .merge(problems::public_page_routes())
-                .merge(solutions::public_page_routes()),
+                .merge(solutions::public_page_routes())
+                .merge(comments::own_comment_routes()),
         )
         // A Report hangs from the Problem it is about, an Image from the Problem it shows, a
         // Comment from the Problem it is under, and a Solution is proposed for a Problem, so

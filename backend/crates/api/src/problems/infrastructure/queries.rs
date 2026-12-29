@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::read_models::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
-    PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
+    PostTitleReadModel, PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
     ProblemSitemapEntryReadModel,
 };
 
@@ -607,6 +607,28 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// The titles of the **Problems** with the ids in `ids` that `reader` sees, in no order: one they do not see
+/// is left out.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn titles_of(
+    pool: &PgPool,
+    ids: &[Uuid],
+    reader: Option<MemberId>,
+) -> Result<Vec<PostTitleReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_problems!(to reader, query_as!(
+        PostTitleReadModel,
+        r#"SELECT id, number, title, hidden_at IS NOT NULL AS "hidden!""#,
+        "AND id = ANY($2)",
+        ids,
+    ))
+    .fetch_all(pool)
     .await
 }
 

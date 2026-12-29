@@ -1,43 +1,77 @@
-use axum::Json;
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use domain::members::MemberId;
-use domain::problems::PostId;
-use sqlx::PgPool;
+use axum::response::Response;
+use axum::{Form, Json};
+use domain::comments::application::{self, CommentingState, SentTo};
+use domain::members::Member;
+use domain::problems::{PostId, PostNumber};
+use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::requests::ThreadPageParams;
-use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
+use super::editing;
+use super::outcome_codes::{CommentEditPageError, OwnCommentsPageNotice};
+use super::own_comments;
+use super::removing;
+use super::requests::{
+    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, ReplyForm,
+};
+use super::responses::{
+    CommentedPostResponse, OwnCommentResponse, SingleCommentResponse, ThreadPageResponse,
+};
 use super::seen_comment::comment_seen_by;
+use super::writing::{self, SentForm};
 use crate::app::AppState;
-use crate::comments::infrastructure;
+use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::{AppError, ProblemDetails};
-use crate::http::pagination::PageRequest;
-use crate::members::CurrentMember;
+use crate::http::pagination::{Page, PageRequest};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::{self, post_number};
 use crate::solutions;
 
 /// How many **Comments** directly under a **Post** a page of its thread holds, each with every
-/// one of its **Replies** (spec #480, "The thread").
+/// one of its **Replies** (spec #480, "The thread"), and how many of either a page of a **Member's** own
+/// list holds.
 pub(super) const COMMENTS_PER_PAGE: u32 = 20;
 
-/// The route of the thread of a **Problem**, relative to where `app` nests the Problems' routes,
-/// with its OpenAPI path: a **Comment** hangs from the **Post** it is under.
+/// The outcome codes the feature's own pages can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028). The groups that a **Post's** page
+/// nests come with its sets.
+#[derive(OpenApi)]
+#[openapi(components(schemas(CommentEditPageError, OwnCommentsPageNotice)))]
+struct OutcomeCodes;
+
+/// The routes of the thread of a **Problem**, which read it and write in it, relative to where `app`
+/// nests the Problems' routes, with its OpenAPI path: a **Comment** hangs from the **Post** it is
+/// under.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(problem_thread))
+    OpenApiRouter::new().routes(routes!(problem_thread, write_problem_comment))
 }
 
-/// The route of the thread of a **Solution**, relative to where `app` nests the Solutions' own
+/// The routes of the thread of a **Solution**, relative to where `app` nests the Solutions' own
 /// routes.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(solution_thread))
+    OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The route of one **Comment**, relative to where `app` nests the Comments' own routes: its
-/// number is unique across the site, so it names no **Post** (ADR 0029).
+/// The routes of one **Comment**, which read it, answer it, edit it and remove it, relative to where
+/// `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post**
+/// (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(read_comment))
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
+        .routes(routes!(read_comment))
+        .routes(routes!(write_reply))
+        .routes(routes!(edit_comment))
+        .routes(routes!(remove_comment))
+}
+
+/// The routes a **Member** reads their own **Comments** by, relative to where `app` nests those of the
+/// **Member** who is logged in.
+pub fn own_comment_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(read_own_comments))
+        .routes(routes!(read_own_comment))
 }
 
 /// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
@@ -54,8 +88,11 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
 /// place of a removed one.
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
-/// one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
-/// Problem; to anyone else it answers the same `404` as a number no Problem has.
+/// one is. `commenting` says whether the Member asking may write now, and is null when nobody is
+/// logged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the
+/// Member's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only
+/// by the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a
+/// number no Problem has.
 #[utoipa::path(
     get,
     path = "/{number}/comments",
@@ -64,7 +101,7 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
     security((), ("sessionCookie" = [])),
     params(
         ("number" = i64, Path, description = "The Problem's public number, from 1"),
-        ThreadPageParams,
+        CommentPageParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -93,23 +130,23 @@ async fn problem_thread(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let page = page_asked_for(params)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
     let post = PostId::problem(problem.id);
     thread(
-        &state.pool,
+        &state,
         post,
         problem.posted_by.as_deref(),
-        reader,
+        member.as_ref(),
         page,
     )
     .await
@@ -128,7 +165,7 @@ async fn problem_thread(
     security((), ("sessionCookie" = [])),
     params(
         ("number" = i64, Path, description = "The Solution's public number, from 1"),
-        ThreadPageParams,
+        CommentPageParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -157,23 +194,23 @@ async fn solution_thread(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoSolution)?;
     let page = page_asked_for(params)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let solution = solutions::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoSolution)?;
     let post = PostId::solution(solution.id);
     thread(
-        &state.pool,
+        &state,
         post,
         solution.posted_by.as_deref(),
-        reader,
+        member.as_ref(),
         page,
     )
     .await
@@ -229,8 +266,514 @@ async fn read_comment(
     Ok(Json(SingleCommentResponse::new(&seen.comment, post, page)))
 }
 
+/// A logged-in Member writes a Comment directly under a Problem, which appears on the site at once,
+/// then the browser is sent to it.
+///
+/// The form at the end of the thread posts here, as a plain HTML form, so every answer but a
+/// malformed or cross-site request, or a number that is not one, is a `303`. The text is stored
+/// trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
+/// does not count.
+///
+/// Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
+/// with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
+/// under this Problem in the last 10 minutes, as a form sent twice does: it leads to the first one,
+/// and nothing is stored. The one that fills a site-wide cap is also emailed to the Operator.
+///
+/// The checks run in this order, and the first that fails answers; nothing is stored on any refusal.
+/// Nobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentar`. The Member's
+/// consent is to an older Privacy notice: `/privacidad/aceptar`. The rest lead back to the form, the
+/// page of the thread that `page` names at `#comentar`, with an `error` of `ProblemPageError`, a code
+/// of `CommentCode`, and with the text sent after it as `text`: the Member is Blocked; the text is
+/// blank or over 2,000 characters; the Problem is Hidden and the Member posted it; they wrote the same
+/// text directly under it before, whose number is `comentario`; or a cap is reached, the site-wide ones
+/// first, with the wait as `minutos` or `horas`. When the address would pass 28 KiB, the text is left
+/// out and it ends with `incompleto=1`. No Problem the Member sees has the number: whatever else is
+/// wrong with the form, `Location` is `/problemas/<number>`, which renders the `404` page.
+#[utoipa::path(
+    post,
+    path = "/{number}/comments",
+    tag = "comments",
+    operation_id = "writeProblemComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    request_body(content = CommentForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Comment was written, or the same one was moments before, and \
+                           `Location` is its place in the thread with an `aviso`; or it was \
+                           refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, or the form with an `error`; or the \
+                           page of the site with the number, which is the `404` one.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn write_problem_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoProblem)?;
+    write_under(&state, member, PostNumber::problem(number), form).await
+}
+
+/// A logged-in Member writes a Comment directly under a Solution, which appears on the site at once,
+/// then the browser is sent to it.
+///
+/// The form, its rules, its caps and its answers are those of a Comment under a Problem, and the
+/// Comments under both kinds, Replies included, are counted together. The pages are the Solution's:
+/// `/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice` or an `error` of
+/// `SolutionPageError`, `/entrar?destino=solucion-<number>-comentar` when nobody is logged in, and
+/// `/soluciones/<number>` when no Solution the Member sees has the number.
+#[utoipa::path(
+    post,
+    path = "/{number}/comments",
+    tag = "comments",
+    operation_id = "writeSolutionComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    request_body(content = CommentForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Comment was written, or the same one was moments before, and \
+                           `Location` is its place in the thread with an `aviso`; or it was \
+                           refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, or the form with an `error`; or the \
+                           page of the site with the number, which is the `404` one.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn write_solution_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoSolution)?;
+    write_under(&state, member, PostNumber::solution(number), form).await
+}
+
+/// A logged-in Member answers a Comment, or a Reply, with a Reply, which appears on the site at once,
+/// then the browser is sent to it.
+///
+/// The form under each Comment and each Reply posts here. The Reply is written on the Post of the
+/// Comment answered and hangs under it, or under the one above it when that is a Reply itself. The
+/// form, its rules, its caps and its answers are those of a Comment under a Problem, with the page of
+/// the Post of either kind. The same text is a repeat when the Member wrote it under the same Comment.
+///
+/// Nobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentario-<number>`, or the
+/// same with `solucion-`, or `/entrar` alone when nobody sees such a Comment. A refusal leads to the
+/// page of the thread that holds the Comment answered now, at the form under it,
+/// `#responder-<number>`, with that number as `responder` before what else travels with the code. One
+/// more than a Comment under a Problem has: 100 Replies hang there already, judged after the repeat and
+/// before the caps.
+///
+/// The Comment answered, or the one above it, was removed or is Hidden, judged after the Post: the
+/// Reply cannot go back to that form, so `Location` is the form at the end of the thread of the Post
+/// that `post` names, on the page that `page` names, `#comentar`, with no `responder`. A number never
+/// given answers the same, so that nothing tells it from a Hidden one. Without a `post`, it is
+/// `/comentarios/<number>`, which renders the `404` page. A text refused, which is judged first,
+/// leads to the same form then, with its own code.
+#[utoipa::path(
+    post,
+    path = "/{number}/replies",
+    tag = "comments",
+    operation_id = "writeReply",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The public number of the Comment answered, from 1")),
+    request_body(content = ReplyForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Reply was written, or the same one was moments before, and \
+                           `Location` is its place in the thread with an `aviso`; or it was \
+                           refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, or the form with an `error`; or the \
+                           page of the site with the number, which is the `404` one.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn write_reply(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<ReplyForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    writing::write(&state, &member, &SentForm::under(number, &form)).await
+}
+
+/// The logged-in Member edits the text of a Comment they posted, a Reply or not, however old it is,
+/// then the browser is sent back to it.
+///
+/// The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site
+/// request, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The
+/// edit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes
+/// nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
+/// Member's other Comments.
+///
+/// Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
+/// `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
+/// kind of its Post.
+///
+/// The checks run in this order, and the first that fails answers; nothing is written on any refusal.
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is
+/// Blocked: the edit page. No Comment this Member posted has the number, a removed one whose place
+/// stands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit
+/// page: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.
+///
+/// The edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under
+/// `/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left
+/// out for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as
+/// under a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.
+#[utoipa::path(
+    post,
+    path = "/{number}/edit",
+    tag = "comments",
+    operation_id = "editComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentEditForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The edit was saved, or changed nothing, and `Location` is the \
+                           Comment's place in the thread with an `aviso`; or it was refused and \
+                           `Location` is the login page, the page that asks to accept the \
+                           Privacy notice, the edit page with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn edit_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentEditForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    editing::edit(&state, &member, number, &form).await
+}
+
+/// The logged-in Member removes a Comment they posted, a Reply or not, which is erased at once, then the
+/// browser is sent back to the thread.
+///
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here, so every answer but
+/// a malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports
+/// about it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other
+/// Members' words and stay, under a place that says only that a Comment was removed; that place goes
+/// with its last Reply. A record with none of the text is kept, so its number is never given again.
+/// Neither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member
+/// and one on an older consent remove too.
+///
+/// The Comment was removed, or this Member removed it a moment before, as when the button is pressed
+/// twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
+/// last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
+/// `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+/// `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
+/// that `page` names or the last one; and on its first page when the Member sees no such Post, as when
+/// somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread
+/// would send them on to accept the one in force.
+///
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it. No Comment this Member posted has the number, as when someone else posted it, whoever posted the
+/// Post included, or it was removed long enough ago that its record no longer names them:
+/// `/comentarios/<number>`, which renders the `404` page. Nothing changes on either.
+#[utoipa::path(
+    post,
+    path = "/{number}/remove",
+    tag = "comments",
+    operation_id = "removeComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentRemovalForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Comment was removed, or already was by this Member, and \
+                           `Location` is the thread or the Member's own list, with an \
+                           `aviso`; or nothing changed and `Location` is the login page or the `404` one.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn remove_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentRemovalForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    removing::remove(&state.pool, &member, number, &form).await
+}
+
+/// One page of the Comments the logged-in Member wrote, under Posts of both kinds, Replies included,
+/// newest first, 20 to a page. Nobody else reads it.
+///
+/// Theirs are all there, a Hidden one and those under a Hidden Post included, so that they can remove
+/// them; of a Hidden Post somebody else posted nothing is told, not even which it is. A page past the
+/// last is not a `404`: it holds none, and `total` says how many there are. The read asks neither for
+/// consent to the Privacy notice in force nor for the absence of a block, as a removal does not.
+#[utoipa::path(
+    get,
+    path = "/me/comments",
+    tag = "comments",
+    operation_id = "readOwnComments",
+    security(("sessionCookie" = [])),
+    params(CommentPageParams),
+    responses(
+        (status = OK, description = "The page of the list", body = Page<OwnCommentResponse>),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = UNAUTHORIZED,
+            description = "Nobody is logged in",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read_own_comments(
+    State(state): State<AppState>,
+    CurrentMember(member): CurrentMember,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
+) -> Result<Json<Page<OwnCommentResponse>>, AppError> {
+    let page = page_asked_for(params)?;
+    let comments = own_comments::page_of(&state.pool, member.id(), page).await?;
+    Ok(Json(comments))
+}
+
+/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
+/// that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
+/// nowhere else.
+#[utoipa::path(
+    get,
+    path = "/me/comments/{number}",
+    tag = "comments",
+    operation_id = "readOwnComment",
+    security(("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    responses(
+        (status = OK, description = "The Comment", body = OwnCommentResponse),
+        (
+            status = UNAUTHORIZED,
+            description = "Nobody is logged in",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Comment the Member wrote has this number, or it is not a number at \
+                           all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read_own_comment(
+    State(state): State<AppState>,
+    CurrentMember(member): CurrentMember,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Json<OwnCommentResponse>, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    let comment = own_comments::numbered(&state.pool, member.id(), number)
+        .await?
+        .ok_or(AppError::NoComment)?;
+    Ok(Json(comment))
+}
+
+/// What the forms at the end of the thread of a **Post** of either kind share.
+async fn write_under(
+    state: &AppState,
+    member: Option<CurrentMember>,
+    post: PostNumber,
+    form: Result<Form<CommentForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Post(post)).await;
+    };
+    let Form(form) = form?;
+    writing::write(state, &member, &SentForm::at_the_end(post, &form)).await
+}
+
 fn page_asked_for(
-    params: Result<Query<ThreadPageParams>, QueryRejection>,
+    params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<PageRequest, AppError> {
     let Query(params) = params?;
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
@@ -238,12 +781,18 @@ fn page_asked_for(
 
 /// The page `page` of the thread of `post`, which `reader` sees and `post_posted_by` posted.
 async fn thread(
-    pool: &PgPool,
+    state: &AppState,
     post: PostId,
     post_posted_by: Option<&str>,
-    reader: Option<MemberId>,
+    reader: Option<&CurrentMember>,
     page: PageRequest,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
+    let pool = &state.pool;
+    let commenting = match reader {
+        Some(CurrentMember(member)) => Some(may_comment(state, member).await?),
+        None => None,
+    };
+    let reader = reader.map(|CurrentMember(member)| member.id());
     let (limit, offset) = (page.limit(), page.offset());
     let comments = infrastructure::thread_page(pool, post, reader, limit, offset).await?;
     let count = infrastructure::count_thread(pool, post, reader).await?;
@@ -252,5 +801,14 @@ async fn thread(
         comments,
         &count,
         post_posted_by,
+        commenting,
     )))
+}
+
+/// Whether `member` may write a **Comment** now, by the use case that a write is judged beside.
+async fn may_comment(state: &AppState, member: &Member) -> Result<CommentingState, AppError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let comments = PgCommentRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    Ok(application::commenting_state(&members, &comments, member, CONSENT_VERSION, now).await?)
 }

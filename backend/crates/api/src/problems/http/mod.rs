@@ -21,11 +21,11 @@ mod routes;
 mod vote_outcome;
 mod voting;
 
-pub use address::{post_number, post_path, problem_number_path, problem_path};
+pub use address::{post_number, post_number_path, post_path, problem_number_path, problem_path};
 pub use narrowed::Narrowed;
 pub use outcome_codes::{
     CategoriesCode, HiddenPostCode, HomePageNotice, PostingCapCode, ProblemEditPageError,
-    ProblemFormCode, ProblemPageError, ProblemPageNotice, TagsCode, VoteCode,
+    ProblemFormCode, ProblemNoticeCode, ProblemPageError, ProblemPageNotice, TagsCode, VoteCode,
 };
 pub use posting_outcome::{duplicate_in_query, tag_in_query, tag_wait_in_query};
 pub use requests::{ListOrderParams, SearchParams, VoteForm};

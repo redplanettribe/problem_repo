@@ -1,6 +1,6 @@
 //! Writing a **Comment** and a **Reply** (spec #480, "Writing"; stories 12, 13, 14 and 22), on a
 //! freshly migrated Postgres per test: the use case over the adapters production uses, and the
-//! rows it leaves. No route calls it yet, so nothing here goes through the router.
+//! rows it leaves. Where the browser is sent after each is in `comment_forms.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -9,7 +9,7 @@ mod common;
 use api::CONSENT_VERSION;
 use domain::comments::CommentTextError;
 use domain::comments::application::{
-    CommentWritten, NotWritten, ReplyPlace, SentTo, WriteCommentError,
+    CommentWritten, EarlierComment, NotWritten, ReplyPlace, SentTo, WriteCommentError,
 };
 use domain::members::Member;
 use domain::problems::PostNumber;
@@ -270,11 +270,11 @@ async fn the_hundredth_reply_is_written_and_the_next_refused_with_hidden_ones_co
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let replies = with_replies(&pool, &ana, comment, 99).await;
     hide_comment_by_command(&pool, replies[0]).await.unwrap();
-    let reply_to = |answered| write_comment_as(&pool, &beto, SentTo::Comment(answered), "Una más");
+    let reply_to = |answered, text| write_comment_as(&pool, &beto, SentTo::Comment(answered), text);
 
-    let hundredth = reply_to(comment).await;
-    let next = reply_to(comment).await;
-    let next_to_a_reply = reply_to(replies[1]).await;
+    let hundredth = reply_to(comment, "La última").await;
+    let next = reply_to(comment, "Una más").await;
+    let next_to_a_reply = reply_to(replies[1], "Una más").await;
 
     assert!(hundredth.is_ok(), "{hundredth:?}");
     assert_eq!(next, refused(NotWritten::Full));
@@ -307,6 +307,70 @@ async fn two_replies_at_once_to_a_comment_with_99_leave_100(pool: PgPool) {
         outcomes.contains(&refused(NotWritten::Full)),
         "{outcomes:?}"
     );
+    assert_eq!(count(&pool, "comments").await, 101);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_hundredth_reply_sent_again_leads_to_the_first_and_later_is_refused_naming_it(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    with_replies(&pool, &ana, comment, 99).await;
+    let send = || write_comment_as(&pool, &beto, SentTo::Comment(comment), "Gracias.");
+    let hundredth = send().await.unwrap().comment();
+
+    let_comments_age(&pool, Duration::minutes(9)).await;
+    let repeat = send().await;
+    let_comments_age(&pool, Duration::minutes(1)).await;
+    let duplicate = send().await;
+
+    assert_eq!(repeat, Ok(CommentWritten::Repeat(hundredth)));
+    let Err(WriteCommentError::NotWritten(NotWritten::AlreadyWritten(EarlierComment {
+        comment: named,
+        ..
+    }))) = duplicate
+    else {
+        panic!("{duplicate:?} names no earlier Comment");
+    };
+    assert_eq!(named, hundredth);
+    assert_eq!(count(&pool, "comments").await, 101);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_sent_again_once_the_comment_is_hidden_is_refused_as_hidden(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let send = || write_comment_as(&pool, &beto, SentTo::Comment(comment), "Gracias.");
+    send().await.unwrap();
+    hide_comment_by_command(&pool, comment).await.unwrap();
+
+    let again = send().await;
+
+    assert_eq!(again, refused(NotWritten::HiddenComment));
+    assert_eq!(count(&pool, "comments").await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_hundredth_reply_sent_twice_at_once_is_stored_once_and_the_other_is_a_repeat(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    with_replies(&pool, &ana, comment, 99).await;
+    let send = || write_comment_as(&pool, &beto, SentTo::Comment(comment), "Gracias.");
+
+    let (first, second) = tokio::join!(send(), send());
+
+    let outcomes = [first.unwrap(), second.unwrap()];
+    let stored = outcomes
+        .iter()
+        .filter(|written| matches!(written, CommentWritten::Stored(_)));
+    assert_eq!(stored.count(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].comment(), outcomes[1].comment());
     assert_eq!(count(&pool, "comments").await, 101);
 }
 

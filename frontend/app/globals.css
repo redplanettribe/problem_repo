@@ -1636,8 +1636,8 @@ a {
   margin-top: 0.9rem;
 }
 
-/* Lands a little under the top of the window, not flush with it. */
-.comment-thread li[id] {
+/* Lands a little under the top of the window, not flush with it: a Comment, or a form. */
+.comment-thread [id] {
   scroll-margin-top: 1rem;
 }
 
@@ -1726,8 +1726,52 @@ a {
   font-size: 0.875rem;
 }
 
-/* The Comment a Report form is about, above it. */
-.reported-comment {
+.reply summary {
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Open, the form takes a whole line, under the other links. So does what came back to one that is
+   closed now. */
+.reply[open],
+.reply-closed:has(textarea) {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.comment-form {
+  max-width: 32rem;
+  font-size: 1rem;
+}
+
+.reply .comment-form {
+  margin-top: 0.5rem;
+}
+
+.comment-form button {
+  justify-self: start;
+  margin-top: 0;
+}
+
+/* What stands in the place of a form, quiet where it is repeated under each Comment. */
+.comment-closed {
+  margin: 0;
+}
+
+.reply-closed .comment-closed {
+  color: var(--muted);
+}
+
+.new-comment {
+  margin-top: 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+/* The Comment a Report form, or the page that confirms its removal, is about, above the form. */
+.reported-comment,
+.comment-to-remove {
   max-width: 32rem;
   margin-bottom: 1.5rem;
   padding-left: 1rem;

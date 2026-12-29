@@ -3,7 +3,7 @@ use time::OffsetDateTime;
 use super::avatar_object::delete_avatar_object;
 use super::ports::{MemberRepository, RepositoryError};
 use crate::images::application::ObjectStore;
-use crate::members::MemberId;
+use crate::members::{CommentsOnLeaving, MemberId};
 
 /// The **Member** `member_id` leaves the site at `now` and is erased at once (ADR 0017).
 ///
@@ -16,6 +16,9 @@ use crate::members::MemberId;
 /// all of it or nothing. Someone who comes back with the same address is a new Member, and
 /// cannot pick the old Username. A block does not end with leaving: each **Blocked** Login
 /// joins the block list, and someone who comes back through it is Blocked again (ADR 0020).
+///
+/// Their **Comments** stay, posted by nobody, unless `comments` says to **Remove** them: every one
+/// then goes in the same step, as removing each would take it, and the departure records the choice.
 ///
 /// Their **Avatar** is erased at once too (ADR 0021): its key goes with their row, and its
 /// object is deleted from `store` once the erasure is stored; a store that fails to delete it
@@ -32,13 +35,14 @@ pub async fn leave_the_site<M, S>(
     members: &M,
     store: &S,
     member_id: MemberId,
+    comments: CommentsOnLeaving,
     now: OffsetDateTime,
 ) -> Result<bool, RepositoryError>
 where
     M: MemberRepository,
     S: ObjectStore,
 {
-    let Some(erased) = members.erase(member_id, now).await? else {
+    let Some(erased) = members.erase(member_id, comments, now).await? else {
         return Ok(false);
     };
     if let Some(avatar) = &erased.avatar {
@@ -59,6 +63,7 @@ mod tests {
     use super::super::ports::MemberCreation;
     use super::*;
     use crate::images::application::fakes::InMemoryStore;
+    use crate::members::CommentsOnLeaving::{Remove, Stay};
     use crate::members::application::may_write;
     use crate::members::{AvatarKey, Block, Departure, Member, Session, Username};
     use crate::reports::ReportReason;
@@ -97,7 +102,7 @@ mod tests {
         let members = site();
         let jose = member(1, "José");
 
-        let left = block_on(leave_the_site(&members, &store(), jose.id(), NOW));
+        let left = block_on(leave_the_site(&members, &store(), jose.id(), Stay, NOW));
 
         assert_eq!(left, Ok(true));
         assert_eq!(members.members(), [member(2, "bea")]);
@@ -113,6 +118,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -127,9 +133,27 @@ mod tests {
         let jose = member(1, "José");
         let moment = NOW + Duration::minutes(5);
 
-        block_on(leave_the_site(&members, &store(), jose.id(), moment)).unwrap();
+        block_on(leave_the_site(&members, &store(), jose.id(), Stay, moment)).unwrap();
 
-        assert_eq!(members.departures(), [Departure::record(jose.id(), moment)]);
+        assert_eq!(
+            members.departures(),
+            [Departure::record(jose.id(), Stay, moment)]
+        );
+    }
+
+    #[test]
+    fn the_comments_of_a_member_go_only_when_they_chose_so_and_the_departure_says_it() {
+        let jose = member(1, "José").id();
+        let bea = member(2, "bea").id();
+        for (choice, left) in [(Stay, vec![jose, bea]), (Remove, vec![bea])] {
+            let members = site().with_comment(jose, None).with_comment(bea, None);
+
+            block_on(leave_the_site(&members, &store(), jose, choice, NOW)).unwrap();
+
+            let posters: Vec<_> = members.comments().into_iter().map(|(id, _)| id).collect();
+            assert_eq!(posters, left, "{choice:?}");
+            assert_eq!(members.departures(), [Departure::record(jose, choice, NOW)]);
+        }
     }
 
     #[test]
@@ -140,6 +164,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -155,6 +180,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -184,6 +210,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -203,6 +230,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -222,6 +250,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -229,6 +258,7 @@ mod tests {
             &members,
             &store(),
             member(2, "bea").id(),
+            Stay,
             NOW,
         ))
         .unwrap();
@@ -241,7 +271,7 @@ mod tests {
         let members = site();
         let nobody = MemberId::new(Uuid::from_u128(7));
 
-        let left = block_on(leave_the_site(&members, &store(), nobody, NOW));
+        let left = block_on(leave_the_site(&members, &store(), nobody, Stay, NOW));
 
         assert_eq!(left, Ok(false));
         assert_eq!(members.members(), [member(1, "José"), member(2, "bea")]);
@@ -253,17 +283,21 @@ mod tests {
     fn a_member_who_already_left_does_not_leave_twice() {
         let members = site();
         let jose = member(1, "José");
-        block_on(leave_the_site(&members, &store(), jose.id(), NOW)).unwrap();
+        block_on(leave_the_site(&members, &store(), jose.id(), Stay, NOW)).unwrap();
 
         let again = block_on(leave_the_site(
             &members,
             &store(),
             jose.id(),
+            Stay,
             NOW + Duration::minutes(1),
         ));
 
         assert_eq!(again, Ok(false));
-        assert_eq!(members.departures(), [Departure::record(jose.id(), NOW)]);
+        assert_eq!(
+            members.departures(),
+            [Departure::record(jose.id(), Stay, NOW)]
+        );
     }
 
     /// The site, where José and bea each have an **Avatar**, and a store holding both.
@@ -287,6 +321,7 @@ mod tests {
             &members,
             &store,
             member(1, "José").id(),
+            Stay,
             NOW,
         ));
 
@@ -305,6 +340,7 @@ mod tests {
             &members,
             &store,
             member(1, "José").id(),
+            Stay,
             NOW,
         ));
 
@@ -321,6 +357,7 @@ mod tests {
             &members,
             &store,
             member(1, "José").id(),
+            Stay,
             NOW,
         ));
 
@@ -337,6 +374,7 @@ mod tests {
             &members,
             &store(),
             member(1, "José").id(),
+            Stay,
             NOW,
         ));
 

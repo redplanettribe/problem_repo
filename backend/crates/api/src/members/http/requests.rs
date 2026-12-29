@@ -14,10 +14,13 @@ pub struct LoginCodeForm {
     /// number, written in digits with no leading zero; `solucion-para-<number>`, the block on
     /// that page that proposes a Solution; `solucion-<number>`, the page of the Solution with
     /// that number; `otro-problema-<number>`, the block on that page that says it addresses
-    /// another Problem; or `publicar-solucion`, the form a Member posts a Solution with from no
-    /// Problem's page. It is a code, never an address. Any other value is ignored, never refused.
-    /// Without one on the list, the destination of the login attempt this browser's code replaces
-    /// is kept, else the home page.
+    /// another Problem; `publicar-solucion`, the form a Member posts a Solution with from no
+    /// Problem's page; `problema-<number>-comentar` or `solucion-<number>-comentar`, the form for
+    /// a Comment at the end of that post's thread; or `problema-<number>-comentario-<number>` or
+    /// `solucion-<number>-comentario-<number>`, the Comment with the second number. It is a
+    /// code, never an address. Any other value is ignored, never refused. Without one on the
+    /// list, the destination of the login attempt this browser's code replaces is kept, else the
+    /// home page.
     pub destination: Option<String>,
 }
 
@@ -50,6 +53,14 @@ pub struct ConsentForm {
     /// The box that accepts the Privacy notice in force: present, with any value, when it is
     /// ticked, as a browser posts a checkbox.
     pub accepts_privacy_notice: Option<String>,
+}
+
+/// What the form on `/perfil/dejar` posts to leave the site.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LeaveForm {
+    /// The box "Eliminar también mis comentarios": present, with any value, when it is ticked, as
+    /// a browser posts a checkbox. Without it the Member's Comments stay, posted by nobody.
+    pub remove_comments: Option<String>,
 }
 
 /// The form on `/perfil` that sets the **Avatar**: a multipart body with one part.

@@ -66,14 +66,28 @@ impl AnsweredComment {
     ///
     /// [`NotAnswerable`], in the order of its variants.
     pub const fn judge(&self, replies: usize) -> Result<(), NotAnswerable> {
+        if let Err(refused) = self.judge_open() {
+            return Err(refused);
+        }
+        if replies >= REPLIES_PER_COMMENT_MAX {
+            return Err(NotAnswerable::Full);
+        }
+        Ok(())
+    }
+
+    /// Whether this one is there and not **Hidden**, whatever number of **Replies** it has: the
+    /// part of [`Self::judge`] a write asks before it looks for a repeat, since the last **Reply**
+    /// that fits, sent twice, is a repeat and not one too many.
+    ///
+    /// # Errors
+    ///
+    /// [`NotAnswerable::NoComment`] or [`NotAnswerable::Hidden`], in that order.
+    pub const fn judge_open(&self) -> Result<(), NotAnswerable> {
         if matches!(self.comment.state, CommentState::Placeholder) {
             return Err(NotAnswerable::NoComment);
         }
         if self.is_hidden() {
             return Err(NotAnswerable::Hidden);
-        }
-        if replies >= REPLIES_PER_COMMENT_MAX {
-            return Err(NotAnswerable::Full);
         }
         Ok(())
     }
@@ -135,6 +149,7 @@ mod tests {
         ];
         for (answered, judged) in cases {
             assert_eq!(answered.judge(0), judged, "{answered:?}");
+            assert_eq!(answered.judge_open(), judged, "{answered:?}");
         }
     }
 

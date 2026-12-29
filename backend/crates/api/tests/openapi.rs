@@ -55,6 +55,9 @@ fn the_document_describes_every_endpoint() {
             "/api/health/ready",
             "/api/v1/avatars/{file}",
             "/api/v1/comments/{number}",
+            "/api/v1/comments/{number}/edit",
+            "/api/v1/comments/{number}/remove",
+            "/api/v1/comments/{number}/replies",
             "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
@@ -65,6 +68,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me",
             "/api/v1/me/avatar",
             "/api/v1/me/avatar/remove",
+            "/api/v1/me/comments",
+            "/api/v1/me/comments/{number}",
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
@@ -112,31 +117,58 @@ fn the_document_describes_every_endpoint() {
     );
 }
 
-/// Until the **Privacy notice** covers **Comments**, whoever sent one would have agreed to nothing
-/// about it, so no route may take one, however it is called (spec #480, "The two pull requests").
 #[test]
-fn no_route_writes_edits_or_removes_a_comment() {
+fn writing_a_comment_and_a_reply_editing_one_and_removing_one_takes_a_form_and_answers_303() {
     let document = document();
-    let paths = document["paths"].as_object().unwrap().iter();
-    let operations = paths.flat_map(|(path, item)| {
-        let methods = item.as_object().unwrap().iter();
-        methods.map(move |(method, operation)| (path.as_str(), method.as_str(), operation))
-    });
+    let form = "application/x-www-form-urlencoded";
 
-    let about_comments: Vec<_> = operations
-        .filter(|(path, method, operation)| {
-            let form = &operation["requestBody"]["content"];
-            let searched = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
-            let mut words = ["comment", "reply", "replies"].iter();
-            *method != "get" && words.any(|word| searched.contains(word))
-        })
-        .map(|(path, method, _)| (method, path))
-        .collect();
-
-    assert_eq!(
-        about_comments,
-        [("post", "/api/v1/comments/{number}/reports")]
-    );
+    for (path, operation, schema) in [
+        (
+            "/api/v1/problems/{number}/comments",
+            "writeProblemComment",
+            "CommentForm",
+        ),
+        (
+            "/api/v1/solutions/{number}/comments",
+            "writeSolutionComment",
+            "CommentForm",
+        ),
+        (
+            "/api/v1/comments/{number}/replies",
+            "writeReply",
+            "ReplyForm",
+        ),
+        (
+            "/api/v1/comments/{number}/edit",
+            "editComment",
+            "CommentEditForm",
+        ),
+        (
+            "/api/v1/comments/{number}/remove",
+            "removeComment",
+            "CommentRemovalForm",
+        ),
+    ] {
+        let write = &document["paths"][path]["post"];
+        assert_eq!(write["operationId"], operation);
+        assert_eq!(write["security"], json!([{}, { "sessionCookie": [] }]));
+        assert_eq!(
+            write["requestBody"]["content"][form]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        let answers: Vec<_> = write["responses"].as_object().unwrap().keys().collect();
+        assert_eq!(answers, ["303", "400", "403", "404", "500"]);
+    }
+    let fields = |schema: &str| {
+        let properties = &document["components"]["schemas"][schema]["properties"];
+        let mut names: Vec<_> = properties.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    };
+    assert_eq!(fields("CommentForm"), ["page", "text"]);
+    assert_eq!(fields("CommentEditForm"), ["text"]);
+    assert_eq!(fields("CommentRemovalForm"), ["page", "post"]);
+    assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
 }
 
 #[test]
@@ -840,6 +872,19 @@ fn every_read_of_a_post_counts_those_of_the_other_kind() {
 }
 
 #[test]
+fn every_card_of_a_post_counts_its_comments() {
+    let document = document();
+    for schema in ["ProblemSummary", "SolutionSummary"] {
+        let schema = &document["components"]["schemas"][schema];
+        let count = &schema["properties"]["commentCount"];
+        assert_eq!(count["type"], "integer");
+        assert_eq!(count["minimum"], 0);
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!("commentCount")));
+    }
+}
+
+#[test]
 fn every_read_of_a_solution_names_the_first_problem_it_addresses_or_null() {
     let document = document();
     let schemas = &document["components"]["schemas"];
@@ -1115,7 +1160,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
 }
 
 #[test]
-fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_solutions_count() {
+fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_counts() {
     let document = document();
     let schemas = &document["components"]["schemas"];
     let member = &schemas["CurrentMember"];
@@ -1124,6 +1169,7 @@ fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_so
     assert!(required.contains(&json!("avatarKey")));
     assert!(required.contains(&json!("avatarSetting")));
     assert!(required.contains(&json!("solutionCount")));
+    assert!(required.contains(&json!("commentCount")));
     assert_eq!(
         member["properties"]["avatarKey"]["type"],
         json!(["string", "null"])
@@ -1251,12 +1297,19 @@ fn accepting_the_privacy_notice_takes_a_form_and_the_session_cookie_and_answers_
 }
 
 #[test]
-fn leaving_the_site_takes_the_session_cookie_without_needing_one_and_answers_with_a_redirect() {
+fn leaving_the_site_takes_a_form_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let leave = &document["paths"]["/api/v1/me/leave"]["post"];
 
+    assert_eq!(
+        leave["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/LeaveForm"
+    );
+    // The box is optional: unticked, the Comments stay.
+    let form = &document["components"]["schemas"]["LeaveForm"];
+    assert!(form["properties"]["remove_comments"].is_object());
+    assert!(form["required"].is_null());
     assert_eq!(leave["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(leave["requestBody"].is_null());
     assert!(leave["responses"]["303"].is_object());
     assert!(leave["responses"]["401"].is_null());
 }
@@ -1610,6 +1663,7 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "votedByMe",
             "problemCount",
             "firstProblem",
+            "commentCount",
             "categories",
             "tags",
             "createdAt",
@@ -1688,7 +1742,28 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
     }
     assert_eq!(
         schemas["ThreadPage"]["required"],
-        json!(["comments", "page", "totalPages", "commentCount"])
+        json!([
+            "comments",
+            "page",
+            "totalPages",
+            "commentCount",
+            "commenting"
+        ])
+    );
+    assert_eq!(
+        schemas["CommentingState"]["required"],
+        json!(["refusal", "wait"])
+    );
+    // Not the cap by the minute, which only sending one meets.
+    assert_eq!(
+        schemas["CommentingRefusal"]["enum"],
+        json!([
+            "consentNotCurrent",
+            "blocked",
+            "siteWide",
+            "firstDay",
+            "perDay"
+        ])
     );
     assert_eq!(
         schemas["Comment"]["required"],
@@ -1697,6 +1772,7 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             "postedBy",
             "avatarKey",
             "byThePoster",
+            "postedByMe",
             "writtenAt",
             "editedAt",
             "hidden",
@@ -1759,6 +1835,42 @@ fn one_comment_is_read_by_its_number_without_needing_a_member() {
         json!(["kind", "number", "slug"])
     );
     assert_eq!(schemas["PostKind"]["enum"], json!(["problem", "solution"]));
+}
+
+#[test]
+fn a_members_own_comments_are_read_with_the_session_cookie_a_page_or_one_at_a_time() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (path, operation, answer) in [
+        ("/api/v1/me/comments", "readOwnComments", "Page_OwnComment"),
+        (
+            "/api/v1/me/comments/{number}",
+            "readOwnComment",
+            "OwnComment",
+        ),
+    ] {
+        let read = &document["paths"][path]["get"];
+        assert_eq!(read["operationId"], operation);
+        assert_eq!(read["security"], json!([{ "sessionCookie": [] }]));
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{answer}")
+        );
+    }
+    assert_eq!(
+        schemas["OwnComment"]["required"],
+        json!([
+            "number",
+            "post",
+            "writtenAt",
+            "hidden",
+            "replyCount",
+            "text"
+        ])
+    );
+    let post = &schemas["OwnCommentPost"]["allOf"];
+    assert_eq!(post[0]["$ref"], "#/components/schemas/CommentedPost");
+    assert_eq!(post[1]["required"], json!(["title", "hidden"]));
 }
 
 /// The codes `schema` can be, those of the enums nested in it included, each as often as it is
@@ -1971,6 +2083,58 @@ fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
     );
 }
 
+/// The group of codes about **Comments**, which the sets of the pages of both kinds nest.
+const COMMENT_ERRORS: [&str; 11] = [
+    "comentario-bloqueado",
+    "comentario-vacio",
+    "comentario-largo",
+    "comentario-publicacion-oculta",
+    "comentario-no-disponible",
+    "comentario-repetido",
+    "respuestas-completas",
+    "limite-comentarios-sitio",
+    "limite-comentarios-minuto",
+    "limite-comentarios-primer-dia",
+    "limite-comentarios-diario",
+];
+const COMMENT_NOTICES: [&str; 4] = [
+    "comentario-publicado",
+    "respuesta-publicada",
+    "comentario-editado",
+    "comentario-eliminado",
+];
+
+#[test]
+fn a_members_list_of_their_comments_has_a_set_of_its_own() {
+    let sets = page_sets(&document());
+    let (_, codes) = sets
+        .iter()
+        .find(|(set, _)| set == "OwnCommentsPageNotice")
+        .unwrap();
+
+    assert_eq!(*codes, ["comentario-eliminado"]);
+}
+
+#[test]
+fn the_edit_page_of_a_comment_has_a_set_of_its_own() {
+    let sets = page_sets(&document());
+    let (_, codes) = sets
+        .iter()
+        .find(|(set, _)| set == "CommentEditPageError")
+        .unwrap();
+
+    assert_eq!(
+        *codes,
+        [
+            "comentario-bloqueado",
+            "comentario-publicacion-oculta",
+            "comentario-oculto",
+            "comentario-vacio",
+            "comentario-largo"
+        ]
+    );
+}
+
 #[test]
 fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
     let sets = page_sets(&document());
@@ -2005,20 +2169,21 @@ fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_ano
     ];
     assert_eq!(
         set("ProblemPageError"),
-        [proposing.as_slice(), &other_blocks].concat()
+        [proposing.as_slice(), &other_blocks, &COMMENT_ERRORS].concat()
     );
+    let of_the_problem = [
+        "publicado",
+        "editado",
+        "reporte",
+        "foto-agregada",
+        "foto-eliminada",
+        "solucion-publicada",
+        "solucion-enlazada",
+        "solucion-desenlazada",
+    ];
     assert_eq!(
         set("ProblemPageNotice"),
-        [
-            "publicado",
-            "editado",
-            "reporte",
-            "foto-agregada",
-            "foto-eliminada",
-            "solucion-publicada",
-            "solucion-enlazada",
-            "solucion-desenlazada"
-        ]
+        [of_the_problem.as_slice(), &COMMENT_NOTICES].concat()
     );
 }
 
@@ -2030,31 +2195,33 @@ fn a_solutions_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_an
         codes.clone()
     };
 
+    let other_blocks = [
+        "problema",
+        "problema-no-disponible",
+        "bloqueado",
+        "ya-atiende",
+        "limite-enlazar-minuto",
+        "limite-enlazar-primer-dia",
+        "limite-enlazar-diario",
+        "voto-bloqueado",
+        "edicion-oculto",
+    ];
     assert_eq!(
         set("SolutionPageError"),
-        [
-            "problema",
-            "problema-no-disponible",
-            "bloqueado",
-            "ya-atiende",
-            "limite-enlazar-minuto",
-            "limite-enlazar-primer-dia",
-            "limite-enlazar-diario",
-            "voto-bloqueado",
-            "edicion-oculto",
-        ]
+        [other_blocks.as_slice(), &COMMENT_ERRORS].concat()
     );
+    let of_the_solution = [
+        "reporte",
+        "editado",
+        "solucion-publicada",
+        "solucion-y-problema-publicados",
+        "imagen-agregada",
+        "imagen-eliminada",
+        "solucion-enlazada",
+    ];
     assert_eq!(
         set("SolutionPageNotice"),
-        [
-            "reporte",
-            "editado",
-            "solucion-publicada",
-            "solucion-y-problema-publicados",
-            "imagen-agregada",
-            "imagen-eliminada",
-            "solucion-enlazada"
-        ]
+        [of_the_solution.as_slice(), &COMMENT_NOTICES].concat()
     );
 }
 

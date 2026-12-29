@@ -1,15 +1,15 @@
 use std::collections::HashMap;
 
 use domain::members::MemberId;
-use domain::problems::PostId;
+use domain::problems::{PostId, PostKind};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::comment_repository::{post_columns, post_numbered};
 use super::read_models::{
-    CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
-    ThreadPlaceReadModel,
+    CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
+    ThreadCountReadModel, ThreadPlaceReadModel,
 };
 
 /// Runs a sqlx macro over the rows a thread shows a reader: the one place that decides which those
@@ -24,8 +24,8 @@ use super::read_models::{
 ///
 /// It splices `FROM comments ... WHERE <visible>` between the query's two literals, so the second
 /// one opens with `AND`. A macro, because sqlx checks a query at compile time only when it is written
-/// as literals. Whether the reader may see the **Post** is asked before, of the feature that owns
-/// it.
+/// as literals. Whether the reader may see the **Post** is asked apart, of the feature that owns
+/// it: before a thread is read, and after a **Member's** own **Comments** are, which they read under any.
 macro_rules! visible_comments {
     (to $reader:expr, $query:ident!($($out:path,)? $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::$query!(
@@ -57,6 +57,7 @@ struct ThreadRow {
     replies_to: Option<Uuid>,
     posted_by: Option<String>,
     avatar_key: Option<String>,
+    posted_by_reader: bool,
     written_at: Option<OffsetDateTime>,
     edited_at: Option<OffsetDateTime>,
     text: Option<String>,
@@ -81,6 +82,7 @@ impl ThreadRow {
             number: self.number,
             posted_by: self.posted_by,
             avatar_key: self.avatar_key,
+            posted_by_reader: self.posted_by_reader,
             written_at: self.written_at?,
             edited_at: self.edited_at,
             text: self.text?,
@@ -121,6 +123,7 @@ pub async fn thread_page(
               WHERE members.id = comments.posted_by AND seen.readable) AS "posted_by?",
             (SELECT avatar_key FROM members
               WHERE members.id = comments.posted_by AND seen.readable) AS "avatar_key?",
+            COALESCE(comments.posted_by = $1, false) AS "posted_by_reader!",
             CASE WHEN seen.readable THEN comments.written_at END AS written_at,
             CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,
             CASE WHEN seen.readable THEN comments.text END AS text,
@@ -158,6 +161,35 @@ pub async fn count_thread(
     .await
 }
 
+/// How many **Comments** the thread of each **Post** of `kind` shows everyone, by the Post's id: what
+/// [`count_thread`] counts, for a page of cards at once. One with none is not a key.
+pub async fn count_of_each_post(
+    pool: &PgPool,
+    kind: PostKind,
+    post_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    let (problem_ids, solution_ids): (&[Uuid], &[Uuid]) = match kind {
+        PostKind::Problem => (post_ids, &[]),
+        PostKind::Solution => (&[], post_ids),
+    };
+    // Read as nobody, to whom no Hidden one is readable.
+    let counted = visible_comments!(to None::<Uuid>, query!(
+        r#"SELECT COALESCE(comments.problem_id, comments.solution_id) AS "post_id!",
+            count(*) AS "comments!""#,
+        "AND seen.readable
+         AND (comments.problem_id = ANY($2) OR comments.solution_id = ANY($3))
+         GROUP BY comments.problem_id, comments.solution_id",
+        problem_ids,
+        solution_ids,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(counted
+        .into_iter()
+        .map(|post| (post.post_id, post.comments))
+        .collect())
+}
+
 /// The **Comment** numbered `number`, or `None` when `reader` may not read it: a **Hidden** one that
 /// is not theirs, or a number that only a placeholder has, though its line may stand in the thread.
 /// Whether the reader may see its **Post** is still to be asked.
@@ -172,6 +204,10 @@ pub async fn single_comment(
             COALESCE((SELECT above.number FROM comments AS above
                        WHERE above.id = comments.replies_to), comments.number)
                 AS "directly_under_the_post!",
+            (comments.hidden_at IS NOT NULL
+                OR EXISTS (SELECT FROM comments AS above
+                            WHERE above.id = comments.replies_to AND above.hidden_at IS NOT NULL))
+                AS "hidden_or_under_hidden!",
             (SELECT number FROM problems WHERE id = comments.problem_id) AS "problem?",
             (SELECT number FROM solutions WHERE id = comments.solution_id) AS "solution?""#,
         "AND comments.number = $2 AND seen.readable",
@@ -184,6 +220,7 @@ pub async fn single_comment(
             id: row.id,
             post: post_numbered(row.problem, row.solution)?,
             directly_under_the_post: row.directly_under_the_post,
+            hidden_or_under_hidden: row.hidden_or_under_hidden,
             text: row.text,
         })
     }))
@@ -209,6 +246,93 @@ pub async fn count_before(
     ))
     .fetch_one(pool)
     .await
+}
+
+/// At most `limit` of the **Comments** that `member` wrote, **Replies** and **Hidden** ones included,
+/// after skipping `offset`, newest first by number.
+///
+/// Whether they still see the **Post** of each is to be asked of the feature that owns it.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<OwnCommentReadModel>, sqlx::Error> {
+    own_comments(pool, member, None, limit, offset).await
+}
+
+/// The **Comment** numbered `number` as [`posted_by_member`] reads it, or `None` when `member` posted
+/// none with it.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn own_comment(
+    pool: &PgPool,
+    member: MemberId,
+    number: i64,
+) -> Result<Option<OwnCommentReadModel>, sqlx::Error> {
+    let mut found = own_comments(pool, member, Some(number), 1, 0).await?;
+    Ok(found.pop())
+}
+
+/// How many **Comments** `member` wrote, across every page of [`posted_by_member`].
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn count_posted_by_member(pool: &PgPool, member: MemberId) -> Result<i64, sqlx::Error> {
+    visible_comments!(to Some(member.as_uuid()), query_scalar!(
+        r#"SELECT count(*) AS "total!""#,
+        "AND seen.readable AND comments.posted_by = $1",
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// What [`posted_by_member`] reads, only the one numbered `number` when there is a number.
+async fn own_comments(
+    pool: &PgPool,
+    member: MemberId,
+    number: Option<i64>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<OwnCommentReadModel>, sqlx::Error> {
+    let rows = visible_comments!(to Some(member.as_uuid()), query!(
+        r#"SELECT comments.number, comments.problem_id, comments.solution_id,
+            comments.written_at AS "written_at!", comments.text AS "text!",
+            comments.hidden_at IS NOT NULL AS "hidden!",
+            (SELECT count(*) FROM comments AS reply
+              WHERE reply.replies_to = comments.id
+                AND (reply.hidden_at IS NULL OR reply.posted_by = $1)) AS "reply_count!""#,
+        "AND seen.readable AND comments.posted_by = $1
+         AND ($2::bigint IS NULL OR comments.number = $2)
+         ORDER BY comments.number DESC LIMIT $3 OFFSET $4",
+        number,
+        limit,
+        offset,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let problem = row.problem_id.map(PostId::problem);
+            Some(OwnCommentReadModel {
+                number: row.number,
+                // Exactly one of the two is there, as the table's check asks.
+                post: problem.or(row.solution_id.map(PostId::solution))?,
+                written_at: row.written_at,
+                text: row.text,
+                hidden: row.hidden,
+                reply_count: row.reply_count,
+            })
+        })
+        .collect())
 }
 
 /// The places of `rows` directly under their **Post**, each with its **Replies**, both in the order

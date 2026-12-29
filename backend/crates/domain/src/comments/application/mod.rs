@@ -1,6 +1,7 @@
 //! The use cases of the Comments feature and the port they need.
 
 mod commenting_state;
+mod edit_comment;
 #[cfg(test)]
 pub(crate) mod fakes;
 mod forget_old_posters;
@@ -12,11 +13,12 @@ mod unhide_comment;
 mod write_comment;
 
 pub use commenting_state::{CommentingState, commenting_state};
+pub use edit_comment::{CommentEdited, EditCommentError, EditCommentRequest, edit_comment};
 pub use forget_old_posters::forget_old_posters;
 pub use hide_comment::{HideCommentError, hide_comment};
 pub use ports::{
-    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
-    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
+    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 pub use reapply_removals::reapply_removals;
 pub use remove_comment::{

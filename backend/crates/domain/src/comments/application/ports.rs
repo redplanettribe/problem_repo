@@ -84,13 +84,13 @@ pub enum NotWritten {
     /// The **Comment** answered is **Hidden**, or the one the **Reply** would hang under is.
     #[error("the Comment answered is Hidden")]
     HiddenComment,
-    /// The **Comment** the **Reply** would hang under takes no more **Replies**.
-    #[error("the Comment has as many Replies as it takes")]
-    Full,
     /// The **Member** already wrote the same text in the same place, directly under the **Post** or
     /// under the one **Comment**, and it is still there.
     #[error("the Member already wrote this Comment there")]
     AlreadyWritten(EarlierComment),
+    /// The **Comment** the **Reply** would hang under takes no more **Replies**.
+    #[error("the Comment has as many Replies as it takes")]
+    Full,
     /// A cap of the whole site or of the **Member** is reached (ADR 0019).
     #[error("a cap on commenting is reached")]
     CapReached(CapReached),
@@ -104,6 +104,25 @@ impl From<NotAnswerable> for NotWritten {
             NotAnswerable::Full => Self::Full,
         }
     }
+}
+
+/// What became of an edit handed to [`CommentRepository::edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentEditing {
+    /// The text was written over the one stored, and the **Comment** marked edited.
+    Edited,
+    /// Nothing was written: the text is exactly the one stored.
+    Unchanged,
+    /// Nothing was written: what was typed breaks a rule, which the caller knows.
+    Refused,
+    /// Nothing was written: the **Comment** is **Hidden**.
+    Hidden,
+    /// Nothing was written: the **Post** it is under is **Hidden**.
+    HiddenPost,
+    /// Nothing was written: no **Comment** the **Member** posted has the number.
+    NoComment,
+    /// Nothing was written: the **Member** left the site while editing.
+    NoMember,
 }
 
 /// What went with a **Comment** that was removed, and what stayed.
@@ -149,10 +168,13 @@ pub trait CommentRepository {
     /// Writes `comment` where `sent_to` says, posted by the **Member** `posted_by`, in one step
     /// that locks the **Member**, then the **Post**, then the **Comments** answered by ascending
     /// number, the order every write on **Comments** takes. The checks run under those locks, in
-    /// the order of [`NotWritten`], and the first that fails answers, with nothing written: a
-    /// **Reply** is judged by [`AnsweredComment::judge`](crate::comments::AnsweredComment::judge) and hangs
-    /// where [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number no
-    /// **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
+    /// the order of [`NotWritten`], and the first that fails answers, with nothing written. A
+    /// **Reply** is judged by [`AnsweredComment::judge_open`](crate::comments::AnsweredComment::judge_open)
+    /// before the repeat is looked for and by
+    /// [`AnsweredComment::judge`](crate::comments::AnsweredComment::judge) after it, so that the last
+    /// **Reply** a **Comment** takes, sent twice, is a repeat and not one too many. It hangs where
+    /// [`AnsweredComment::hangs_under`](crate::comments::AnsweredComment::hangs_under) says. A number
+    /// no **Comment** has names no **Post** either, so it answers [`NotWritten::NoComment`].
     ///
     /// A text is compared as stored, with the latest of the **Member's** in the same place that is
     /// still there, a **Hidden** one included. `caps` then judge one more against what
@@ -169,6 +191,23 @@ pub trait CommentRepository {
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Result<WriteStored, NotWritten>, RepositoryError>;
+
+    /// Writes `text` over that of the **Comment** numbered `number`, and marks it edited at
+    /// `edited_at`, in one step that takes the locks of [`Self::write`] in their order. No earlier
+    /// version is kept (ADR 0022).
+    ///
+    /// `text` is `None` when what was typed breaks a rule. The checks run in this order, and the
+    /// first that fails answers, with nothing written: the **Member** `edited_by` posted it; its
+    /// **Post** is not **Hidden**; it is not **Hidden** itself, whether or not the one above it is;
+    /// there is a `text`; and it is not the one stored. No cap counts it, and no other **Comment**
+    /// is compared with it.
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError>;
 
     /// Removes the **Comment** numbered `number`, if `remover` may remove it, at `removed_at` and as
     /// far as `reach` says, in one step that takes the locks of [`Self::write`] in their order.

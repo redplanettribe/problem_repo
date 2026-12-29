@@ -1,9 +1,9 @@
 use domain::comments::application::{
-    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
-    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
+    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use domain::comments::{
-    AnsweredComment, CommentState, NotHideable, NotShowable, Reach, StoredComment,
+    AnsweredComment, CommentState, CommentText, NotHideable, NotShowable, Reach, StoredComment,
 };
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
@@ -52,17 +52,28 @@ impl CommentRepository for PgCommentRepository<'_> {
                 return Ok(Err(NotWritten::NoMember));
             }
             let judged = match sent_to {
-                SentTo::Post(post) => lock_open_post(&mut transaction, post).await?,
-                SentTo::Comment(number) => lock_answered(&mut transaction, number).await?,
+                SentTo::Post(post) => lock_open_post(&mut transaction, post)
+                    .await?
+                    .map(|destination| (destination, None)),
+                SentTo::Comment(number) => lock_answered(&mut transaction, number)
+                    .await?
+                    .map(|(destination, answered)| (destination, Some(answered))),
             };
-            let destination = match judged {
-                Ok(destination) => destination,
+            let (destination, answered) = match judged {
+                Ok(open) => open,
                 Err(refused) => return Ok(Err(refused)),
             };
             let earlier =
                 earlier_comment(&mut transaction, comment, destination, posted_by).await?;
             if let Some(earlier) = earlier {
                 return Ok(Err(NotWritten::AlreadyWritten(earlier)));
+            }
+            // After the repeat: the last Reply a Comment takes, sent twice, is no error.
+            if let Some(answered) = answered {
+                let replies = count_replies(&mut transaction, answered.hangs_under()).await?;
+                if let Err(refused) = answered.judge(replies) {
+                    return Ok(Err(refused.into()));
+                }
             }
             let counted =
                 counted_comments(&mut transaction, posted_by, caps.counted_after()).await?;
@@ -79,6 +90,68 @@ impl CommentRepository for PgCommentRepository<'_> {
         };
         write.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot write the Comment");
+            RepositoryError
+        })
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError> {
+        let edit = async {
+            let mut transaction = self.pool.begin().await?;
+            // The locks of a write, in its order. Only the row edited is locked among the Comments:
+            // nothing above it or under it is judged.
+            if !lock_member(&mut transaction, edited_by).await? {
+                return Ok(CommentEditing::NoMember);
+            }
+            let Some((post, _)) = place_of(&mut transaction, number).await? else {
+                return Ok(CommentEditing::NoComment);
+            };
+            let Some(post) = lock_post(&mut transaction, post).await? else {
+                return Ok(CommentEditing::NoComment);
+            };
+            // Someone else's is answered as no Comment, whoever can see it, and a placeholder is
+            // posted by nobody.
+            let stored = sqlx::query!(
+                r#"SELECT text, hidden_at IS NOT NULL AS "hidden!" FROM comments
+                   WHERE number = $1 AND posted_by = $2 FOR UPDATE"#,
+                number,
+                edited_by.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(stored) = stored else {
+                return Ok(CommentEditing::NoComment);
+            };
+            if post.hidden {
+                return Ok(CommentEditing::HiddenPost);
+            }
+            if stored.hidden {
+                return Ok(CommentEditing::Hidden);
+            }
+            let Some(text) = text else {
+                return Ok(CommentEditing::Refused);
+            };
+            if stored.text.as_deref() == Some(text.as_str()) {
+                return Ok(CommentEditing::Unchanged);
+            }
+            sqlx::query!(
+                "UPDATE comments SET text = $2, edited_at = $3 WHERE number = $1",
+                number,
+                text.as_str(),
+                edited_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(CommentEditing::Edited)
+        };
+        edit.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot edit the Comment");
             RepositoryError
         })
     }
@@ -496,11 +569,12 @@ async fn lock_open_post(
 }
 
 /// Locks the **Post** of the **Comment** numbered `number`, then that **Comment** and the one
-/// above it, until the transaction ends, and answers where a **Reply** to it goes, if it takes one.
+/// above it, until the transaction ends, and answers where a **Reply** to it goes and the
+/// **Comment** answered, if both are open. How many **Replies** it has is not judged here.
 async fn lock_answered(
     transaction: &mut PgConnection,
     number: i64,
-) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
+) -> Result<Result<(Destination, AnsweredComment), NotWritten>, sqlx::Error> {
     let Some((post, above)) = place_of(transaction, number).await? else {
         return Ok(Err(NotWritten::NoComment));
     };
@@ -511,27 +585,33 @@ async fn lock_answered(
     let Some(answered) = lock_comments(transaction, number, above).await? else {
         return Ok(Err(NotWritten::NoComment));
     };
-    let hangs_under = answered.hangs_under();
-    // Counted by a statement that starts once the lock is had, so it sees the Reply another
-    // write stored while this one waited for it.
+    if let Err(refused) = answered.judge_open() {
+        return Ok(Err(refused.into()));
+    }
+    let place = ReplyPlace {
+        hangs_under: answered.hangs_under(),
+        sent_to: number,
+    };
+    let destination = Destination {
+        reply: Some(place),
+        ..under_the_post
+    };
+    Ok(Ok((destination, answered)))
+}
+
+/// How many **Replies** hang under the **Comment** numbered `number`, **Hidden** ones counted.
+///
+/// Called once the lock on that **Comment** is had, so its statement sees the **Reply** another
+/// write stored while this one waited.
+async fn count_replies(transaction: &mut PgConnection, number: i64) -> Result<usize, sqlx::Error> {
     let replies = sqlx::query_scalar!(
         r#"SELECT count(*) AS "replies!" FROM comments
            WHERE replies_to = (SELECT id FROM comments WHERE number = $1)"#,
-        hangs_under,
+        number,
     )
     .fetch_one(transaction)
     .await?;
-    let place = ReplyPlace {
-        hangs_under,
-        sent_to: number,
-    };
-    Ok(answered
-        .judge(usize::try_from(replies).unwrap_or(usize::MAX))
-        .map(|()| Destination {
-            reply: Some(place),
-            ..under_the_post
-        })
-        .map_err(NotWritten::from))
+    Ok(usize::try_from(replies).unwrap_or(usize::MAX))
 }
 
 /// The **Post** of the row numbered `number` and the number of the **Comment** above it, if it is

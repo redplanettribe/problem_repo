@@ -13,8 +13,8 @@ use domain::problems::{CategoryError, ProblemError, TagCapReached, TagError};
 
 use super::address::problem_path;
 use super::outcome_codes::{
-    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
-    TagsCode,
+    HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemNoticeCode, ProblemPageError,
+    ProblemPageNotice, TagsCode,
 };
 use super::posting_outcome::{duplicate_in_query, tag_in_query, tag_wait_in_query};
 use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
@@ -26,7 +26,7 @@ pub use super::removal_outcome::{log_in_first, no_problem};
 /// were saved: they were, or there was nothing to change.
 pub fn saved(problem: &EditedProblem) -> Response {
     let page = problem_path(problem.number, &problem.title);
-    see_other_with_code(&page, ProblemPageNotice::Edited)
+    see_other_with_code(&page, ProblemPageNotice::Post(ProblemNoticeCode::Edited))
 }
 
 /// The edit page of the **Problem** numbered `number` and titled `title` as stored, which says

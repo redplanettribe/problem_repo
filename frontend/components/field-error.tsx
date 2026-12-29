@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
+
 /** The sentence that says why a field was refused, or nothing when it was not. */
-export function FieldError({ id, error }: { id: string; error?: string }) {
+export function FieldError({ id, error }: { id: string; error?: ReactNode }) {
   return error === undefined ? null : (
     <p id={id} className="form-error" role="alert">
       {error}
