@@ -24,15 +24,15 @@ use crate::http::wait::wait_in_query;
 use crate::problems::{ProblemPageError, ProblemPageNotice, post_number_path, post_path};
 use crate::solutions::{SolutionPageError, SolutionPageNotice};
 
-/// One page of the thread of a **Post** the **Member** sees.
-pub struct ThreadPage {
+/// Where one page of the thread of a **Post** is, a **Post** the **Member** sees.
+pub struct ThreadPageAddress {
     pub post: PostNumber,
     /// The title of the **Problem** or the name of the **Solution**, which its slug is made from.
     pub post_title: String,
     pub page: i64,
 }
 
-impl ThreadPage {
+impl ThreadPageAddress {
     fn path(&self) -> String {
         thread_page_path(&post_path(self.post, &self.post_title), self.page)
     }
@@ -88,7 +88,7 @@ impl From<CapReached> for Refusal {
 }
 
 /// To the **Comment** numbered `number`, on `page`, which says it was published.
-pub fn written(page: &ThreadPage, number: i64, notice: CommentNoticeCode) -> Response {
+pub fn written(page: &ThreadPageAddress, number: i64, notice: CommentNoticeCode) -> Response {
     let path = page.path();
     let address = match page.post.kind {
         PostKind::Problem => with_code(&path, ProblemPageNotice::Comment(notice)),
@@ -104,7 +104,12 @@ pub fn written_and_gone(post: PostNumber, number: i64) -> Response {
 }
 
 /// Back to `form` on `page`, naming why nothing was written, with the `text` typed.
-pub fn refused(page: &ThreadPage, form: ThreadForm, refusal: Refusal, text: &str) -> Response {
+pub fn refused(
+    page: &ThreadPageAddress,
+    form: ThreadForm,
+    refusal: Refusal,
+    text: &str,
+) -> Response {
     let path = page.path();
     let address = match page.post.kind {
         PostKind::Problem => with_code(&path, ProblemPageError::Comment(refusal.code)),

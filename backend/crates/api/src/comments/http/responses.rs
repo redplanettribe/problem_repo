@@ -21,8 +21,8 @@ use crate::http::wait::WaitResponse;
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
     /// The **Comments** directly under the **Post** that this page holds, and the lines in the
-    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
-    /// its last page.
+    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when
+    /// the thread is, and past its last page.
     pub comments: Vec<ThreadPlaceResponse>,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]

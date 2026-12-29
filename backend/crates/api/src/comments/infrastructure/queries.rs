@@ -172,6 +172,10 @@ pub async fn single_comment(
             COALESCE((SELECT above.number FROM comments AS above
                        WHERE above.id = comments.replies_to), comments.number)
                 AS "directly_under_the_post!",
+            (comments.hidden_at IS NOT NULL
+                OR EXISTS (SELECT FROM comments AS above
+                            WHERE above.id = comments.replies_to AND above.hidden_at IS NOT NULL))
+                AS "hidden_or_under_hidden!",
             (SELECT number FROM problems WHERE id = comments.problem_id) AS "problem?",
             (SELECT number FROM solutions WHERE id = comments.solution_id) AS "solution?""#,
         "AND comments.number = $2 AND seen.readable",
@@ -184,6 +188,7 @@ pub async fn single_comment(
             id: row.id,
             post: post_numbered(row.problem, row.solution)?,
             directly_under_the_post: row.directly_under_the_post,
+            hidden_or_under_hidden: row.hidden_or_under_hidden,
             text: row.text,
         })
     }))

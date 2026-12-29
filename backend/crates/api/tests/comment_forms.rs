@@ -325,6 +325,16 @@ async fn a_reply_to_a_comment_gone_or_hidden_leads_to_the_form_at_the_end(pool: 
                 &format!("{page}?pagina=2&error=comentario-no-disponible&text=Ya%20no.#comentar"),
             );
         }
+        // Nor has any of them a form of its own when the text, judged before them, is what is refused.
+        for answered in [removed, placeholder, his_own, hidden, under_it, 999] {
+            let blank = format!("text=&page=2&{}", post_field(post));
+            let refused = send_reply_as(&pool, &beto, answered, &blank).await;
+
+            assert_sent_to(
+                &refused,
+                &format!("{page}?pagina=2&error=comentario-vacio#comentar"),
+            );
+        }
         assert_eq!(count(&pool, "comments").await, stored);
     }
 }

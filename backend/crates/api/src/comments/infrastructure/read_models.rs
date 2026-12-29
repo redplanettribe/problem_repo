@@ -55,6 +55,9 @@ pub struct SingleCommentReadModel {
     /// The number of the **Comment** whose place decides the page: itself, or the one a
     /// **Reply** hangs under.
     pub directly_under_the_post: i64,
+    /// Whether it is **Hidden**, or the one it hangs under is: its **Member** still reads it, and
+    /// anyone a **Reply** in view under a **Hidden** one, but nobody answers either.
+    pub hidden_or_under_hidden: bool,
     pub text: String,
 }
 

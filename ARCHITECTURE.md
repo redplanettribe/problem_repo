@@ -2415,6 +2415,7 @@ The codes a page can receive are stated once, in the API, and reach the site thr
   Nothing else in the API writes `error=` or `aviso=`, so every code sent is a variant of a set; that the set is that page's is for review.
   `just check-backend` fails on either word written by hand, except in a comment or a test, whose addresses stay written out so that a renamed code fails one.
 - **What travels beside a code**, `minutos`, `horas`, `numero`, `etiqueta`, `solucion`, `problema`, `nombre`, `responder` or `comentario`, is not in the contract: each name is written once in the API, in `http/wait.rs`, `members/http/login_outcome.rs`, `problems/http/posting_outcome.rs`, `comments/http/writing_outcome.rs`, or `solutions/http/proposing_outcome.rs` and `addressing_outcome.rs`, and once on the site, in `lib/outcome-parameters.ts`, whose readers validate it, since anyone can edit an address.
+  `responder` and `comentario` have no reader there yet: the forms that write a **Comment** bring theirs.
   The `etiqueta` that narrows a list is another parameter, which belongs to the list's address, as `destino`, where a login returns to, belongs to the login page's, with a refusal or without one.
 - **The page** keeps one map per set, `as const satisfies OutcomeCopy<ProfilePageError>`, and reads the code with `readOutcome()`.
   A group that pages share has a map of its own, checked against the group's type, which each page's map spreads (`SOLUTION_FIELDS_ERRORS`, `FILING_ERRORS`, `POSTING_CAP_ERRORS`, `VOTE_ERRORS`, `REPOSITORY_ERRORS`, `COMMENT_ERRORS`).

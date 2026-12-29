@@ -16,8 +16,8 @@ use uuid::Uuid;
 use super::outcome_codes::{CommentCode, CommentNoticeCode};
 use super::requests::{CommentForm, ReplyForm};
 use super::routes::COMMENTS_PER_PAGE;
-use super::seen_comment::{comment_seen_by, post_seen_by};
-use super::writing_outcome::{self, Refusal, ThreadForm, ThreadPage};
+use super::seen_comment::{SeenComment, comment_seen_by, post_seen_by};
+use super::writing_outcome::{self, Refusal, ThreadForm, ThreadPageAddress};
 use crate::app::AppState;
 use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::AppError;
@@ -58,6 +58,10 @@ impl<'a> SentForm<'a> {
 }
 
 /// Hands what `member` sent to the use case, and answers where the browser goes next.
+///
+/// # Errors
+///
+/// The database's error; every refusal is an answer.
 pub async fn write(
     state: &AppState,
     member: &Member,
@@ -102,6 +106,10 @@ pub async fn write(
 }
 
 /// To the login page, which then leads back to where `sent_to` is written to: nobody is logged in.
+///
+/// # Errors
+///
+/// The database's error.
 pub async fn log_in_first(pool: &PgPool, sent_to: SentTo) -> Result<Response, AppError> {
     Ok(match sent_to {
         SentTo::Post(post) => writing_outcome::log_in_to_comment(post),
@@ -163,16 +171,25 @@ async fn to_the_comment(
     let Some(seen) = comment_seen_by(pool, number, Some(reader)).await? else {
         return Ok(writing_outcome::written_and_gone(post, number));
     };
-    let page = ThreadPage {
-        post,
-        page: seen.page_for(pool, Some(reader)).await?,
-        post_title: seen.post_title,
-    };
+    let page = page_that_holds(pool, reader, seen).await?;
     let notice = match reply {
         None => CommentNoticeCode::Written,
         Some(_) => CommentNoticeCode::ReplyWritten,
     };
     Ok(writing_outcome::written(&page, number, notice))
+}
+
+/// The page of the thread that holds `seen` for `reader`.
+async fn page_that_holds(
+    pool: &PgPool,
+    reader: MemberId,
+    seen: SeenComment,
+) -> Result<ThreadPageAddress, AppError> {
+    Ok(ThreadPageAddress {
+        post: seen.comment.post,
+        page: seen.page_for(pool, Some(reader)).await?,
+        post_title: seen.post_title,
+    })
 }
 
 /// Back to the form `reader` sent, told the `refusal`: the one under a **Comment** on the page that
@@ -186,12 +203,10 @@ async fn back_to_the_form(
     if let SentTo::Comment(number) = form.sent_to
         && !refusal.is_about_the_comment_answered()
         && let Some(seen) = comment_seen_by(pool, number, Some(reader)).await?
+        // The text is judged first, so a refusal about it says nothing of a Comment Hidden meanwhile.
+        && !seen.comment.hidden_or_under_hidden
     {
-        let page = ThreadPage {
-            post: seen.comment.post,
-            page: seen.page_for(pool, Some(reader)).await?,
-            post_title: seen.post_title,
-        };
+        let page = page_that_holds(pool, reader, seen).await?;
         let under_it = ThreadForm::Under(number);
         return Ok(writing_outcome::refused(
             &page, under_it, refusal, form.text,
@@ -206,7 +221,7 @@ async fn back_to_the_form(
     };
     // The site leads a page past the last to the last one and drops the query string, text and all.
     let thread = infrastructure::count_thread(pool, id, Some(reader)).await?;
-    let page = ThreadPage {
+    let page = ThreadPageAddress {
         post,
         post_title,
         page: form.page.min(thread.pages_of(COMMENTS_PER_PAGE.into())),

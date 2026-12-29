@@ -25,8 +25,9 @@ use crate::solutions;
 /// one of its **Replies** (spec #480, "The thread").
 pub(super) const COMMENTS_PER_PAGE: u32 = 20;
 
-/// The routes of the thread of a **Problem**, which read it and write in it, relative to where `app` nests the Problems' routes,
-/// with its OpenAPI path: a **Comment** hangs from the **Post** it is under.
+/// The routes of the thread of a **Problem**, which read it and write in it, relative to where `app`
+/// nests the Problems' routes, with its OpenAPI path: a **Comment** hangs from the **Post** it is
+/// under.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(problem_thread, write_problem_comment))
 }
@@ -61,8 +62,9 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. `commenting` says whether the Member asking may write now, and is null when nobody is
 /// logged in: a block, then a cap of the whole site or the Member's daily one, with the wait. The cap
-/// by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only by the logged-in Member who posted the
-/// Problem; to anyone else it answers the same `404` as a number no Problem has.
+/// by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only
+/// by the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a
+/// number no Problem has.
 #[utoipa::path(
     get,
     path = "/{number}/comments",
@@ -400,7 +402,8 @@ async fn write_solution_comment(
 /// Reply cannot go back to that form, so `Location` is the form at the end of the thread of the Post
 /// that `post` names, on the page that `page` names, `#comentar`, with no `responder`. A number never
 /// given answers the same, so that nothing tells it from a Hidden one. Without a `post`, it is
-/// `/comentarios/<number>`, which renders the `404` page.
+/// `/comentarios/<number>`, which renders the `404` page. A text refused, which is judged first,
+/// leads to the same form then, with its own code.
 #[utoipa::path(
     post,
     path = "/{number}/replies",
