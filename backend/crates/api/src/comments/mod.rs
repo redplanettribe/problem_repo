@@ -7,10 +7,12 @@
 //!
 //! A maintainer hides one, shows it again and removes one with the `backend comment` commands of
 //! `operator`, which also list the removals and apply them again around the restore of a database
-//! backup; and `cleanup` is the feature's part of the hourly cleanup. Blocking a **Member** with `--hide-posts` hides all of theirs, in the transaction of
-//! the Members feature, through what is re-exported here. So does what else reaches many at once:
-//! leaving the site, in that feature too, after which they are posted by nobody, and removing a
-//! **Post**, in the feature of its kind, which erases every one under it.
+//! backup; and `cleanup` is the feature's part of the hourly cleanup.
+//!
+//! Blocking a **Member** with `--hide-posts` hides all of theirs, in the transaction of the Members
+//! feature, through what is re-exported here. So does what else reaches many at once: leaving the
+//! site, in that feature too, after which they are posted by nobody, and removing a **Post**, in the
+//! feature of its kind, which erases every one under it.
 //!
 //! Writing one is the adapter of the `domain` crate's `CommentRepository` port. No route calls
 //! it yet: writing opens to **Members** once the **Privacy notice** they consent to covers

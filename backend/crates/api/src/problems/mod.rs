@@ -24,8 +24,8 @@
 //! site and removing a **Solution** lead too; the codes of a refusal by a posting cap, or by a
 //! rule of the **Categories** or the **Tags**, the rows of the Tags a post of either kind carries,
 //! created and deleted, how a new **Problem** is judged, stored and logged, which one posted with
-//! a **Solution** is too, and the record of a **Removed** post, with the list the **Operator**
-//! saves of them, which a **Solution** shares, as its search shares the words a search takes, its
+//! a **Solution** is too, and the record of a **Removed** post, which a **Solution** shares, with
+//! the list the **Operator** saves of them, which the **Comments** share too, as its search shares the words a search takes, its
 //! time limit, what it compares when nothing matches and how similar that must be, its list the
 //! **Category** one is narrowed by, and its **Votes** what reads the pill, answers it and says
 //! what a statement about a **Vote** found; `PgPostRepository`, by which the Solutions feature

@@ -219,10 +219,11 @@ pub fn solution_removals_since(since: &str) -> Result<Date, NotADate> {
 /// when a maintainer removed it, from the earliest to the latest. When nothing was removed, it
 /// is empty.
 ///
-/// The Operator saves it before restoring a database backup, beside the list of **Problems**
-/// that [`list_removals`](crate::list_removals) writes, and hands it to
-/// [`reapply_solution_removals`] afterwards. Its first word keeps either command from applying
-/// the other's list.
+/// The Operator saves it before restoring a database backup, beside the lists of
+/// [`list_removals`](crate::list_removals) and
+/// [`list_comment_removals`](crate::list_comment_removals), and hands it to
+/// [`reapply_solution_removals`] afterwards. Its first word keeps any of the three commands from
+/// applying another's list.
 ///
 /// # Errors
 ///

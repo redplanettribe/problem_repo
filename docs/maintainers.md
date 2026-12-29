@@ -691,7 +691,7 @@ Every command below runs in the production container, like the one above.
 
    Each is fed as step 5 is, Ctrl-D included, and refuses the others' lists.
    The **Comments** go before the posts because removing a post again erases every **Comment** still under it, with the date and the reason of the post's removal: one removed by itself before its post would lose its own.
-   First each command keeps every number up to the highest listed taken, so a new post or **Comment** cannot be given a **Removed** one's number.
+   First each command keeps every number up to the highest listed taken, so a new post or **Comment** cannot be given a **Removed** one's number; one posted between the restore and this step may already hold such a number and would be erased, so run it at once.
    Then each listed **Comment** the backup brought back is erased again, as `backend comment remove` erases one: with its text and its **Reports**, and with "Comentario eliminado" in its place while a **Reply** stays under it.
    Each listed **Problem** is erased again, as `backend problem remove` erases one, with the **Comments** under it, its **Votes**, its **Reports** and the statements that **Solutions** address it, and each record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
    Each listed **Solution** is erased again the same way, as `backend solution remove` erases one.

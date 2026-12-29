@@ -104,7 +104,7 @@ impl CommentRepository for PgCommentRepository<'_> {
             } else {
                 lock_posters(&mut transaction, number, reach).await?;
             }
-            let gone = remove_locking(
+            let removed = remove_if_removable(
                 &mut transaction,
                 number,
                 reach,
@@ -113,11 +113,11 @@ impl CommentRepository for PgCommentRepository<'_> {
                 removed_at,
             )
             .await?;
-            let Some(gone) = gone else {
+            let Some(removed) = removed else {
                 return Ok(CommentRemoving::NoComment);
             };
             transaction.commit().await?;
-            Ok(CommentRemoving::Removed(gone))
+            Ok(CommentRemoving::Removed(removed))
         };
         remove.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot remove the Comment");
@@ -140,7 +140,8 @@ impl CommentRepository for PgCommentRepository<'_> {
             let reach = Reach::Alone;
             lock_posters(&mut transaction, number, reach).await?;
             let gone =
-                remove_locking(&mut transaction, number, reach, None, reason, removed_at).await?;
+                remove_if_removable(&mut transaction, number, reach, None, reason, removed_at)
+                    .await?;
             transaction.commit().await?;
             Ok(gone.is_some())
         };
@@ -323,7 +324,7 @@ pub async fn lock_member(
 /// far as `reach` says, at `removed_at` and for `reason` when a maintainer does; or answers `None`,
 /// with nothing changed, when it is no **Comment** that `poster` may remove, or a maintainer when
 /// `None`. The caller holds the locks on the **Members**, which go first.
-async fn remove_locking(
+async fn remove_if_removable(
     transaction: &mut PgConnection,
     number: i64,
     reach: Reach,

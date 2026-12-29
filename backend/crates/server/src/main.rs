@@ -439,8 +439,9 @@ async fn solution_removals(since: &str) -> anyhow::Result<()> {
 }
 
 /// Applies again every removal of the list of **Solutions** on standard input, then exits: what
-/// the Operator runs after restoring a database backup, and after re-applying the leaves. The
-/// list of **Problems** is refused, and `backend problem reapply-removals` refuses this one.
+/// the Operator runs after restoring a database backup, and after re-applying the leaves and the
+/// removals of **Comments**. The lists of **Problems** and of **Comments** are refused, and their
+/// commands refuse this one.
 ///
 /// The log line, written by `api::reapply_solution_removals`, counts: how many removals were
 /// listed and how many Solutions were erased again.
@@ -650,9 +651,10 @@ async fn problem_removals(since: &str) -> anyhow::Result<()> {
         .context("cannot write the list of removals")
 }
 
-/// Applies again every removal of the list of **Problems** on standard input, then exits: what the Operator
-/// runs after restoring a database backup, and after re-applying the leaves, so that it brings
-/// no erased **Problem** back and hands no **Removed** Problem's number to a new one.
+/// Applies again every removal of the list of **Problems** on standard input, then exits: what the
+/// Operator runs after restoring a database backup, and after re-applying the leaves and the
+/// removals of **Comments**, so that it brings no erased **Problem** back and hands no **Removed**
+/// Problem's number to a new one.
 ///
 /// The log line counts: how many removals were listed and how many Problems were erased again.
 async fn problem_reapply_removals() -> anyhow::Result<()> {
