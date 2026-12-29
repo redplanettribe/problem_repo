@@ -557,7 +557,7 @@ pub struct SolutionSummaryResponse {
     /// The one of them it was said to address first; null when there is none.
     #[schema(required = true)]
     pub first_problem: Option<FirstProblemResponse>,
-    /// How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.
+    /// How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.
     #[schema(minimum = 0)]
     pub comment_count: i64,
     /// The **Categories** it is filed under, one to three, in the list's order: its own, whatever

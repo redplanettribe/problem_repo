@@ -196,8 +196,8 @@ pub struct ProblemSummaryResponse {
     /// How many **Solutions** anyone can see address it, from 0.
     #[schema(minimum = 0)]
     pub solution_count: i64,
-    /// How many **Comments** its thread shows everyone, **Replies** included, from 0: neither a
-    /// **Hidden** one, to its own **Member** either, nor the line in the place of one.
+    /// How many **Comments** everyone sees in its thread, **Replies** included, from 0. A **Hidden**
+    /// one is not counted, even for its own **Member**, nor is the line in the place of one.
     #[schema(minimum = 0)]
     pub comment_count: i64,
 }

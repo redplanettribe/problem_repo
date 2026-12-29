@@ -46,8 +46,8 @@ async fn answered(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> Value 
     answer.body
 }
 
-/// How many **Comments** the thread of `post` shows somebody not logged in, each counted where it
-/// stands: neither a line in the place of one.
+/// How many **Comments** the thread of `post` shows somebody not logged in, **Replies** included. A
+/// line in the place of one is not counted.
 async fn shown_in_the_thread(pool: &PgPool, post: PostNumber) -> usize {
     let thread = answered(pool, &thread_uri(post), None).await;
     assert_eq!(thread["totalPages"], 1);

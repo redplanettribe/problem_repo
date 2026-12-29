@@ -2343,7 +2343,7 @@ export interface components {
                 categories: components["schemas"]["Category"][];
                 /**
                  * Format: int64
-                 * @description How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.
+                 * @description How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.
                  */
                 commentCount: number;
                 /**
@@ -2729,8 +2729,8 @@ export interface components {
         ProblemSummary: {
             /**
              * Format: int64
-             * @description How many **Comments** its thread shows everyone, **Replies** included, from 0: neither a
-             *     **Hidden** one, to its own **Member** either, nor the line in the place of one.
+             * @description How many **Comments** everyone sees in its thread, **Replies** included, from 0. A **Hidden**
+             *     one is not counted, even for its own **Member**, nor is the line in the place of one.
              */
             commentCount: number;
             /**
@@ -3243,7 +3243,7 @@ export interface components {
             categories: components["schemas"]["Category"][];
             /**
              * Format: int64
-             * @description How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.
+             * @description How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.
              */
             commentCount: number;
             /**

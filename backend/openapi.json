@@ -5633,7 +5633,7 @@
                 "commentCount": {
                   "type": "integer",
                   "format": "int64",
-                  "description": "How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.",
+                  "description": "How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.",
                   "minimum": 0
                 },
                 "createdAt": {
@@ -6369,7 +6369,7 @@
           "commentCount": {
             "type": "integer",
             "format": "int64",
-            "description": "How many **Comments** its thread shows everyone, **Replies** included, from 0: neither a\n**Hidden** one, to its own **Member** either, nor the line in the place of one.",
+            "description": "How many **Comments** everyone sees in its thread, **Replies** included, from 0. A **Hidden**\none is not counted, even for its own **Member**, nor is the line in the place of one.",
             "minimum": 0
           },
           "createdAt": {
@@ -7342,7 +7342,7 @@
           "commentCount": {
             "type": "integer",
             "format": "int64",
-            "description": "How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.",
+            "description": "How many **Comments** everyone sees in its thread, as `ProblemSummary` counts them, from 0.",
             "minimum": 0
           },
           "createdAt": {
