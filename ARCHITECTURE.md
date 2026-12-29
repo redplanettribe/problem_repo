@@ -910,9 +910,8 @@ crates/api/src/
                            erases a Member a restored backup brought back, how the records
                            of departures age, the block on each Login: recorded (with every
                            Problem, Solution and Comment the Member posted hidden in the same
-                           transaction when the maintainer asks), cleared, read and lifted once it lapses, and the
-                           block list: carried over
-                           onto a Login that becomes a Member, taken off and cleaned
+                           transaction when the maintainer asks), cleared, read and lifted
+                           once it lapses, and the block list: carried over onto a Login that becomes a Member, taken off and cleaned
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       avatar_key.rs        new_avatar_key(), 128 bits from the shared randomness.rs
@@ -1478,8 +1477,9 @@ crates/api/tests/          one file per feature or contract, driving the router
     members.rs             logged_in_member(), which hands a test a logged-in Member's cookie,
                            seeded_member(), which logs in a Member of the dev seed, and
                            seeded_vecina(), its vecina; pending_login(), which hands it the
-                           cookie of a person who has yet to pick a Username; block(), which
-                           blocks a Member as the maintainer's command does;
+                           cookie of a person who has yet to pick a Username; block() and
+                           block_hiding_posts(), which block a Member as the maintainer's command
+                           does;
                            consent_to_the_older_notice(), which makes a Member's consent stale;
                            and leave_by_the_form(), which leaves the site as the browser does
                            and lands on the farewell
@@ -1493,6 +1493,7 @@ crates/api/tests/          one file per feature or contract, driving the router
                            such as post_solution_as(); and proposal_as(), the read of the second
                            step of proposing one, and standalone_proposal_as(), with no Problem
     comments.rs            ana_and_two_posts(), a Problem and a Solution to write under;
+                           thread_uri(), where a thread is read;
                            write_comment_as(), which writes a Comment or a Reply by the use case,
                            write_comment_telling(), which keeps the emails to the Operator too,
                            and commenting_state_of();
@@ -1504,11 +1505,13 @@ crates/api/tests/          one file per feature or contract, driving the router
                            does; hide_comment_by_command() and unhide_comment_by_command(), and
                            the same two with Replies; lock_comment(), which holds one for a test of two writes at once;
                            write_comment_hide(), a hide held under way; refuse_comments()
-                           and refuse_comment_hides(), which make the next write or hide fail; and stored_comments(),
+                           and refuse_comment_hides(), which make the next write or hide
+                           fail; and stored_comments(),
                            comment_hides() and comment_records(), what the tables hold
     posts.rs               what is the same for a Post of either kind: hide_problem() and
                            hide_solution(), which hide one as the maintainer's commands do,
                            and unhide_problem() and unhide_solution(), which show it again;
+                           lock_post(), which holds one for a test of two writes at once;
                            with_record(), which stores the record a Removed one leaves;
                            refuse_to_forget_posters(), which makes the cleanup of one kind's
                            records fail; and the reads, such as records(), hides(),
@@ -2304,7 +2307,7 @@ A use case's refusal is not always an error status: a plain HTML form is answere
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
-So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem**, every **Solution** and every **Comment** they posted in one transaction.
+So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem**, every **Solution** and every **Comment** they posted in one transaction, locking the **Member**, then the **Posts** they posted or commented under, the **Problems** first and each by number, then their **Comments** by number.
 An erasure locks the statements the **Member** made in the order of their key, as removing a **Solution** or a **Problem** locks those it deletes, so a leave and a removal at once wait for each other and never deadlock over them.
 `VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoPost`, and those of `SolutionVoteRepository` do the same with a **Solution**; `remove_every_vote_of` is one transaction, which deletes the **Member's** on **Problems** and then those on **Solutions**, as their leaving does.
 So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts the **Problem**, the **Categories** it is filed under and its **Tags**, creating each **Tag** nobody has used yet, unique on its folded form, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name; the counts read the records of **Removed** **Problems** with the rows.

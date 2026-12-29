@@ -2,7 +2,8 @@
 //! test: the maintainer's commands, called as the `backend` binary calls them, what a
 //! **Blocked** Member can still do through the router, how the cleanup lifts a lapsed block,
 //! and what the schema holds of one. What a block does to **Solutions** is in
-//! `blocking_solutions.rs`, to **Comments** in `blocking_comments.rs`, and what the command logs in `blocking_logging.rs`.
+//! `blocking_solutions.rs`, to **Comments** in `blocking_comments.rs`, and what the
+//! command logs in `blocking_logging.rs`.
 //!
 //! The block sits on the **Login** row, so these tests read `logins` directly. Time moves by
 //! rewriting `blocked_until`; nothing sleeps.
@@ -24,10 +25,11 @@ use time::macros::datetime;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, constraint_broken,
-    hidden_at, hide_problem, hides, leave_the_site_as, let_block_of_lapse_in, logged_in_member,
-    press, press_from, read, refuse_hides, set_block_end_without_a_reason, set_block_reason,
-    set_block_reason_without_an_end, with_login, with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, Site, TestResponse, block_hiding_posts, consent_to_the_older_notice,
+    constraint_broken, hidden_at, hide_problem, hides, leave_the_site_as, let_block_of_lapse_in,
+    logged_in_member, press, press_from, read, refuse_hides, set_block_end_without_a_reason,
+    set_block_reason, set_block_reason_without_an_end, with_login, with_problem,
+    with_problem_by_nobody,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -42,20 +44,6 @@ async fn block(
     block_by_username(pool, &common::block_list_key(), &member)
         .await
         .map(|_| ())
-}
-
-/// What `backend member block --username <username> --reason <reason> --hide-posts` runs;
-/// answers how many of each it hid.
-async fn block_hiding_posts(
-    pool: &PgPool,
-    username: &str,
-    reason: &str,
-    until: Option<&str>,
-) -> Result<Option<HiddenWithBlock>, MemberCommandError> {
-    let member = MemberToBlock::read(username, reason, until)
-        .unwrap()
-        .hiding_posts();
-    block_by_username(pool, &common::block_list_key(), &member).await
 }
 
 /// What `backend member unblock --username <username>` runs.

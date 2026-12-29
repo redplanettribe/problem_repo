@@ -6,8 +6,8 @@ use domain::problems::Hiding;
 use sqlx::PgConnection;
 
 /// Locks every **Post** that the **Member** `member_id` posted or wrote a **Comment** under,
-/// **Hidden** or not, until the transaction ends: what [`hide_comments_of`] needs locked before it,
-/// with the Member's own **Posts**, which the caller hides in between.
+/// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`], and before
+/// the caller hides the **Posts** of the Member, which is why theirs are locked here too.
 ///
 /// All at once, the **Problems** before the **Solutions** and each by ascending number, so that two
 /// blocks at the same moment never wait for each other. The caller holds the lock on the Member, so
@@ -16,7 +16,7 @@ pub async fn lock_posts_of(
     transaction: &mut PgConnection,
     member_id: MemberId,
 ) -> Result<(), sqlx::Error> {
-    // As strong as the hide of a Post takes, since a lock made stronger later is one more to wait for.
+    // As strong as the hide of a Post takes: one made stronger later is one more to wait for.
     sqlx::query!(
         "SELECT FROM problems
          WHERE posted_by = $1 OR id IN (SELECT problem_id FROM comments WHERE posted_by = $1)

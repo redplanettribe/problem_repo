@@ -13,7 +13,7 @@ use domain::comments::application::{
     RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
     remove_comment, write_comment,
 };
-use domain::problems::{PostNumber, Remover};
+use domain::problems::{PostKind, PostNumber, Remover};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -24,6 +24,15 @@ use super::{
     LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
     with_solution,
 };
+
+/// Where the thread of `post` is read.
+pub fn thread_uri(post: PostNumber) -> String {
+    let posts = match post.kind {
+        PostKind::Problem => "problems",
+        PostKind::Solution => "solutions",
+    };
+    format!("/api/v1/{posts}/{}/comments", post.number)
+}
 
 /// The **Problem** and the **Solution** of [`ana_and_two_posts`], of the same number.
 pub const PROBLEM: PostNumber = PostNumber::problem(1);

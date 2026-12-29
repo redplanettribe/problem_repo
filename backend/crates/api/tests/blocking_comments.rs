@@ -9,10 +9,7 @@
 
 mod common;
 
-use api::{
-    CommentToHide, MemberCommandError, MemberToBlock, block_by_username, hide_comment_by_number,
-    unblock_by_username,
-};
+use api::{CommentToHide, MemberCommandError, hide_comment_by_number, unblock_by_username};
 use axum::http::StatusCode;
 use domain::comments::application::SentTo;
 use domain::members::application::HiddenWithBlock;
@@ -21,24 +18,12 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, comment_hides, hide_problem, hides,
-    lock_comment, logged_in_member, read_as, refuse_comment_hides, remove_comment_by_command,
+    LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, block, block_hiding_posts,
+    comment_hides, hide_problem, hides, lock_comment, lock_post, logged_in_member, read_as,
+    refuse_comment_hides, remove_comment_by_command, thread_uri,
     unhide_comment_with_replies_by_command, until_a_statement_waits, until_statements_wait,
     with_comment, with_problem, with_reply, write_comment_as,
 };
-
-/// What `backend member block --username jose --reason spam [--hide-posts]` runs; answers how many
-/// of each it hid, when it was asked to.
-async fn block_jose(
-    pool: &PgPool,
-    hide_posts: bool,
-) -> Result<Option<HiddenWithBlock>, MemberCommandError> {
-    let mut member = MemberToBlock::read("jose", "spam", None).unwrap();
-    if hide_posts {
-        member = member.hiding_posts();
-    }
-    block_by_username(pool, &common::block_list_key(), &member).await
-}
 
 /// What the block answers when it hid `comments` **Comments** and no **Post**.
 const fn only_comments(comments: u64) -> Result<Option<HiddenWithBlock>, MemberCommandError> {
@@ -59,12 +44,7 @@ async fn hidden(pool: &PgPool) -> Vec<i64> {
 
 /// The places of the thread of `post` as `reader` sees them, nobody when `None`.
 async fn thread(pool: &PgPool, post: PostNumber, reader: Option<&LoggedIn>) -> Value {
-    let posts = match post.kind {
-        PostKind::Problem => "problems",
-        PostKind::Solution => "solutions",
-    };
-    let uri = format!("/api/v1/{posts}/{}/comments", post.number);
-    let response = read_as(pool, &uri, reader).await;
+    let response = read_as(pool, &thread_uri(post), reader).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["comments"].clone()
 }
@@ -85,7 +65,7 @@ async fn hiding_the_posts_hides_every_comment_and_reply_of_the_member_and_nobody
         theirs.extend([comment, under_their_own, under_anas]);
     }
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(blocked, only_comments(6));
     assert_eq!(hidden(&pool).await, theirs);
@@ -113,7 +93,9 @@ async fn a_reply_by_another_stays_in_view_and_the_blocked_member_sees_theirs_mar
         with_reply(&pool, &jose, comment, "Sí lo es").await;
     }
 
-    block_jose(&pool, true).await.unwrap();
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
 
     for post in [PROBLEM, SOLUTION] {
         for reader in [None, Some(&ana)] {
@@ -142,7 +124,7 @@ async fn without_hide_posts_no_comment_is_hidden(pool: PgPool) {
     let comment = with_comment(&pool, &jose, PROBLEM, "Uno").await;
     with_reply(&pool, &jose, comment, "Dos").await;
 
-    assert_eq!(block_jose(&pool, false).await, Ok(None));
+    block(&pool, &jose, "spam").await;
 
     assert_eq!(hidden(&pool).await, Vec::<i64>::new());
 }
@@ -161,7 +143,7 @@ async fn one_already_hidden_keeps_its_own_hide_and_a_placeholder_is_left(pool: P
     hide_comment_by_number(&pool, &to_hide).await.unwrap();
     let before = comment_hides(&pool).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(blocked, only_comments(1));
     assert_eq!(hidden(&pool).await, [earlier, shown]);
@@ -177,7 +159,7 @@ async fn those_under_a_hidden_post_and_under_their_own_post_are_hidden_too(pool:
     let under_hidden = with_comment(&pool, &jose, PROBLEM, "Dos").await;
     hide_problem(&pool, PROBLEM.number, "other", None).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(
         blocked,
@@ -200,7 +182,7 @@ async fn a_failure_while_hiding_the_comments_hides_no_post_and_blocks_nobody(poo
     // and the hides of the Posts are rolled back with it.
     refuse_comment_hides(&pool).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(blocked, Err(MemberCommandError::Failed));
     let problems = hides(&pool, PostKind::Problem).await;
@@ -216,7 +198,9 @@ async fn neither_unblocking_nor_showing_the_comment_above_shows_what_the_block_h
     let jose = logged_in_member(&pool, "José").await;
     let comment = with_comment(&pool, &jose, PROBLEM, "Uno").await;
     let reply = with_reply(&pool, &jose, comment, "Dos").await;
-    block_jose(&pool, true).await.unwrap();
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
 
     unblock_by_username(&pool, &common::block_list_key(), "jose")
         .await
@@ -242,7 +226,7 @@ async fn a_reply_the_member_was_already_writing_is_hidden_with_the_rest(pool: Pg
         write_comment_as(&pool, &jose, SentTo::Comment(comment), "Dos"),
         async {
             until_a_statement_waits(&pool).await;
-            block_jose(&pool, true).await
+            block_hiding_posts(&pool, "jose", "spam", None).await
         },
         async {
             until_statements_wait(&pool, 2).await;
@@ -252,4 +236,25 @@ async fn a_reply_the_member_was_already_writing_is_hidden_with_the_rest(pool: Pg
 
     assert_eq!(blocked, only_comments(1));
     assert_eq!(hidden(&pool).await, [written.unwrap().comment().number]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_block_waits_for_the_post_before_it_holds_any_comment_under_it(pool: PgPool) {
+    ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &jose, post, "Uno").await;
+        let mut held = pool.begin().await.unwrap();
+        lock_post(&mut held, post).await;
+
+        // What removes a Post holds it and then takes its Comments, as is done here: were the
+        // block holding one already, each would wait for the other.
+        let (blocked, ()) = tokio::join!(block_hiding_posts(&pool, "jose", "spam", None), async {
+            until_a_statement_waits(&pool).await;
+            lock_comment(&mut held, comment).await;
+            held.commit().await.unwrap();
+        },);
+
+        assert_eq!(blocked, only_comments(1));
+    }
 }

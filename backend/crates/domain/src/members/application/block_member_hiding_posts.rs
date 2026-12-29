@@ -18,8 +18,9 @@ pub struct BlockRecorded {
 /// A maintainer blocks the **Member** `member_id` as [`super::block_member`] does, and in the
 /// same step hides every **Problem**, every **Solution** and every **Comment** they posted,
 /// **Replies** included, at `now`, for the block's reason and with no note, so that cleaning up
-/// after a flood is one command (specs #202, #333 and #480). One already **Hidden** keeps its own reason, note and time. Unblocking
-/// shows none of them again: a maintainer shows each one that deserves it.
+/// after a flood is one command (specs #202, #333 and #480). One already **Hidden** keeps its own
+/// reason, note and time. Unblocking shows none of them again: a maintainer shows each one that
+/// deserves it.
 ///
 /// What they said that other people's Solutions address stays, and so do the Replies other
 /// Members wrote under their Comments.

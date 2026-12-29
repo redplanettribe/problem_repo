@@ -201,14 +201,7 @@ impl MemberRepository for PgMemberRepository<'_> {
             {
                 return Ok(None);
             }
-            lock_posts_of(&mut transaction, member_id).await?;
-            let (problems, solutions) = hide_posts_of(&mut transaction, member_id, hiding).await?;
-            let comments = hide_comments_of(&mut transaction, member_id, hiding).await?;
-            let hidden = HiddenWithBlock {
-                problems,
-                solutions,
-                comments,
-            };
+            let hidden = hide_what_they_posted(&mut transaction, member_id, hiding).await?;
             transaction.commit().await?;
             Ok(Some(hidden))
         };
@@ -362,16 +355,19 @@ async fn block_logins(
     Ok(blocked.rows_affected() > 0)
 }
 
-/// Records `hiding` on every **Problem** and every **Solution** the **Member** `member_id`
-/// posted that is not **Hidden** yet, and answers how many of each. It writes `problems` and
-/// `solutions` directly, as erasing a Member does `problems`, so that the block and the hides
-/// are one transaction (spec #202). The Problems go first: a write that locks posts of both
-/// kinds locks the Problem before the Solution.
-async fn hide_posts_of(
+/// Records `hiding` on every **Problem**, every **Solution** and every **Comment** the **Member**
+/// `member_id` posted that is not **Hidden** yet, and answers how many of each. The caller holds
+/// the lock on the Member.
+///
+/// It writes `problems` and `solutions` directly, as erasing a Member does, so that the block and
+/// the hides are one transaction (spec #202); the Comments are the Comments feature's to write.
+/// The Posts are locked before any Comment, the Problems first.
+async fn hide_what_they_posted(
     connection: &mut PgConnection,
     member_id: MemberId,
     hiding: &Hiding,
-) -> Result<(u64, u64), sqlx::Error> {
+) -> Result<HiddenWithBlock, sqlx::Error> {
+    lock_posts_of(connection, member_id).await?;
     let problems = sqlx::query!(
         "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
          WHERE posted_by = $1 AND hidden_at IS NULL",
@@ -392,7 +388,12 @@ async fn hide_posts_of(
     )
     .execute(&mut *connection)
     .await?;
-    Ok((problems.rows_affected(), solutions.rows_affected()))
+    let comments = hide_comments_of(connection, member_id, hiding).await?;
+    Ok(HiddenWithBlock {
+        problems: problems.rows_affected(),
+        solutions: solutions.rows_affected(),
+        comments,
+    })
 }
 
 /// Takes the email **Login** `address` of the new **Member** off the block list, and when its

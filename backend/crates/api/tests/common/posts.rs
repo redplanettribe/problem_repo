@@ -13,7 +13,7 @@ use axum::http::{Method, StatusCode};
 use domain::problems::{PostKind, PostNumber, RemovalRecord, Remover};
 use domain::reports::ReportReason;
 use serde_json::Value;
-use sqlx::{Acquire, PgExecutor, PgPool, Postgres};
+use sqlx::{Acquire, PgConnection, PgExecutor, PgPool, Postgres};
 use time::{Duration, OffsetDateTime};
 
 use super::{LoggedIn, NODE_PEER, OnTheSite, Outcome, TestResponse, count, from_the_site, read_as};
@@ -103,6 +103,18 @@ pub async fn hide_of(
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+/// Locks the row of `post` on `transaction`, as its removal does, so that a test decides when what
+/// waits for it goes on.
+pub async fn lock_post(transaction: &mut PgConnection, post: PostNumber) {
+    let table = table_of(post.kind);
+    let sql = format!("SELECT FROM {table} WHERE number = $1 FOR UPDATE");
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(post.number)
+        .execute(transaction)
+        .await
+        .unwrap();
 }
 
 /// Makes the database refuse every hide of a **Post** of `kind` from now on, for a test about what

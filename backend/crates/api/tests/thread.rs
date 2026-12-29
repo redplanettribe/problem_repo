@@ -7,7 +7,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use domain::problems::{PostKind, PostNumber};
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::macros::datetime;
@@ -16,19 +16,11 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
-    read_as, remove_comment_by_command, unhide_comment_by_command, with_avatar_the_store_lacks,
-    with_comment, with_comments_ago, with_reply,
+    read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
+    with_avatar_the_store_lacks, with_comment, with_comments_ago, with_reply,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
-
-fn thread_uri(post: PostNumber) -> String {
-    let posts = match post.kind {
-        PostKind::Problem => "problems",
-        PostKind::Solution => "solutions",
-    };
-    format!("/api/v1/{posts}/{}/comments", post.number)
-}
 
 /// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`.
 async fn page_of(pool: &PgPool, post: PostNumber, page: u32, reader: Option<&LoggedIn>) -> Value {

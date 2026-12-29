@@ -190,10 +190,11 @@ impl From<OperatorCommandError> for MemberCommandError {
 /// a **Blocked** Member again renews the block with the new reason and date.
 ///
 /// With `--hide-posts`, every **Problem**, every **Solution** and every **Comment** the Member
-/// posted, **Replies** included, is **Hidden** in the same transaction, for the block's reason and with no note; one already
-/// Hidden keeps its own. Either the block and every hide are recorded, or nothing is.
-/// Unblocking shows none of them again. What the Member said that other people's Solutions
-/// address stays, and so do the Replies other Members wrote under their Comments. Answers how many it hid, when it was asked to.
+/// posted, **Replies** included, is **Hidden** in the same transaction, for the block's reason
+/// and with no note; one already Hidden keeps its own. Either the block and every hide are
+/// recorded, or nothing is. Unblocking shows none of them again. What the Member said that other
+/// people's Solutions address stays, and so do the Replies other Members wrote under their
+/// Comments. Answers how many of each it hid, when it was asked to.
 ///
 /// It ends no session, and the Member still logs in, reads, sends a **Report** and leaves the
 /// site.

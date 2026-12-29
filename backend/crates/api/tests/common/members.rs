@@ -6,12 +6,15 @@
 //! does, and each helper that runs it says so.
 
 use api::{
-    CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemberToBlock, PgLoginAttemptRepository,
-    PgMemberRepository, PgSessionRepository, SESSION_COOKIE, SessionToken, block_by_username,
-    insert_member, leave_by_username, login_cookie, session_cookie,
+    CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemberCommandError, MemberToBlock,
+    PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository, SESSION_COOKIE,
+    SessionToken, block_by_username, insert_member, leave_by_username, login_cookie,
+    session_cookie,
 };
 use axum::http::{Method, header};
-use domain::members::application::{LoginAttemptRepository, MemberRepository, start_session};
+use domain::members::application::{
+    HiddenWithBlock, LoginAttemptRepository, MemberRepository, start_session,
+};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
@@ -139,6 +142,21 @@ pub async fn block(pool: &PgPool, member: &LoggedIn, reason: &str) {
     block_by_username(pool, &block_list_key(), &block)
         .await
         .unwrap();
+}
+
+/// What `backend member block --username <username> --reason <reason> [--until <until>]
+/// --hide-posts` runs;
+/// answers how many of each it hid.
+pub async fn block_hiding_posts(
+    pool: &PgPool,
+    username: &str,
+    reason: &str,
+    until: Option<&str>,
+) -> Result<Option<HiddenWithBlock>, MemberCommandError> {
+    let member = MemberToBlock::read(username, reason, until)
+        .unwrap()
+        .hiding_posts();
+    block_by_username(pool, &block_list_key(), &member).await
 }
 
 /// `member` leaves the site by what `backend member leave --username <the member's>` runs, for a
