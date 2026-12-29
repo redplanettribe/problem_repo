@@ -1,12 +1,15 @@
 //! A **Problem's** address on the site (ADR 0018), and how a request writes the number of a post
 //! of either kind.
 
+use domain::problems::{PostKind, PostNumber};
 use domain::text::slug;
+
+use crate::solutions::solution_path;
 
 /// The number of a post, a **Problem** or a **Solution**, as the site writes it (ADR 0018): digits
 /// only, no sign, no leading zero, and small enough for the column. Anything else names no post,
 /// so it is a 404 like a number never assigned, never a 400, and one post never answers at two
-/// spellings of its number.
+/// spellings of its number. A **Comment's** number is written the same way (ADR 0029).
 pub fn post_number(text: &str) -> Option<i64> {
     let written_as_the_site_writes_it = text.bytes().all(|byte| byte.is_ascii_digit())
         && !text.starts_with('0')
@@ -25,6 +28,15 @@ pub fn problem_path(number: i64, title: &str) -> String {
         format!("/problemas/{number}")
     } else {
         format!("/problemas/{number}-{slug}")
+    }
+}
+
+/// The path of the page of `post`, of either kind, whose title, or name when it is a **Solution**,
+/// is `title`.
+pub fn post_path(post: PostNumber, title: &str) -> String {
+    match post.kind {
+        PostKind::Problem => problem_path(post.number, title),
+        PostKind::Solution => solution_path(post.number, title),
     }
 }
 

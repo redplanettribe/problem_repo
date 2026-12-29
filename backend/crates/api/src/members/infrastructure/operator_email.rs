@@ -3,7 +3,7 @@
 
 use domain::members::application::OperatorEmail;
 use domain::problems::{PostKind, PostingCap};
-use domain::reports::{Report, ReportCap, ReportReason};
+use domain::reports::{Report, ReportCap, ReportReason, Reported, ReportedPost};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
 /// An email to the Operator as the adapter writes it.
@@ -26,15 +26,14 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
         },
         OperatorEmail::Report {
             report,
-            post_number,
-            post_address,
+            reported,
             fills_site_cap,
         } => Written {
-            subject: report_subject(report, *post_number),
+            subject: report_subject(report, reported),
             body: format!(
                 "{}{}",
                 fills_site_cap.map(site_cap_warning).unwrap_or_default(),
-                report_body(report, *post_number, post_address)
+                report_body(report, reported)
             ),
             reply_to: report
                 .reply_address()
@@ -54,6 +53,11 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
             body: upload_cap_warning(*cap),
             reply_to: None,
         },
+        OperatorEmail::CommentingCapFilled { number, cap } => Written {
+            subject: "El sitio llegó a su límite de comentarios".to_owned(),
+            body: commenting_cap_warning(*number, *cap),
+            reply_to: None,
+        },
     }
 }
 
@@ -66,6 +70,22 @@ fn upload_cap_warning(cap: PostingCap) -> String {
          puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
          \n\
          Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n",
+        limit = cap.limit(),
+        window = within(cap.window()),
+    )
+}
+
+/// Tells the Operator that with the **Comment** numbered `number` commenting is closed for everyone
+/// until the window rolls over, that everything else stays open, and what they can do if it is
+/// abuse.
+fn commenting_cap_warning(number: i64, cap: PostingCap) -> String {
+    format!(
+        "AVISO: con el comentario {number} el sitio llegó a su límite de {limit} comentarios \
+         {window}, contando las respuestas. Nadie puede escribir otro hasta que pase ese plazo; \
+         publicar, leer y reportar siguen abiertos.\n\
+         \n\
+         Si es un abuso, puedes ocultar un comentario con `backend comment hide` y bloquear a un \
+         Miembro con `backend member block`.\n",
         limit = cap.limit(),
         window = within(cap.window()),
     )
@@ -96,21 +116,27 @@ fn posting_cap_warning(kind: PostKind, number: i64, cap: PostingCap) -> String {
     }
 }
 
-/// The subject names the post by its kind and number, and puts the personal data reason first
-/// so it stands out in the inbox: it is the one with a legal clock.
-fn report_subject(report: &Report, post_number: i64) -> String {
+/// The subject names what was reported by its kind and number, and puts the personal data reason
+/// first so it stands out in the inbox: it is the one with a legal clock.
+fn report_subject(report: &Report, reported: &Reported) -> String {
     let prefix = match report.reason() {
         ReportReason::PersonalData => "[Datos personales] ",
         _ => "",
     };
-    let post = match report.post().kind {
-        PostKind::Problem => "del Problema",
-        PostKind::Solution => "de la Solución",
+    let of_it = match reported {
+        Reported::Post(post) => match post.id.kind {
+            PostKind::Problem => "del Problema",
+            PostKind::Solution => "de la Solución",
+        },
+        Reported::Comment(_) => "del comentario",
     };
-    format!("{prefix}Reporte {post} {post_number}")
+    format!("{prefix}Reporte {of_it} {}", reported.number())
 }
 
-fn report_body(report: &Report, post_number: i64, post_address: &str) -> String {
+/// The body says where what was reported is, and of a **Comment** the command that hides it, and
+/// never what it says. What the person wrote comes last, so that nothing they type can pass for a
+/// line of the site's.
+fn report_body(report: &Report, reported: &Reported) -> String {
     let reason = reason_as_the_form_asks_it(report.reason());
     let received = received(report.received_at());
     let reply = match report.reply_address() {
@@ -125,21 +151,55 @@ fn report_body(report: &Report, post_number: i64, post_address: &str) -> String 
     } else {
         report.text()
     };
-    let (post, label) = match report.post().kind {
-        PostKind::Problem => ("el Problema", "Problema"),
-        PostKind::Solution => ("la Solución", "Solución"),
+    let (what, addresses, command) = match reported {
+        Reported::Post(post) => (the_post(post), address_line(post), String::new()),
+        Reported::Comment(comment) => (
+            format!(
+                "el comentario {}, en {},",
+                comment.number,
+                the_post(&comment.post)
+            ),
+            format!(
+                "Comentario: {}\n{}",
+                comment.address,
+                address_line(&comment.post)
+            ),
+            format!(
+                "Para ocultarlo: `backend comment hide --number {} --reason {}`\n",
+                comment.number,
+                report.reason().name()
+            ),
+        ),
     };
     format!(
-        "Alguien reportó {post} {post_number} de Problem Repository.\n\
+        "Alguien reportó {what} de Problem Repository.\n\
          \n\
          Motivo: {reason}\n\
          Recibido: {received}\n\
-         {label}: {post_address}\n\
+         {addresses}\
          Correo de quien reporta: {reply}\n\
+         {command}\
          \n\
          Lo que escribió:\n\
          {text}\n"
     )
+}
+
+/// The post by its kind and number: "el Problema 12".
+fn the_post(post: &ReportedPost) -> String {
+    match post.id.kind {
+        PostKind::Problem => format!("el Problema {}", post.number),
+        PostKind::Solution => format!("la Solución {}", post.number),
+    }
+}
+
+/// The line that gives the address of the post's page.
+fn address_line(post: &ReportedPost) -> String {
+    let label = match post.id.kind {
+        PostKind::Problem => "Problema",
+        PostKind::Solution => "Solución",
+    };
+    format!("{label}: {}\n", post.address)
 }
 
 /// Heads the email of the **Report** that fills a site-wide cap, the last one emailed until
@@ -192,9 +252,10 @@ fn received(at: OffsetDateTime) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use domain::comments::COMMENT_CAPS;
     use domain::images::IMAGE_UPLOAD_CAPS;
     use domain::problems::{PostId, PostingCaps};
-    use domain::reports::TypedReport;
+    use domain::reports::{ReportedComment, TypedReport};
     use time::macros::datetime;
     use uuid::Uuid;
 
@@ -203,14 +264,22 @@ mod tests {
     const ADDRESS: &str = "https://problemas.example.test/problemas/12-falta-alumbrado";
 
     fn report_email(reason: &str, text: &str, reply_address: &str) -> OperatorEmail {
-        let problem = PostId::problem(Uuid::nil());
-        report_email_about(problem, ADDRESS, (reason, text, reply_address))
+        let problem = numbered_12(PostId::problem(Uuid::nil()), ADDRESS);
+        report_email_about(Reported::Post(problem), (reason, text, reply_address))
     }
 
-    /// The email of a **Report** about `post`, numbered 12, whose page is at `address`.
+    /// The post `id`, numbered 12, whose page is at `address`.
+    fn numbered_12(id: PostId, address: &str) -> ReportedPost {
+        ReportedPost {
+            id,
+            number: 12,
+            address: address.to_owned(),
+        }
+    }
+
+    /// The email of a **Report** about `reported`.
     fn report_email_about(
-        post: PostId,
-        address: &str,
+        reported: Reported,
         (reason, text, reply_address): (&str, &str, &str),
     ) -> OperatorEmail {
         let typed = TypedReport {
@@ -219,11 +288,11 @@ mod tests {
             reply_address,
         };
         let received_at = datetime!(2026-12-12 14:03:59 -3);
-        let report = Report::new(post, typed, "203.0.113.7".to_owned(), received_at);
+        let client = "203.0.113.7".to_owned();
+        let report = Report::new(reported.subject(), typed, client, received_at);
         OperatorEmail::Report {
             report: report.unwrap(),
-            post_number: 12,
-            post_address: address.to_owned(),
+            reported: Box::new(reported),
             fills_site_cap: None,
         }
     }
@@ -241,8 +310,7 @@ mod tests {
         let address = "https://problemas.example.test/soluciones/12-mapa-de-la-basura";
 
         let written = write(&report_email_about(
-            solution,
-            address,
+            Reported::Post(numbered_12(solution, address)),
             ("personal-data", "Sale mi nombre.", ""),
         ));
 
@@ -262,6 +330,67 @@ mod tests {
              Lo que escribió:\n\
              Sale mi nombre.\n"
         );
+    }
+
+    /// The **Comment** numbered 57 under `post`.
+    fn comment_under(post: ReportedPost) -> Reported {
+        Reported::Comment(ReportedComment {
+            id: Uuid::nil(),
+            number: 57,
+            address: format!("{}/comentarios/57", post.address),
+            post,
+        })
+    }
+
+    #[test]
+    fn a_report_about_a_comment_names_it_its_address_its_post_and_the_command_that_hides_it() {
+        let problem = numbered_12(PostId::problem(Uuid::nil()), ADDRESS);
+
+        let written = write(&report_email_about(
+            comment_under(problem),
+            ("personal-data", "Sale mi nombre.", "ana@correo.com"),
+        ));
+
+        assert_eq!(
+            written.subject,
+            "[Datos personales] Reporte del comentario 57"
+        );
+        assert_eq!(written.reply_to.as_deref(), Some("ana@correo.com"));
+        assert_eq!(
+            written.body,
+            "Alguien reportó el comentario 57, en el Problema 12, de Problem Repository.\n\
+             \n\
+             Motivo: Contiene datos personales míos o de otra persona\n\
+             Recibido: 2026-12-12 17:03 UTC\n\
+             Comentario: https://problemas.example.test/problemas/12-falta-alumbrado/comentarios/57\n\
+             Problema: https://problemas.example.test/problemas/12-falta-alumbrado\n\
+             Correo de quien reporta: ana@correo.com. Si respondes a este correo, tu respuesta \
+             le llega a esa dirección.\n\
+             Para ocultarlo: `backend comment hide --number 57 --reason personal-data`\n\
+             \n\
+             Lo que escribió:\n\
+             Sale mi nombre.\n"
+        );
+    }
+
+    #[test]
+    fn a_report_about_a_comment_under_a_solution_names_the_solution() {
+        let address = "https://problemas.example.test/soluciones/12-mapa-de-la-basura";
+        let solution = numbered_12(PostId::solution(Uuid::nil()), address);
+
+        let written = write(&report_email_about(
+            comment_under(solution),
+            ("spam", "", ""),
+        ));
+
+        assert_eq!(written.subject, "Reporte del comentario 57");
+        for line in [
+            "Alguien reportó el comentario 57, en la Solución 12, de Problem Repository.\n",
+            "Solución: https://problemas.example.test/soluciones/12-mapa-de-la-basura\n",
+            "Para ocultarlo: `backend comment hide --number 57 --reason spam`\n",
+        ] {
+            assert!(written.body.contains(line), "{}", written.body);
+        }
     }
 
     #[test]
@@ -339,18 +468,14 @@ mod tests {
 
     fn filling(cap: ReportCap) -> OperatorEmail {
         let OperatorEmail::Report {
-            report,
-            post_number,
-            post_address,
-            ..
+            report, reported, ..
         } = report_email("spam", "", "")
         else {
             unreachable!("report_email writes a Report");
         };
         OperatorEmail::Report {
             report,
-            post_number,
-            post_address,
+            reported,
             fills_site_cap: Some(cap),
         }
     }
@@ -447,6 +572,32 @@ mod tests {
             "{}",
             written.body
         );
+    }
+
+    #[test]
+    fn the_comment_that_fills_a_site_wide_cap_warns_that_commenting_alone_is_closed() {
+        let [per_hour, per_day] = COMMENT_CAPS.site_wide().unwrap();
+
+        for (cap, limit_and_window) in [
+            (per_hour, "200 comentarios en una hora"),
+            (per_day, "600 comentarios en 24 horas"),
+        ] {
+            let written = write(&OperatorEmail::CommentingCapFilled { number: 57, cap });
+
+            assert_eq!(written.subject, "El sitio llegó a su límite de comentarios");
+            assert_eq!(
+                written.body,
+                format!(
+                    "AVISO: con el comentario 57 el sitio llegó a su límite de \
+                     {limit_and_window}, contando las respuestas. Nadie puede escribir otro hasta \
+                     que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+                     \n\
+                     Si es un abuso, puedes ocultar un comentario con `backend comment hide` y \
+                     bloquear a un Miembro con `backend member block`.\n"
+                )
+            );
+            assert_eq!(written.reply_to, None);
+        }
     }
 
     #[test]

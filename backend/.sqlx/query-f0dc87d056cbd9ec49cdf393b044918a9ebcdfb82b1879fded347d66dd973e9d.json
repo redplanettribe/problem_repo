@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM members\n         WHERE id IN (\n             SELECT posted_by FROM comments\n             WHERE number = $1\n                OR ($2 AND replies_to = (SELECT id FROM comments WHERE number = $1))\n         )\n         ORDER BY id FOR KEY SHARE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0dc87d056cbd9ec49cdf393b044918a9ebcdfb82b1879fded347d66dd973e9d"
+}

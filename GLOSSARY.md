@@ -82,7 +82,7 @@ The page that shows, under a Member's Username, their Avatar and the Problems an
 _Avoid_: Profile (the profile page is the private one, seen only by its Member), member page, account page
 
 **Avatar**:
-The one picture a Member may show on their Public page; it is the Member's own and is erased when they leave the site.
+The one picture a Member may show on their Public page and beside their Comments; it is the Member's own and is erased when they leave the site.
 _Avoid_: Profile picture, photo, icon
 
 **Image**:

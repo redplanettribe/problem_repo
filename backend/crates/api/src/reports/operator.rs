@@ -1,12 +1,11 @@
 use std::fmt::Write as _;
 
-use domain::problems::PostKind;
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::infrastructure::{ReportReadModel, received_since};
+use crate::comments::comment_path;
 use crate::operator_arguments::{NotADate, date_given};
-use crate::problems::problem_path;
-use crate::solutions::solution_path;
+use crate::problems::post_path;
 
 /// The day `backend report list --since <date>` lists **Reports** from, read from `since`,
 /// a date written as `YYYY-MM-DD`. The command reads it before it connects to anything.
@@ -25,8 +24,9 @@ pub struct ListReportsError;
 
 /// Every stored **Report** received since the start of `since`, in UTC, oldest first, as the text
 /// `backend report list` prints: for each, when it was received, the kind and the number of the
-/// post it is about, the path of that post's page, the reason, the reply address and the text,
-/// with a blank line between two (specs #202 and #333). It is how no **Report** is lost when its
+/// post it is about, or the number of the **Comment**, the path of that post's page, or the one
+/// that redirects to the **Comment**, the reason, the reply address and the text, with a blank line
+/// between two (specs #202, #333 and #480). It is how no **Report** is lost when its
 /// email stopped at the site-wide cap or failed.
 ///
 /// The text's lines are indented, so none can pass for the next field or the next
@@ -51,16 +51,15 @@ pub async fn list_reports(pool: &sqlx::PgPool, since: Date) -> Result<String, Li
 
 /// One **Report** as the list prints it.
 fn listed(report: &ReportReadModel) -> String {
-    // A number names a post only beside its kind: the two are numbered apart.
-    let kind = report.kind.term();
-    let address = match report.kind {
-        PostKind::Problem => problem_path(report.number, &report.title),
-        PostKind::Solution => solution_path(report.number, &report.title),
+    // A number says what it names only beside its kind: each is numbered apart.
+    let post_page = post_path(report.post, &report.title);
+    let (kind, number, address) = match report.comment {
+        Some(number) => ("Comment", number, comment_path(&post_page, number)),
+        None => (report.post.kind.term(), report.post.number, post_page),
     };
     let mut listed = format!(
-        "Received {} about {kind} {}\nAddress: {address}\nReason: {}\nReply address: {}\n",
+        "Received {} about {kind} {number}\nAddress: {address}\nReason: {}\nReply address: {}\n",
         received(report.received_at),
-        report.number,
         report.reason,
         report.reply_address.as_deref().unwrap_or("none"),
     );

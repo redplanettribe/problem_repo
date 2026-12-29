@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, written_at AS \"written_at!\" FROM comments\n           WHERE posted_by = $1 AND text = $2\n             AND problem_id IS NOT DISTINCT FROM $3\n             AND solution_id IS NOT DISTINCT FROM $4\n             AND replies_to IS NOT DISTINCT FROM (SELECT id FROM comments WHERE number = $5)\n           ORDER BY number DESC\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "written_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "written_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "06136eb24c42153ee0d4c9817d68e0a89fb5ed68b4addea095840a6b87b9787c"
+}

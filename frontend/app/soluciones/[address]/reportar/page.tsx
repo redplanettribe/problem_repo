@@ -26,7 +26,7 @@ export async function generateMetadata({
     getTranslations("ReportPage"),
   ]);
   return {
-    title: t("title", { title: solution.name }),
+    title: t("title", { subject: "Solution", title: solution.name }),
     // A form, not content: the Solution's own page is the one to find.
     robots: { index: false, follow: false },
   };
@@ -46,7 +46,7 @@ export default async function SolutionReportPage({
   ]);
   return (
     <ReportForm
-      post="Solution"
+      subject="Solution"
       title={solution.name}
       action={sendSolutionReportPath(solution.number)}
       cancelHref={solutionPath(solution)}

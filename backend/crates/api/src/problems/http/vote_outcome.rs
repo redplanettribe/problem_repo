@@ -12,12 +12,12 @@
 use axum::response::Response;
 use domain::problems::{PostKind, PostNumber};
 
-use super::address::{problem_number_path, problem_path};
+use super::address::{post_path, problem_number_path};
 use super::outcome_codes::{HomePageError, PostListPageError, ProblemPageError, VoteCode};
 use super::requests::VoteForm;
 use crate::http::redirect::{percent_encoded, see_other, with_code};
 use crate::http::site_pages::HOME_PAGE;
-use crate::solutions::{SolutionPageError, solution_number_path, solution_path};
+use crate::solutions::{SolutionPageError, solution_number_path};
 
 /// Where the pill was pressed, as its form names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,13 +141,6 @@ fn number_path(post: PostNumber) -> String {
     }
 }
 
-fn page_path(post: PostNumber, title: &str) -> String {
-    match post.kind {
-        PostKind::Problem => problem_path(post.number, title),
-        PostKind::Solution => solution_path(post.number, title),
-    }
-}
-
 /// The address of the place `from` names, told why the press was `refused` when it was.
 fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String {
     let post = on.post;
@@ -170,7 +163,7 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String
         VotedFrom::PostPage => {
             let page = on
                 .title
-                .map_or_else(|| number_path(post), |title| page_path(post, title));
+                .map_or_else(|| number_path(post), |title| post_path(post, title));
             match (refused, post.kind) {
                 (Some(code), PostKind::Problem) => with_code(&page, ProblemPageError::Vote(code)),
                 (Some(code), PostKind::Solution) => with_code(&page, SolutionPageError::Vote(code)),

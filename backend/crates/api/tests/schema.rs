@@ -1155,12 +1155,23 @@ async fn add_report(
     problem: Option<&str>,
     solution: Option<&str>,
 ) -> Result<(), sqlx::Error> {
+    add_report_about(pool, problem, solution, None).await
+}
+
+/// Stores a **Report** about each of `problem`, `solution` and `comment` that is given.
+async fn add_report_about(
+    pool: &PgPool,
+    problem: Option<&str>,
+    solution: Option<&str>,
+    comment: Option<&str>,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO reports (problem_id, solution_id, reason, text, received_at)
-         VALUES ($1::uuid, $2::uuid, 'spam', 'Publicidad', now())",
+        "INSERT INTO reports (problem_id, solution_id, comment_id, reason, text, received_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'spam', 'Publicidad', now())",
     )
     .bind(problem)
     .bind(solution)
+    .bind(comment)
     .execute(pool)
     .await
     .map(|_| ())
@@ -1493,22 +1504,6 @@ async fn deleting_a_solution_row_deletes_its_statements_and_its_reports_alone(po
             .unwrap();
     assert_eq!(reported, [Some(OTHER_SOLUTION.to_owned()), None]);
     assert_eq!(count(&pool, "problems").await, 1);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_report_is_about_one_problem_or_one_solution(pool: PgPool) {
-    a_solution_that_addresses_a_problem(&pool).await;
-    add_report(&pool, Some(PROBLEM), None).await.unwrap();
-    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
-
-    for (problem, solution) in [(Some(PROBLEM), Some(SOLUTION)), (None, None)] {
-        let refused = add_report(&pool, problem, solution).await;
-        assert_eq!(
-            broken_rule(refused).as_deref(),
-            Some("reports_about_one_post"),
-            "{problem:?} {solution:?}"
-        );
-    }
 }
 
 /// Stores a login attempt that leads to `destination`.
@@ -2788,6 +2783,642 @@ async fn the_release_before_a_new_destination_reads_a_login_on_the_way_to_it(poo
         assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
         assert_eq!(row.get::<String, _>("destination"), destination);
     }
+}
+
+// Comments, the record of removed ones, a Report about one and the choice made when leaving
+// (spec #480, "The tables"; ADR 0022; ADR 0029).
+
+/// The migration that stores **Comments** and what they leave behind.
+const COMMENTS: i64 = 20261228120000;
+
+/// A **Comment** directly under the **Problem** above.
+const COMMENT: &str = "019af5a0-6c00-7000-8000-0000000000e1";
+/// A **Reply** to it.
+const REPLY: &str = "019af5a0-6c00-7000-8000-0000000000e2";
+/// A **Comment** directly under the **Solution** above.
+const SOLUTION_COMMENT: &str = "019af5a0-6c00-7000-8000-0000000000e3";
+
+/// Stores the **Comment** `id` under `problem`, `solution`, both or neither, posted by the
+/// **Member** above, as a **Reply** to `replies_to` when given, and answers its number.
+async fn add_comment(
+    pool: &PgPool,
+    id: &str,
+    problem: Option<&str>,
+    solution: Option<&str>,
+    replies_to: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO comments (id, problem_id, solution_id, replies_to, text, posted_by, written_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'A mí también', $5::uuid, now())
+         RETURNING number",
+    )
+    .bind(id)
+    .bind(problem)
+    .bind(solution)
+    .bind(replies_to)
+    .bind(MEMBER)
+    .fetch_one(pool)
+    .await
+}
+
+/// The **Member**, the **Problem** and the **Solution** above, the Problem with a **Comment** and
+/// a **Reply** to it, the Solution with a **Comment**, all posted by the Member, and a **Report**
+/// about each of the two Comments.
+async fn a_problem_and_a_solution_with_comments(pool: &PgPool) {
+    a_solution_that_addresses_a_problem(pool).await;
+    for (id, problem, solution, replies_to) in [
+        (COMMENT, Some(PROBLEM), None, None),
+        (REPLY, Some(PROBLEM), None, Some(COMMENT)),
+        (SOLUTION_COMMENT, None, Some(SOLUTION), None),
+    ] {
+        add_comment(pool, id, problem, solution, replies_to)
+            .await
+            .unwrap();
+    }
+    for comment in [COMMENT, SOLUTION_COMMENT] {
+        add_report_about(pool, None, None, Some(comment))
+            .await
+            .unwrap();
+    }
+}
+
+/// The id of every **Comment** stored, by number.
+async fn comment_ids(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("SELECT id::text FROM comments ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// The **Comment** each **Report** about one is about.
+async fn reported_comments(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT comment_id::text FROM reports WHERE comment_id IS NOT NULL ORDER BY comment_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Records that the **Comment** numbered `number`, posted by the **Member** above under the post
+/// of `kind` numbered 7, was **Removed**.
+async fn record_comment_removal(pool: &PgPool, number: i64, kind: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO removed_comments
+             (number, post_kind, post_number, written_at, removed_at, posted_by)
+         VALUES ($1, $2, 7, now() - interval '1 hour', now(), $3::uuid)",
+    )
+    .bind(number)
+    .bind(kind)
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_tables_of_comments(pool: PgPool) {
+    assert!(embedded_versions().contains(&COMMENTS));
+    let columns: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND (table_name IN ('comments', 'removed_comments')
+                OR (table_name = 'reports' AND column_name = 'comment_id')
+                OR (table_name = 'departures' AND column_name = 'comments_removed'))
+         ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let time = "timestamp with time zone";
+    let expected = [
+        ("comments", "id", "uuid", "NO"),
+        ("comments", "number", "bigint", "NO"),
+        ("comments", "problem_id", "uuid", "YES"),
+        ("comments", "solution_id", "uuid", "YES"),
+        ("comments", "replies_to", "uuid", "YES"),
+        ("comments", "text", "text", "YES"),
+        ("comments", "posted_by", "uuid", "YES"),
+        ("comments", "written_at", time, "YES"),
+        ("comments", "edited_at", time, "YES"),
+        ("comments", "hidden_at", time, "YES"),
+        ("comments", "hidden_reason", "text", "YES"),
+        ("comments", "hidden_note", "text", "YES"),
+        ("comments", "hidden_with_comment", "boolean", "NO"),
+        ("departures", "comments_removed", "boolean", "NO"),
+        ("removed_comments", "number", "bigint", "NO"),
+        ("removed_comments", "post_kind", "text", "NO"),
+        ("removed_comments", "post_number", "bigint", "NO"),
+        ("removed_comments", "written_at", time, "NO"),
+        ("removed_comments", "removed_at", time, "NO"),
+        ("removed_comments", "posted_by", "uuid", "YES"),
+        ("removed_comments", "removed_reason", "text", "YES"),
+        ("removed_comments", "hidden_at", time, "YES"),
+        ("removed_comments", "hidden_reason", "text", "YES"),
+        ("reports", "comment_id", "uuid", "YES"),
+    ]
+    .map(|(table, column, kind, nullable)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            nullable.to_owned(),
+        )
+    });
+    assert_eq!(columns, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_tables_of_comments_are_indexed_for_the_thread_the_replies_and_the_caps(pool: PgPool) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, ' ON public.', ' ON ') FROM pg_indexes
+         WHERE tablename IN ('comments', 'removed_comments')
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        indexes,
+        [
+            "CREATE UNIQUE INDEX comments_number_key ON comments USING btree (number)",
+            "CREATE UNIQUE INDEX comments_pkey ON comments USING btree (id)",
+            "CREATE INDEX comments_posted_by_written_at_idx \
+             ON comments USING btree (posted_by, written_at)",
+            "CREATE INDEX comments_problem_id_number_idx \
+             ON comments USING btree (problem_id, number)",
+            "CREATE INDEX comments_replies_to_number_idx \
+             ON comments USING btree (replies_to, number)",
+            "CREATE INDEX comments_solution_id_number_idx \
+             ON comments USING btree (solution_id, number)",
+            "CREATE INDEX comments_written_at_idx ON comments USING btree (written_at)",
+            "CREATE UNIQUE INDEX removed_comments_pkey ON removed_comments USING btree (number)",
+            "CREATE INDEX removed_comments_posted_by_written_at_idx \
+             ON removed_comments USING btree (posted_by, written_at)",
+            "CREATE INDEX removed_comments_written_at_idx \
+             ON removed_comments USING btree (written_at)",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_is_under_one_problem_or_one_solution(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+
+    for (problem, solution) in [(None, None), (Some(PROBLEM), Some(SOLUTION))] {
+        let refused = add_comment(&pool, COMMENT, problem, solution, None).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("comments_under_one_post"),
+            "{problem:?} {solution:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comments_number_is_never_given_twice_across_both_kinds_of_post(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    let first = add_comment(&pool, COMMENT, Some(PROBLEM), None, None)
+        .await
+        .unwrap();
+    let second = add_comment(&pool, SOLUTION_COMMENT, None, Some(SOLUTION), None)
+        .await
+        .unwrap();
+    assert_eq!((first, second), (1, 2));
+
+    // The highest number goes, and the next Comment does not take it.
+    run(
+        &mut pool.acquire().await.unwrap(),
+        "DELETE FROM comments WHERE id = $1::uuid",
+        SOLUTION_COMMENT,
+    )
+    .await;
+    let third = add_comment(&pool, REPLY, Some(PROBLEM), None, Some(COMMENT))
+        .await
+        .unwrap();
+    assert_eq!(third, 3);
+
+    let taken = sqlx::query("UPDATE comments SET number = 1 WHERE number = 3")
+        .execute(&pool)
+        .await;
+    assert_eq!(broken_rule(taken).as_deref(), Some("comments_number_key"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_holds_no_text_poster_date_or_hide(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    sqlx::query(
+        "UPDATE comments SET text = NULL, posted_by = NULL, written_at = NULL WHERE number = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for kept in [
+        "text = 'A mí también'",
+        "posted_by = (SELECT id FROM members)",
+        "written_at = now()",
+        "edited_at = now()",
+        "hidden_at = now(), hidden_reason = 'spam'",
+    ] {
+        let sql = format!("UPDATE comments SET {kept} WHERE number = 1");
+        let refused = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("comments_written_or_placeholder"),
+            "{kept}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_with_a_blank_text_is_refused(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    let refused = sqlx::query("UPDATE comments SET text = ' '")
+        .execute(&pool)
+        .await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("comments_text_not_blank")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_comment_has_a_known_reason_and_only_a_hidden_reply_was_hidden_with_another(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    for (number, hide, rule) in [
+        (1, "hidden_at = now()", "comments_hidden_with_a_reason"),
+        (1, "hidden_reason = 'spam'", "comments_hidden_with_a_reason"),
+        (
+            1,
+            "hidden_at = now(), hidden_reason = 'fea'",
+            "comments_hidden_reason_is_known",
+        ),
+        (
+            1,
+            "hidden_note = 'Aviso'",
+            "comments_hidden_note_only_when_hidden",
+        ),
+        (
+            1,
+            "hidden_at = now(), hidden_reason = 'spam', hidden_with_comment = true",
+            "comments_hidden_with_comment_only_a_hidden_reply",
+        ),
+        (
+            2,
+            "hidden_with_comment = true",
+            "comments_hidden_with_comment_only_a_hidden_reply",
+        ),
+    ] {
+        let sql = format!("UPDATE comments SET {hide} WHERE number = {number}");
+        let refused = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await;
+        assert_eq!(broken_rule(refused).as_deref(), Some(rule), "{hide}");
+    }
+    sqlx::query(
+        "UPDATE comments
+         SET hidden_at = now(), hidden_reason = 'spam', hidden_note = 'Aviso',
+             hidden_with_comment = replies_to IS NOT NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_is_about_one_problem_one_solution_or_one_comment(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_comment(&pool, COMMENT, Some(PROBLEM), None, None)
+        .await
+        .unwrap();
+    let (problem, solution, comment) = (Some(PROBLEM), Some(SOLUTION), Some(COMMENT));
+
+    for (problem, solution, comment) in [
+        (problem, None, None),
+        (None, solution, None),
+        (None, None, comment),
+    ] {
+        add_report_about(&pool, problem, solution, comment)
+            .await
+            .unwrap();
+    }
+    for (problem, solution, comment) in [
+        (None, None, None),
+        (problem, solution, None),
+        (problem, None, comment),
+        (None, solution, comment),
+        (problem, solution, comment),
+    ] {
+        let refused = add_report_about(&pool, problem, solution, comment).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("reports_about_one_subject"),
+            "{problem:?} {solution:?} {comment:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_cannot_be_about_a_comment_the_table_does_not_hold(pool: PgPool) {
+    let refused = add_report_about(&pool, None, None, Some(COMMENT)).await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("reports_comment_id_fkey")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_with_replies_cannot_be_deleted_from_above_them(pool: PgPool) {
+    // They are other Members' words, and stay when it is Removed (ADR 0022).
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    let refused = sqlx::query("DELETE FROM comments WHERE number = 1")
+        .execute(&pool)
+        .await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("comments_replies_to_fkey")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_post_of_either_kind_deletes_its_comments_and_their_reports_alone(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    sqlx::query("DELETE FROM problems")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(comment_ids(&pool).await, [SOLUTION_COMMENT]);
+    assert_eq!(reported_comments(&pool).await, [SOLUTION_COMMENT]);
+
+    sqlx::query("DELETE FROM solutions")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count(&pool, "comments").await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_member_row_clears_them_from_their_comments_and_records_and_keeps_the_rows(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    record_comment_removal(&pool, 7, "problem").await.unwrap();
+
+    run(
+        &mut pool.acquire().await.unwrap(),
+        "DELETE FROM members WHERE id = $1::uuid",
+        MEMBER,
+    )
+    .await;
+
+    let posters: Vec<Option<uuid::Uuid>> = sqlx::query_scalar(
+        "SELECT posted_by FROM comments UNION ALL SELECT posted_by FROM removed_comments",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(posters, [None; 4]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_comment_leaves_one_record_under_a_known_kind_of_post(pool: PgPool) {
+    insert_member(&pool).await;
+    record_comment_removal(&pool, 1, "problem").await.unwrap();
+    record_comment_removal(&pool, 2, "solution").await.unwrap();
+
+    let again = record_comment_removal(&pool, 1, "solution").await;
+    assert_eq!(broken_rule(again).as_deref(), Some("removed_comments_pkey"));
+    let unknown = record_comment_removal(&pool, 3, "comment").await;
+    assert_eq!(
+        broken_rule(unknown).as_deref(),
+        Some("removed_comments_post_kind_is_known")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_record_of_a_removed_comment_holds_known_reasons_and_a_whole_hide(pool: PgPool) {
+    insert_member(&pool).await;
+    record_comment_removal(&pool, 1, "problem").await.unwrap();
+
+    for (kept, rule) in [
+        ("hidden_at = now()", "removed_comments_hidden_with_a_reason"),
+        (
+            "hidden_reason = 'spam'",
+            "removed_comments_hidden_with_a_reason",
+        ),
+        (
+            "hidden_at = now(), hidden_reason = 'fea'",
+            "removed_comments_hidden_reason_is_known",
+        ),
+        (
+            "removed_reason = 'fea'",
+            "removed_comments_removed_reason_is_known",
+        ),
+    ] {
+        let sql = format!("UPDATE removed_comments SET {kept}");
+        let refused = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&pool).await;
+        assert_eq!(broken_rule(refused).as_deref(), Some(rule), "{kept}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_list_of_reports_skips_those_about_what_only_a_newer_release_knows(pool: PgPool) {
+    // The code's own list, not a copied statement: after a rollback it meets a Report about
+    // something it has no column for, which a wider check than today's let in.
+    a_problem_and_a_solution_with_comments(&pool).await;
+    sqlx::query("ALTER TABLE reports DROP CONSTRAINT reports_about_one_subject")
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_report_about(&pool, None, None, None).await.unwrap();
+
+    let since = api::report_list_since("2026-12-01").unwrap();
+    let list = api::list_reports(&pool, since).await.unwrap();
+
+    let listed = list.matches("Received ").count();
+    assert_eq!(listed, 2, "{list}");
+}
+
+// The release before Comments on their schema, after a rollback and while the migration runs
+// (ADR 0007, spec #480 "Rollback"). The statements are those of that release that write or read
+// what the migration touches, copied here, so none of them changes when the code does.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_reports_a_post_of_either_kind_as_before(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+
+    for (problem, solution) in [(Some(PROBLEM), None), (None, Some(SOLUTION))] {
+        sqlx::query(
+            "INSERT INTO reports (problem_id, solution_id, reason, text, reply_address, client,
+                                  received_at)
+             VALUES ($1::uuid, $2::uuid, 'other', 'Ya se arregló', NULL, '192.0.2.1', now())",
+        )
+        .bind(problem)
+        .bind(solution)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    assert_eq!(count(&pool, "reports").await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_cannot_list_reports_when_one_is_about_a_comment(pool: PgPool) {
+    // The risk the maintainer accepted on 2026-12-28 (spec #480, "Rollback"): that release reads
+    // the number as never null, so one row without it fails the list of its whole period.
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    let numbers: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT COALESCE(problems.number, solutions.number)
+         FROM reports
+         LEFT JOIN problems ON problems.id = reports.problem_id
+         LEFT JOIN solutions ON solutions.id = reports.solution_id
+         WHERE reports.received_at >= now() - interval '1 day'
+         ORDER BY reports.received_at, reports.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(numbers, [None, None]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_removes_a_problem_and_its_comments_go_with_it(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    add_report(&pool, Some(PROBLEM), None).await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+         FROM problems WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE problem_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_images WHERE problem_id = $1::uuid RETURNING key",
+        "DELETE FROM problem_categories WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_tags WHERE problem_id = $1::uuid",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, PROBLEM).await;
+    }
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "problems").await, 0);
+    assert_eq!(comment_ids(&pool).await, [SOLUTION_COMMENT]);
+    assert_eq!(reported_comments(&pool).await, [SOLUTION_COMMENT]);
+    assert_eq!(count(&pool, "reports").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_removes_a_solution_and_its_comments_go_with_it(pool: PgPool) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('solution', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
+    for older_write in [
+        "DELETE FROM solution_votes WHERE solution_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE solution_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE solution_id = $1::uuid",
+        "DELETE FROM reports WHERE solution_id = $1::uuid",
+        "DELETE FROM problem_images WHERE solution_id = $1::uuid RETURNING key",
+        "DELETE FROM solution_categories WHERE solution_id = $1::uuid",
+        "DELETE FROM solution_tags WHERE solution_id = $1::uuid",
+        "DELETE FROM solutions WHERE id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, SOLUTION).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "solutions").await, 0);
+    assert_eq!(comment_ids(&pool).await, [COMMENT, REPLY]);
+    assert_eq!(reported_comments(&pool).await, [COMMENT]);
+    assert_eq!(count(&pool, "reports").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_comments_leaves_theirs_posted_by_nobody(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_comments(&pool).await;
+    record_comment_removal(&pool, 7, "problem").await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE solutions SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM solution_votes WHERE member_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE said_by = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1::uuid",
+        "DELETE FROM address_statements WHERE member_id = $1::uuid",
+        "DELETE FROM repository_checks WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO retired_usernames (username_folded)
+         SELECT 'vecina' WHERE $1::uuid IS NOT NULL ON CONFLICT DO NOTHING",
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1::uuid, now())",
+    ] {
+        run(&mut transaction, older_write, MEMBER).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "members").await, 0);
+    let comments: Vec<(Option<String>, Option<uuid::Uuid>)> =
+        sqlx::query_as("SELECT text, posted_by FROM comments")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(comments, vec![(Some("A mí también".to_owned()), None); 3]);
+    let recorded: Vec<Option<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT posted_by FROM removed_comments")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded, [None]);
+    let removed: Vec<bool> = sqlx::query_scalar("SELECT comments_removed FROM departures")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(removed, [false], "that release never removes them");
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search"; spec #402, "Commands,

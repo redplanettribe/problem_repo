@@ -3,16 +3,16 @@
 //! one and what they still may, and what `backend member block`, called as the `backend` binary
 //! calls it, hides with `--hide-posts` and leaves without it.
 //!
-//! The block itself, and what it does to **Problems**, is in `blocking.rs`; what the command logs
-//! is in `blocking_logging.rs`.
+//! The block itself, and what it does to **Problems**, is in `blocking.rs`, and to **Comments** in
+//! `blocking_comments.rs`; what the command logs is in `blocking_logging.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{MemberCommandError, MemberToBlock, block_by_username, unblock_by_username};
+use api::{MemberCommandError, unblock_by_username};
 use axum::http::{StatusCode, header};
-use domain::members::application::PostsHidden;
+use domain::members::application::HiddenWithBlock;
 use domain::problems::{PostKind, PostNumber};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -20,9 +20,9 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    Hide, LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, hidden_at,
-    hide_solution, hides, logged_in_member, press, read, refuse_hides, remove_solution_as, said,
-    with_problem, with_solution, withdraw_addresses_as,
+    Hide, LoggedIn, NewProblem, NewSolution, assert_sent_to, block, block_hiding_posts,
+    check_repository_as, hidden_at, hide_solution, hides, logged_in_member, press, read,
+    refuse_hides, remove_solution_as, said, with_problem, with_solution, withdraw_addresses_as,
 };
 
 /// The page of the **Problem** numbered 1.
@@ -74,19 +74,6 @@ fn long_ago(solution: i64) -> OffsetDateTime {
     OffsetDateTime::now_utc() - Duration::days(9) + Duration::minutes(solution)
 }
 
-/// What `backend member block --username jose --reason spam [--hide-posts]` runs; answers how
-/// many **Problems** and how many **Solutions** it hid, when it was asked to.
-async fn block_jose(
-    pool: &PgPool,
-    hide_posts: bool,
-) -> Result<Option<PostsHidden>, MemberCommandError> {
-    let mut member = MemberToBlock::read("jose", "spam", None).unwrap();
-    if hide_posts {
-        member = member.hiding_posts();
-    }
-    block_by_username(pool, &common::block_list_key(), &member).await
-}
-
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists for `reader`.
 async fn listed(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<i64> {
     let uri = format!("/api/v1/problems/{problem}/solutions");
@@ -129,7 +116,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
     // Checked before the block, so that only the block stands between them and posting.
     let checked = check_repository_as(&pool, &jose, 1, PROPOSED).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
-    assert_eq!(block_jose(&pool, false).await, Ok(None));
+    block(&pool, &jose, "spam").await;
     let before = rows_about_solutions(&pool).await;
     let at_the_block = format!("{PROBLEM_PAGE}?error=bloqueado#proponer");
 
@@ -159,7 +146,7 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     pool: PgPool,
 ) {
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
-    block_jose(&pool, false).await.unwrap();
+    block(&pool, &jose, "spam").await;
 
     let undone = withdraw_addresses_as(&pool, &jose, 2, 1).await;
     let removed = remove_solution_as(&pool, &jose, 2).await;
@@ -169,7 +156,9 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     assert_sent_to(&removed, "/?aviso=solucion-eliminada");
     assert_eq!(listed(&pool, 1, None).await, [1, 3]);
 
-    block_jose(&pool, true).await.unwrap();
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
     let removed_while_hidden = remove_solution_as(&pool, &jose, 3).await;
 
     assert_sent_to(&removed_while_hidden, "/?aviso=solucion-eliminada");
@@ -183,13 +172,14 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
 async fn hiding_the_posts_hides_every_post_of_either_kind_and_says_how_many_of_each(pool: PgPool) {
     let People { ana, .. } = ana_and_jose_posted(&pool).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(
         blocked,
-        Ok(Some(PostsHidden {
+        Ok(Some(HiddenWithBlock {
             problems: 1,
-            solutions: 2
+            solutions: 2,
+            comments: 0
         }))
     );
     let problems = hides(&pool, PostKind::Problem).await;
@@ -211,7 +201,9 @@ async fn hiding_the_posts_hides_every_post_of_either_kind_and_says_how_many_of_e
 async fn what_the_member_said_of_other_peoples_solutions_is_still_there(pool: PgPool) {
     ana_and_jose_posted(&pool).await;
 
-    block_jose(&pool, true).await.unwrap();
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
 
     assert_eq!(listed(&pool, 2, None).await, [1]);
     let statements: i64 = sqlx::query_scalar("SELECT count(*) FROM solution_addresses_problem")
@@ -229,13 +221,14 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
     hidden_at(&pool, PostNumber::solution(2), then).await;
     let before = hides(&pool, PostKind::Solution).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(
         blocked,
-        Ok(Some(PostsHidden {
+        Ok(Some(HiddenWithBlock {
             problems: 1,
-            solutions: 1
+            solutions: 1,
+            comments: 0
         }))
     );
     let after = hides(&pool, PostKind::Solution).await;
@@ -245,11 +238,10 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn without_hide_posts_their_solutions_stay_visible(pool: PgPool) {
-    ana_and_jose_posted(&pool).await;
+    let People { jose, .. } = ana_and_jose_posted(&pool).await;
 
-    let blocked = block_jose(&pool, false).await;
+    block(&pool, &jose, "spam").await;
 
-    assert_eq!(blocked, Ok(None));
     assert_eq!(listed(&pool, 1, None).await, [1, 2, 3]);
     let page = read(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(page.status, StatusCode::OK);
@@ -258,11 +250,11 @@ async fn without_hide_posts_their_solutions_stay_visible(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_failure_while_hiding_the_solutions_hides_no_post_and_blocks_nobody(pool: PgPool) {
     ana_and_jose_posted(&pool).await;
-    // The Solutions are the last write of the transaction, so their failing proves the block and
-    // the Problems' hide are rolled back with it.
+    // The Solutions are written after the block and the Problems, so their failing proves that both
+    // are rolled back with it.
     refuse_hides(&pool, PostKind::Solution).await;
 
-    let blocked = block_jose(&pool, true).await;
+    let blocked = block_hiding_posts(&pool, "jose", "spam", None).await;
 
     assert_eq!(blocked, Err(MemberCommandError::Failed));
     for kind in [PostKind::Problem, PostKind::Solution] {
@@ -276,7 +268,9 @@ async fn a_failure_while_hiding_the_solutions_hides_no_post_and_blocks_nobody(po
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn unblocking_shows_no_solution_the_block_hid(pool: PgPool) {
     ana_and_jose_posted(&pool).await;
-    block_jose(&pool, true).await.unwrap();
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
 
     unblock_by_username(&pool, &common::block_list_key(), "jose")
         .await

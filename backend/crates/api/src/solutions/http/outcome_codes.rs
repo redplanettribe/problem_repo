@@ -35,7 +35,8 @@ impl OutcomeCode for SolutionPageError {
 /// Reports features send theirs too.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum SolutionPageNotice {
-    /// The site received a **Report** about it, stored or not, so that a script cannot tell which.
+    /// The site received a **Report** about it or about a **Comment** under it, stored or not, so
+    /// that a script cannot tell which.
     #[serde(rename = "reporte")]
     Reported,
     /// Its poster saved the edit form, whether or not it changed anything.

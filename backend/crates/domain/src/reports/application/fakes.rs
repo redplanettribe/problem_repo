@@ -6,8 +6,7 @@ use time::OffsetDateTime;
 
 use super::ports::{ReportRepository, ReportsCounted};
 use crate::members::application::RepositoryError;
-use crate::problems::PostId;
-use crate::reports::Report;
+use crate::reports::{Report, ReportSubject};
 
 /// **Reports** kept in memory. It can be told to fail.
 #[derive(Default)]
@@ -51,13 +50,15 @@ impl InMemoryReports {
 impl ReportRepository for InMemoryReports {
     async fn has_reported_since(
         &self,
-        post: PostId,
+        subject: ReportSubject,
         client: &str,
         after: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.check()?;
         Ok(self.reports.borrow().iter().any(|report| {
-            report.post() == post && report.client() == Some(client) && report.received_at() > after
+            report.subject() == subject
+                && report.client() == Some(client)
+                && report.received_at() > after
         }))
     }
 

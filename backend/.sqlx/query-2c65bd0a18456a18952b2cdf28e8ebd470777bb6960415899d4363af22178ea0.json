@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE comments SET posted_by = NULL WHERE posted_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c65bd0a18456a18952b2cdf28e8ebd470777bb6960415899d4363af22178ea0"
+}

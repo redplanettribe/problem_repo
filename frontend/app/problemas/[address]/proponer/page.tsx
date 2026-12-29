@@ -28,10 +28,10 @@ import { problemAt } from "@/lib/problem-address";
 import {
   backInTheForm,
   filingValues,
-  isTextMissing,
   textCameBack,
   typedSolutionIn,
 } from "@/lib/solution-form-values";
+import { isTextMissing } from "@/lib/typed-in-query";
 import { ExistingSolution } from "./_components/existing-solution";
 
 type Step = {

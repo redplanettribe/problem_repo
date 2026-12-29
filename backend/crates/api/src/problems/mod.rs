@@ -24,8 +24,8 @@
 //! site and removing a **Solution** lead too; the codes of a refusal by a posting cap, or by a
 //! rule of the **Categories** or the **Tags**, the rows of the Tags a post of either kind carries,
 //! created and deleted, how a new **Problem** is judged, stored and logged, which one posted with
-//! a **Solution** is too, and the record of a **Removed** post, with the list the **Operator**
-//! saves of them, which a **Solution** shares, as its search shares the words a search takes, its
+//! a **Solution** is too, and the record of a **Removed** post, which a **Solution** shares, with
+//! the list the **Operator** saves of them, which the **Comments** share too, as its search shares the words a search takes, its
 //! time limit, what it compares when nothing matches and how similar that must be, its list the
 //! **Category** one is narrowed by, and its **Votes** what reads the pill, answers it and says
 //! what a statement about a **Vote** found; `PgPostRepository`, by which the Solutions feature
@@ -51,8 +51,8 @@ pub use http::{
     CategoriesCode, CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed,
     PillPressed, PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode,
     ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction, VoteCode, VoteForm,
-    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, problem_number_path,
-    problem_path, public_page_routes, routes, tag_in_query, tag_wait_in_query,
+    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, post_path,
+    problem_number_path, problem_path, public_page_routes, routes, tag_in_query, tag_wait_in_query,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,
@@ -60,8 +60,8 @@ pub use infrastructure::{
     PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by,
     addressed_by_each, begin_search, by_number, cast_failed, categories, claim_tags, classify,
     count_posted_by_member, delete_unused_tags, earlier_post, image_seen_by, judge_new_problem,
-    lock_visible_problem, removals_since, removed, removed_by, store_problem, store_removal,
-    stored_hiding, words_to_compare,
+    listed_removal, lock_visible_problem, removals_since, removed, removed_by, store_problem,
+    store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToRemove, ReapplyRemovalsError,
@@ -72,7 +72,7 @@ pub use post_operator::{
     PostCommandError, PostToHide, UnreadablePostCommand, hide_post_by_number, post_number_given,
     unhide_post_by_number,
 };
-pub use removal_list::{UnreadableRemoval, read_removals, write_removals};
+pub use removal_list::{RemovalsOf, UnreadableRemoval, read_removals, write_removals};
 pub use tag_operator::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,

@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 mod backup;
+mod comments;
 mod images;
 mod logging;
 mod member_rows;
@@ -22,6 +23,8 @@ mod time;
 // A test file that uses nothing of a module leaves its re-export unused.
 #[allow(unused_imports)]
 pub use backup::*;
+#[allow(unused_imports)]
+pub use comments::*;
 #[allow(unused_imports)]
 pub use images::*;
 #[allow(unused_imports)]
@@ -213,20 +216,25 @@ pub fn percent_encoded(text: &str) -> String {
 /// Answers once a statement on this test's database waits for a lock another one holds, so a
 /// test can let the other go at that moment.
 pub async fn until_a_statement_waits(pool: &PgPool) {
+    until_statements_wait(pool, 1).await;
+}
+
+/// Answers once `count` statements wait, as [`until_a_statement_waits`] does for one.
+pub async fn until_statements_wait(pool: &PgPool, count: i64) {
     for _ in 0..100 {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
         )
         .fetch_one(pool)
         .await
         .unwrap();
-        if waiting {
+        if waiting >= count {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    panic!("no statement waited for a lock");
+    panic!("fewer than {count} statements waited for a lock");
 }
 
 /// How many rows `table` holds, the whole of it: a count of some of them has a name of its own,

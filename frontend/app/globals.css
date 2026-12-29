@@ -554,24 +554,21 @@ a {
   outline-offset: 2px;
 }
 
-/* 32 px whatever the picture's own size, which the <img> still states so the row keeps its box
-   while it loads. */
-.member-menu-avatar,
-.member-menu-letter {
+/* A Member's Avatar or its letter, in the Member menu and beside a Comment: 32 px whatever the
+   picture's own size, which the <img> still states so the row keeps its box while it loads. */
+.avatar-circle {
+  flex: none;
   display: block;
   width: 2rem;
   height: 2rem;
   border: 1px solid var(--border);
   border-radius: 50%;
-}
-
-.member-menu-avatar {
   object-fit: cover;
 }
 
 /* One neutral colour of the site's own, in light and dark mode alike, so it never reads as a
    picture the Member chose. */
-.member-menu-letter {
+.avatar-circle-letter {
   display: grid;
   place-items: center;
   font-weight: 600;
@@ -1605,6 +1602,138 @@ a {
   }
 }
 
+/* The thread of a Post: one column with a rule between Comments, and the Replies of each indented
+   behind a line. */
+.comment-thread {
+  margin-top: 2.5rem;
+}
+
+.comment-thread h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.comments,
+.replies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comments > li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.replies {
+  margin: 0.9rem 0 0 0.25rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+}
+
+.replies > li + li {
+  margin-top: 0.9rem;
+}
+
+/* Lands a little under the top of the window, not flush with it. */
+.comment-thread li[id] {
+  scroll-margin-top: 1rem;
+}
+
+/* The Comment the address points at. */
+.comment-thread li:target {
+  outline: 2px solid var(--accent);
+  outline-offset: 0.4rem;
+  border-radius: 0.25rem;
+}
+
+.comment-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.comment-byline > a:not(.comment-member) {
+  color: inherit;
+}
+
+.comment-member {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.comment-member:hover {
+  text-decoration: underline;
+}
+
+.comment-by-the-poster {
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+/* What stands in the place of a removed or a Hidden Comment, as quiet as a byline. */
+.comment-gone {
+  margin: 0;
+  font-size: 0.875rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
+/* To the Member whose Comment is Hidden, over its text. The byline's gap parts the mark from it. */
+.comment-byline .hidden-badge {
+  margin-left: 0;
+}
+
+.comment-hidden-notice {
+  margin: 0.4rem 0 0;
+  padding-left: 0.75rem;
+  font-size: 0.875rem;
+  border-left: 3px solid var(--border);
+}
+
+/* An address may be longer than a phone is wide. */
+.comment-text {
+  overflow-wrap: anywhere;
+}
+
+.comment-text p {
+  margin: 0.4rem 0 0;
+}
+
+.comment-text p + p {
+  margin-top: 0.6rem;
+}
+
+/* What may be done with a Comment, under its text, in one row while it fits. */
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+}
+
+/* The Comment a Report form is about, above it. */
+.reported-comment {
+  max-width: 32rem;
+  margin-bottom: 1.5rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+}
+
 /* At the foot of a Problem's or a Solution's page, small: few readers need them. The Report, and
    for its poster the edit and the removal, side by side while they fit. */
 .post-actions {
@@ -1633,8 +1762,8 @@ a {
   margin-top: 0.25rem;
 }
 
-/* A Member's Avatar, drawn as a small circle from the square the API keeps; only their Public
-   page and their /perfil show it (ADR 0021). */
+/* A Member's Avatar as their Public page and their /perfil show it, drawn as a small circle from
+   the square the API keeps (ADR 0021). */
 .avatar {
   flex: none;
   display: block;
@@ -1706,7 +1835,8 @@ a {
   color: var(--muted);
 }
 
-/* Beside a card's title, quiet: only the poster sees it, and the card reads as any other. */
+/* Beside a card's title and in a Comment's byline, quiet: only the poster sees it, and the card
+   or the Comment reads as any other. */
 .hidden-badge {
   display: inline-block;
   margin-left: 0.6rem;

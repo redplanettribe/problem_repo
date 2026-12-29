@@ -49,8 +49,9 @@ pub struct EarlierProblem {
     pub posted_at: OffsetDateTime,
 }
 
-/// When each post of one kind the posting caps count was posted, as storage answers it: the
-/// **Problems**, or the **Solutions**, which are counted apart.
+/// When each thing one set of caps counts was posted, as storage answers it: the **Problems**, or
+/// the **Solutions**, which are counted apart, or the **Comments** under both, which are no posts
+/// but are counted alike.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CountedPosts {
     /// Every post of the kind on the site, a **Hidden** one and a **Removed** one included.
@@ -74,9 +75,12 @@ impl CountedPosts {
 /// What went with a **Problem** that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedProblem {
+    /// How many **Comments** were under it, **Replies** and **Hidden** ones included, erased
+    /// with it, each leaving a record of its own.
+    pub comments: u64,
     /// How many **Votes** it held, deleted with it.
     pub votes: u64,
-    /// How many **Reports** were about it, deleted with it.
+    /// How many **Reports** were about it or a **Comment** under it, deleted with it.
     pub reports: u64,
     /// The keys of the **Images** it held, whose rows were deleted with it and whose objects
     /// are deleted next.

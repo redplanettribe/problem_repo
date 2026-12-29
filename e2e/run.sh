@@ -70,9 +70,14 @@
 # removes it from its confirmation page near the end, Blocked and on an older consent. The
 # confirmations that count more are read as vecina, of her sample posts, and never pressed.
 #
-# Nobody logged in reports that Solution and the run's Problem. One client may send three Reports an
-# hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
-# ones, as the hourly cleanup does after a day.
+# Nobody logged in reports that Solution, the run's Problem and the seed's Comment 48. One client
+# may send three Reports an hour, which those are, so a run starts by forgetting, in the `prod-db`
+# container, which client sent the earlier ones, as the hourly cleanup does after a day.
+#
+# The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
+# the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
+# its page. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
+# own Hidden ones.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -169,6 +174,10 @@ restore_the_pairing
 # And the Problems 2 and 9, which the walk of the form at /publicar/solucion/formulario hides for a moment.
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
 "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 9 >/dev/null 2>&1 || true
+# And the Solution 2, which a check of the Reports on Comments hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 2 >/dev/null 2>&1 || true
+# And the Comment 1, which a check of the threads hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test', 'ciclista@example.test')" ||
@@ -359,9 +368,9 @@ expect_member_header() {
     local body="${E2E_BODY}" letter="${member:0:1}"
     local control="<summary class=\"member-menu-control\"><span class=\"visually-hidden\">${member}</span>"
     if [[ -n "$2" ]]; then
-        control+="<img class=\"member-menu-avatar\" src=\"$2\" alt=\"\" width=\"256\" height=\"256\"/></summary>"
+        control+="<img class=\"avatar-circle\" src=\"$2\" alt=\"\" width=\"256\" height=\"256\"/></summary>"
     else
-        control+="<span class=\"member-menu-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
+        control+="<span class=\"avatar-circle avatar-circle-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
     fi
     look_within '<header class="site-header">' '</header>' 'site header'
     local row="${E2E_BODY%%<details*}"
@@ -935,6 +944,171 @@ done
 [[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
 pass
 
+# The threads of Comments the seed adds: on the Problem 1 and the Solution 2, both vecina's, one of
+# each state; on the Problem 4, 23 Comments, 27 to 49, so a second page of 3; and none on the
+# Problem 5 nor on the Solution 3.
+COMMENTED_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
+COMMENTED_SOLUTION="/soluciones/2-buses-en-vivo"
+
+# Narrows the page fetched last to the Comment numbered $1, without the Replies under it.
+look_within_comment() {
+    look_within "<li id=\"comentario-$1\">" '</div>' "Comment $1"
+}
+
+# The address $1 answers $2, a redirect, to exactly $3, its fragment included.
+expect_redirect() {
+    request GET "$1"
+    [[ "${E2E_STATUS}" == "$2" && "$(location_path "${E2E_LOCATION}")" == "$3" ]] ||
+        fail "$1 answered ${E2E_STATUS} to \"${E2E_LOCATION}\", not $2 to $3"
+}
+
+# The numbers of the Comments directly under the Post on the page fetched last, on one line.
+comments_shown() {
+    grep -oE '<li id="comentario-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' | paste -sd ' ' -
+}
+
+check "the thread stands under the Solutions of a Problem, and under the block for another Problem of a Solution, above the links at the foot"
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_BODY}" == *'id="proponer"'*'<section class="comment-thread" id="comentarios"'*'class="post-actions"'* ]] ||
+    fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
+open_page "${COMMENTED_SOLUTION}"
+[[ "${E2E_BODY}" == *'id="otro-problema"'*'<section class="comment-thread" id="comentarios"'*'class="post-actions"'* ]] ||
+    fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
+pass
+
+check "a Post with no Comments shows no thread"
+for page in /problemas/5 /soluciones/3; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'comment-thread'* && "${E2E_BODY}" != *'id="comentarios"'* ]] || fail "${E2E_PAGE} shows a thread"
+done
+pass
+
+check "a Comment shows who wrote it, with their Avatar or their letter, its date as a link to it, its last edit and its links"
+# The seed gives nobody an Avatar in this stack, which has no pictures: tendera has one for this read.
+run_sql "UPDATE members SET avatar_key = repeat('e2', 16) WHERE username = 'tendera'" "giving tendera an Avatar"
+open_page "${COMMENTED_PROBLEM}"
+run_sql "UPDATE members SET avatar_key = NULL WHERE username = 'tendera'" "taking tendera's Avatar back"
+page="${E2E_BODY}"
+look_within_comment 1
+expect_page '<a class="comment-member" href="/miembros/tendera"><img class="avatar-circle" loading="lazy" src="/api/v1/avatars/'"$(printf 'e2%.0s' {1..16})"'.jpg" alt=""' "tendera's Avatar, loaded lazily, in the link to her Public page"
+expect_page '<span>tendera</span></a>' 'Username tendera'
+expect_page "<a href=\"${COMMENTED_PROBLEM}#comentario-1\"><time dateTime=\"2026-12-14T" 'date as a link to the Comment'
+[[ "${E2E_BODY}" != *'Publicó este problema'* && "${E2E_BODY}" != *'editado'* ]] || fail "Comment 1 is marked as the poster's or as edited"
+E2E_BODY="${page}"
+look_within '<ol class="replies">' '</ol>' 'Replies to Comment 1'
+look_within_comment 3
+expect_page '<a class="comment-member" href="/miembros/vecina"><span class="avatar-circle avatar-circle-letter" aria-hidden="true">V</span><span>vecina</span></a>' "vecina's letter and Username"
+expect_page '>Publicó este problema</span>' 'label of whoever posted the Problem'
+E2E_BODY="${page}"
+look_within_comment 4
+expect_page '<span>alguien que dejó el sitio</span>' 'line of a Comment posted by nobody'
+[[ "${E2E_BODY}" != *'avatar-circle'* && "${E2E_BODY}" != *'/miembros/'* && "${E2E_BODY}" != *'Publicó'* ]] ||
+    fail "Comment 4, posted by nobody, shows an Avatar, a Public page or a label"
+E2E_BODY="${page}"
+look_within_comment 5
+expect_page 'editado el <time dateTime="2026-12-14T' 'date of the last edit'
+E2E_BODY="${page}"
+look_within_comment 6
+expect_outside_link https://horarios.example.org/quito https://horarios.example.org/quito
+expect_outside_link https://paradas.example.org/lista https://paradas.example.org/lista
+expect_page '</a>, pero nadie los actualiza.</p><p>Los vecinos' 'two paragraphs, the comma outside the link'
+open_page "${COMMENTED_SOLUTION}"
+look_within_comment 16
+expect_page '>Publicó esta solución</span>' 'label of whoever posted the Solution'
+pass
+
+check "a removed Comment with a Reply in view leaves a line in its place, and one whose Replies are Hidden leaves none"
+for thread in "${COMMENTED_PROBLEM} 10 11 12" "${COMMENTED_SOLUTION} 23 24 25"; do
+    read -r post removed reply unseen <<<"${thread}"
+    open_page "${post}"
+    [[ "${E2E_BODY}" != *"id=\"comentario-${unseen}\""* ]] || fail "${E2E_PAGE} shows a place for the removed Comment ${unseen}"
+    look_within "<li id=\"comentario-${removed}\">" '<ol class="replies">' "removed Comment ${removed}"
+    expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
+    [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+        fail "the line of the removed Comment ${removed} shows a link, a date or an Avatar"
+    expect_redirect "${post}/comentarios/${reply}" 307 "${post}#comentario-${reply}"
+    request GET "${post}/comentarios/${removed}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "the address of the removed Comment ${removed} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+# The line that the Comment $1 is not available stands on the page fetched last, over its Replies,
+# with nothing of who wrote it or when.
+expect_unavailable() {
+    look_within "<li id=\"comentario-$1\">" '<ol class="replies">' "Hidden Comment $1"
+    expect_page '<p class="comment-gone">Este comentario no está disponible</p>' 'line "Este comentario no está disponible"'
+    [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+        fail "the line of the Hidden Comment $1 shows a link, a date or an Avatar"
+}
+
+check "a Hidden Comment with a Reply in view leaves a line in its place, and one with none leaves nothing"
+for thread in "${COMMENTED_PROBLEM} 7 8 9" "${COMMENTED_SOLUTION} 19 20 21"; do
+    read -r post hidden reply unseen <<<"${thread}"
+    open_page "${post}"
+    [[ "${E2E_BODY}" != *"id=\"comentario-${unseen}\""* ]] || fail "${E2E_PAGE} shows a place for the Hidden Comment ${unseen}"
+    [[ "${E2E_BODY}" != *'class="hidden-badge"'* ]] || fail "${E2E_PAGE} shows a mark \"Oculto\" logged out"
+    expect_unavailable "${hidden}"
+    expect_redirect "${post}/comentarios/${reply}" 307 "${post}#comentario-${reply}"
+    request GET "${post}/comentarios/${hidden}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "the address of the Hidden Comment ${hidden} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "a maintainer hides a Comment with the command, which leaves the line in its place, and shows it again"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments'
+"${E2E_COMPOSE[@]}" exec -T prod backend comment hide --number 1 --reason spam >/dev/null ||
+    fail "'backend comment hide' failed in the prod container"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>8 comentarios</h2>' 'count of 8 Comments'
+[[ "${E2E_BODY}" != *'La Marín'* ]] || fail "${E2E_PAGE} shows the text of the Hidden Comment 1"
+expect_page '<li id="comentario-2">' 'Reply 2, still in view'
+expect_unavailable 1
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null ||
+    fail "'backend comment unhide' failed in the prod container"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments again'
+look_within_comment 1
+expect_page 'La Marín' 'text of the Comment 1'
+pass
+
+check "the second page of a long thread is reached by its link, a page past the last leads to the last, and each names the Post's address as canonical"
+open_page /problemas/4
+long_thread="${E2E_PAGE}"
+[[ "$(comments_shown)" == "$(seq -s ' ' 27 46)" ]] || fail "${E2E_PAGE} shows the Comments $(comments_shown)"
+[[ "$(canonical)" == "${site_origin}${long_thread}" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_page 'Página 1 de 2' 'line "Página 1 de 2"'
+expect_page "<a class=\"page-links-next\" href=\"${long_thread}?pagina=2#comentarios\">" 'link to the second page'
+open_page "${long_thread}?pagina=2"
+[[ "$(comments_shown)" == "47 48 49" ]] || fail "${E2E_PAGE} shows the Comments $(comments_shown)"
+[[ "$(canonical)" == "${site_origin}${long_thread}" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_page "<a class=\"page-links-previous\" href=\"${long_thread}#comentarios\">" 'link to the first page'
+expect_page "<a href=\"${long_thread}?pagina=2#comentario-48\"><time" 'date of Comment 48 as a link to it on its page'
+expect_redirect "${long_thread}?pagina=9" 307 "${long_thread}?pagina=2"
+expect_redirect "${COMMENTED_SOLUTION}?pagina=2" 307 "${COMMENTED_SOLUTION}"
+request GET "${long_thread}?pagina=0"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${long_thread}?pagina=0 answered ${E2E_STATUS}, not 404"
+pass
+
+check "a Comment's address leads for now to its page of the thread, for good to the right Post when it names another, and answers 404 for no Comment"
+expect_redirect /problemas/4/comentarios/48 307 "${long_thread}?pagina=2#comentario-48"
+expect_redirect "${long_thread}/comentarios/27" 307 "${long_thread}#comentario-27"
+expect_redirect /problemas/1/comentarios/3 307 "${COMMENTED_PROBLEM}#comentario-3"
+expect_redirect /soluciones/2/comentarios/16 307 "${COMMENTED_SOLUTION}#comentario-16"
+expect_redirect /problemas/1/comentarios/48 308 "${long_thread}/comentarios/48"
+# The Solution 4 and the Problem 4 are not the same Post.
+expect_redirect /soluciones/4/comentarios/48 308 "${long_thread}/comentarios/48"
+expect_redirect /problemas/2/comentarios/16 308 "${COMMENTED_SOLUTION}/comentarios/16"
+for page in /problemas/4/comentarios/999999999 /soluciones/2/comentarios/999999999 /problemas/4/comentarios/048 \
+    /problemas/4/comentarios/48-a /problemas/no-hay/comentarios/48 /problemas/1/comentarios/10; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+open_page /soluciones/4/comentarios/48
+[[ "${E2E_PAGE}" == "${long_thread}?pagina=2#comentario-48" ]] || fail "Comment 48's address landed on ${E2E_PAGE}"
+expect_page '<li id="comentario-48">' 'Comment 48'
+pass
+
 # Narrows a list of Solutions fetched last to the card of the one numbered $1.
 look_within_solution_numbered() {
     look_within "id=\"solucion-$1\"" '</article>' "card of Solution $1"
@@ -1131,6 +1305,74 @@ expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
 pass
 
+check "the Member whose Comments are Hidden reads them in place, marked \"Oculto\", with where to write, and somebody else's as anyone does"
+open_page "${COMMENTED_PROBLEM}"
+page="${E2E_BODY}"
+for own in 7 9 13; do
+    E2E_BODY="${page}"
+    look_within_comment "${own}"
+    expect_page '<span class="hidden-badge">Oculto</span>' 'mark "Oculto"'
+    [[ "${E2E_BODY}" =~ Este\ comentario\ fue\ ocultado\ por\ el\ equipo\ del\ sitio\.\ Solo\ tú\ puedes\ verlo\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
+        fail "Comment ${own} on ${E2E_PAGE} does not say that it is Hidden"
+done
+# The Reply 13 is hers, so the place of the removed Comment above it shows to her.
+E2E_BODY="${page}"
+look_within '<li id="comentario-12">' '<ol class="replies">' 'removed Comment 12'
+expect_page 'Comentario eliminado' 'line "Comentario eliminado"'
+expect_redirect "${COMMENTED_PROBLEM}/comentarios/9" 307 "${COMMENTED_PROBLEM}#comentario-9"
+open_page "${COMMENTED_SOLUTION}"
+expect_unavailable 19
+pass
+
+check "every Comment and Reply that anyone may see offers \"Reportar\", and a line in the place of one, or a Hidden one, does not"
+for shown in "${COMMENTED_PROBLEM} 1 2 3 4 5 6 8 11" "${COMMENTED_SOLUTION} 16 20 24"; do
+    read -r post numbers <<<"${shown}"
+    open_page "${post}"
+    for number in ${numbers}; do
+        expect_page "<a href=\"${post}/comentarios/${number}/reportar\">Reportar</a>" "\"Reportar\" of the Comment ${number}"
+    done
+    # The Hidden 7, 9 and 13 are vecina's, who reads them; 10, 12, 19 and 23 are lines to her.
+    for number in 7 9 10 12 13 19 23; do
+        [[ "${E2E_BODY}" != *"/comentarios/${number}/reportar\""* ]] || fail "${E2E_PAGE} offers to report ${number}"
+    done
+done
+pass
+
+check "the page that reports a Comment shows it over the form to a Member, and is the 404 page for one that takes no Report"
+open_page "${COMMENTED_SOLUTION}/comentarios/16/reportar"
+expect_page '<h1>Reportar un comentario en «Buses en vivo»</h1>' 'heading'
+expect_page '<legend>¿Por qué lo reportas?</legend>' 'question'
+read_form reason
+[[ "${E2E_FORM_ACTION}" == /api/v1/comments/16/reports ]] || fail "the form posts to ${E2E_FORM_ACTION}"
+look_within '<div class="reported-comment">' '<form' 'the Comment reported'
+expect_page '<span>vecina</span></a>' 'who wrote it'
+expect_page '<div class="comment-text"><p>' 'text of the Comment'
+# Her own Hidden Comment, the places of a removed one and of somebody else's Hidden one, and none.
+for page in "${COMMENTED_PROBLEM}/comentarios/7" "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" \
+    "${COMMENTED_PROBLEM}/comentarios/999999999" "${COMMENTED_PROBLEM}/comentarios/01"; do
+    request GET "${page}/reportar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/reportar answered ${E2E_STATUS}, not 404"
+done
+# A Reply in view takes one, though the Comment over it is Hidden or removed.
+for number in 8 11; do
+    open_page "${COMMENTED_PROBLEM}/comentarios/${number}/reportar"
+    expect_page "action=\"/api/v1/comments/${number}/reports\"" "form about the Reply ${number}"
+done
+# Under a Hidden Post, which vecina posted and still reads, no Comment does.
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number 2 --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+request GET "${COMMENTED_SOLUTION}/comentarios/16/reportar"
+hidden_post_status="${E2E_STATUS}"
+open_page "${COMMENTED_SOLUTION}"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 2 >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+[[ "${hidden_post_status}" == 404 ]] || fail "the Report form of a Comment under a Hidden Solution answered ${hidden_post_status}, not 404"
+expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
+[[ "${E2E_BODY}" != *'/reportar"'* ]] || fail "${E2E_PAGE}, Hidden, offers a Report"
+expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+pass
+
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
 open_page "${VECINA}/soluciones"
 expect_public_page_counts "${VECINA}" 5 3 solutions
@@ -1165,11 +1407,11 @@ open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
 expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
 pass
 
-check "the confirmation of removing a Solution counts its Votes and the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
-expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. No se puede deshacer."
+check "the confirmation of removing a Solution counts its Votes, the Problems it addresses and the Comments that go with it, and that of a Problem its Votes, the Solutions proposed for it and its Comments"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Tiene 2 votos. Está enlazada con 2 problemas. También se eliminarán 6 comentarios. No se puede deshacer."
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
-    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
+    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. También se eliminarán 9 comentarios. No se puede deshacer."
 E2E_COOKIES=()
 pass
 
@@ -3750,6 +3992,49 @@ check "nobody logged in reports a Problem, and then a Solution, which is answere
 E2E_COOKIES=()
 expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
 expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
+pass
+
+check "nobody logged in reports a Comment from its thread, refused with what was typed kept, and is thanked at the Comment"
+open_page "${long_thread}?pagina=2"
+report_page="${long_thread}/comentarios/48/reportar"
+expect_page "<a href=\"${report_page}\">Reportar</a>" '"Reportar" of the Comment 48'
+open_page "${report_page}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page '<div class="reported-comment">' 'the Comment reported'
+expect_page "<a href=\"${long_thread}?pagina=2#comentario-48\">Cancelar</a>" '"Cancelar" back to the Comment'
+expect_unknown_refusal "${report_page}?error=no-existe"
+typed_text=$'Una prueba "automática" & del sitio.\r\nCon dos líneas.'
+read_form reason
+fill text "${typed_text}"
+fill reply_address "e2e@example.test"
+press
+expect_location "^${report_page}\\?error=motivo&text="
+follow
+expect_page 'role="alert">Elige un motivo.</p>' 'sentence "Elige un motivo."'
+expect_page '<div class="reported-comment">' 'the Comment reported, after the refusal'
+read_form reason
+form_has text
+[[ "${E2E_FORM_VALUES[${E2E_FIELD}]//$'\r'/}" == "${typed_text//$'\r'/}" ]] || fail "the form came back with the text \"${E2E_FORM_VALUES[${E2E_FIELD}]}\""
+form_has reply_address
+[[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "e2e@example.test" ]] || fail "the form came back with the address \"${E2E_FORM_VALUES[${E2E_FIELD}]}\""
+# The reason picked is kept too, when something else is what is refused.
+pick reason spam
+fill reply_address "e2e@example"
+press
+expect_location "^${report_page}\\?error=correo&"
+follow
+expect_page 'role="alert">Escribe un correo válido o deja el campo vacío.</p>' 'sentence about the address'
+read_form reason
+[[ "$(sent_fields | while read -r i; do printf '%s=%s ' "${E2E_FORM_NAMES[${i}]}" "${E2E_FORM_VALUES[${i}]}"; done)" == "reason=spam "* ]] ||
+    fail "the form came back without the reason picked"
+fill reply_address ""
+press
+expect_location "^${long_thread}\\?pagina=2&aviso=reporte#comentario-48\$"
+follow
+expect_notice "Gracias. Recibimos tu reporte."
+expect_page '<li id="comentario-48">' 'the Comment 48'
+open_page "${report_page}?error=largo&reason=spam&incompleto=1"
+expect_page 'Una parte de lo que escribiste era demasiado larga' 'sentence about a text left out of the address'
 take_session_back
 pass
 

@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems** and **Solutions**, filed under **Categories** and carrying **Tags**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems** and **Solutions**, filed under **Categories** and carrying **Tags**, **Members**, **Votes**, **Images**, an **Avatar** and threads of **Comments**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -136,7 +136,7 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each, on **Problems** and on **Solutions**.
 Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el", and three **Solutions**, one of them **Hidden** too; `tendera` posted 18 **Solutions** and the rest of the **Problems**, more than a page of them; `ciclista` posted nothing.
-`vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
+`vecina` has an **Avatar**, which her **Public page**, her `/perfil` and her **Comments** show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
 They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
 Her **Solution** 2 has two **Images**, the second with a description, and takes one more; no other **Solution** has any.
@@ -148,7 +148,11 @@ Seven **Solutions** have **Votes**, 4 the most, so ordered by **Votes** they com
 7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, and, by their own **Categories**, "Movilidad y transporte" holds several, "Economía y empleo" only 1, whose one **Problem** is **Hidden**, "Otro" none, and 7 is in two.
 The comments of `backend/seeds/dev.sql` name the words to search for and what each finds.
 **Problem** 1 has three **Solutions**, and 4, 5, 6 and 12 show none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
-A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
+Four sample **Posts** have a thread of **Comments**, at the foot of their pages; `/problemas/4/comentarios/48` leads to a **Comment** on a second page.
+Those of **Problem** 1 and **Solution** 2, both posted by `vecina`, have each state a **Comment** can be in: with **Replies**, by whoever posted the **Post**, posted by nobody, edited, with links, **Hidden** with a **Reply** in view and with none, and **Removed**, where a placeholder stays, with a **Reply** in view and with its only one **Hidden**.
+The **Hidden** **Comments** directly under **Problem** 1 are `vecina`'s own, and those under **Solution** 2 are `tendera`'s, so `vecina` meets both what a **Member** sees of their own and what everyone else does.
+**Problem** 4 has 23 **Comments**, more than a page of them, and the one **Comment** of **Problem** 11 has 100 **Replies**, the most it may have.
+A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**, and a sample thread whose **Post** has a **Comment** or had one **Removed**: run `just db-reset` to see them all.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.

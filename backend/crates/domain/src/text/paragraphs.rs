@@ -1,4 +1,4 @@
-//! A text read as paragraphs, as a description is.
+//! A text read as paragraphs, as a description and the text of a **Comment** are.
 
 /// `text` as paragraphs: line endings made `\n`, every line trimmed at its end, two or more
 /// empty lines in a row made one, and the whole trimmed.

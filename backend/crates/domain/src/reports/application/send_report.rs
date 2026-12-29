@@ -2,11 +2,10 @@ use time::{Duration, OffsetDateTime};
 
 use super::ports::{ReportRepository, ReportsCounted};
 use crate::members::application::{OperatorEmail, OperatorEmailSender, RepositoryError};
-use crate::problems::PostId;
-use crate::reports::{Report, ReportCap, ReportError, TypedReport};
+use crate::reports::{Report, ReportCap, ReportError, Reported, TypedReport};
 
-/// How long after a client's **Report** about a post another one from it about the same post is
-/// a repeat (spec #202).
+/// How long after a client's **Report** about a post or a **Comment** another one from it about the
+/// same one is a repeat (spec #202).
 pub const REPEAT_WINDOW: Duration = Duration::hours(24);
 
 /// What became of a **Report** the site accepted. The person is thanked either way.
@@ -19,8 +18,8 @@ pub enum ReportReceived {
     StoredFillingSiteCap(ReportCap),
     /// The **Report** was stored but not emailed: the site-wide cap was already full.
     StoredOverSiteCap,
-    /// The same client reported the same post within [`REPEAT_WINDOW`], so nothing was stored
-    /// twice.
+    /// The same client reported the same post, or the same **Comment**, within
+    /// [`REPEAT_WINDOW`], so nothing was stored twice.
     Repeat,
 }
 
@@ -39,25 +38,14 @@ pub enum SendReportError {
     Repository(#[from] RepositoryError),
 }
 
-/// The **Problem** or the **Solution** a **Report** is about, as the use case needs it: to store
-/// the Report, and to name the post to the **Operator**.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReportedPost {
-    pub id: PostId,
-    /// Its public number among the posts of its kind (ADR 0018).
-    pub number: i64,
-    /// The absolute address of its page on the site.
-    pub address: String,
-}
-
-/// Keeps the **Report** `typed` about `post`, sent from `client` at `now`, and emails it to
-/// the **Operator**, unless the same client reported the same post within
-/// [`REPEAT_WINDOW`].
+/// Keeps the **Report** `typed` about `reported`, sent from `client` at `now`, and emails it to
+/// the **Operator**, unless the same client reported the same post, or the same **Comment**,
+/// within [`REPEAT_WINDOW`].
 ///
-/// The caps count stored **Reports**, whichever kind of post each is about, in rolling windows
-/// (spec #202). A client over one of [`ReportCap::PER_CLIENT`] is refused. Once the site is over
-/// one of [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that
-/// fills a cap is emailed with a warning, so the Operator hears of it once.
+/// The caps count stored **Reports**, whatever each is about, in rolling windows (spec #202).
+/// A client over one of [`ReportCap::PER_CLIENT`] is refused. Once the site is over one of
+/// [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that fills a cap
+/// is emailed with a warning, so the Operator hears of it once.
 ///
 /// The **Report** is stored whether or not the email goes out: the sender has logged why it
 /// did not, and the Report stays where the Operator can read it later.
@@ -70,12 +58,12 @@ pub struct ReportedPost {
 pub async fn send_report<R: ReportRepository, O: OperatorEmailSender>(
     reports: &R,
     operator: &O,
-    post: &ReportedPost,
+    reported: &Reported,
     typed: TypedReport<'_>,
     client: &str,
     now: OffsetDateTime,
 ) -> Result<ReportReceived, SendReportError> {
-    let report = Report::new(post.id, typed, client.to_owned(), now)?;
+    let report = Report::new(reported.subject(), typed, client.to_owned(), now)?;
     for cap in ReportCap::PER_CLIENT {
         let sent = reports
             .count_received_since(ReportsCounted::FromClient(client), cap.window_start(now))
@@ -85,7 +73,7 @@ pub async fn send_report<R: ReportRepository, O: OperatorEmailSender>(
         }
     }
     if reports
-        .has_reported_since(post.id, client, now - REPEAT_WINDOW)
+        .has_reported_since(reported.subject(), client, now - REPEAT_WINDOW)
         .await?
     {
         return Ok(ReportReceived::Repeat);
@@ -101,8 +89,7 @@ pub async fn send_report<R: ReportRepository, O: OperatorEmailSender>(
     };
     let email = OperatorEmail::Report {
         report,
-        post_number: post.number,
-        post_address: post.address.clone(),
+        reported: Box::new(reported.clone()),
         fills_site_cap,
     };
     // A failed email fails nothing: the Report is kept, and the person is thanked.
@@ -148,22 +135,24 @@ mod tests {
 
     use super::*;
     use crate::members::application::fakes::InMemoryOperator;
+    use crate::problems::PostId;
     use crate::reports::application::fakes::InMemoryReports;
+    use crate::reports::{ReportSubject, ReportedComment, ReportedPost};
 
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
     const CLIENT: &str = "203.0.113.7";
 
-    fn problem(id: u128) -> PostId {
-        PostId::problem(Uuid::from_u128(id))
+    fn problem(id: u128) -> ReportSubject {
+        ReportSubject::Post(PostId::problem(Uuid::from_u128(id)))
     }
 
     /// The **Problem** with the id `id`, which takes `id` as its number too.
-    fn reported(id: u128) -> ReportedPost {
-        ReportedPost {
-            id: problem(id),
+    fn reported(id: u128) -> Reported {
+        Reported::Post(ReportedPost {
+            id: PostId::problem(Uuid::from_u128(id)),
             number: i64::try_from(id).unwrap(),
             address: format!("https://problemas.example.test/problemas/{id}"),
-        }
+        })
     }
 
     /// Sends `typed` about the **Problem** `id` from `client`, telling `operator`.
@@ -190,8 +179,8 @@ mod tests {
         reply_address: "",
     };
 
-    fn earlier_report(post: PostId, client: &str, received_at: OffsetDateTime) -> Report {
-        Report::new(post, SPAM, client.to_owned(), received_at).unwrap()
+    fn earlier_report(subject: ReportSubject, client: &str, received_at: OffsetDateTime) -> Report {
+        Report::new(subject, SPAM, client.to_owned(), received_at).unwrap()
     }
 
     /// Reports with `count` **Reports** on record from `client`, each about another
@@ -229,20 +218,33 @@ mod tests {
     fn the_report_filling(cap: Option<ReportCap>) -> OperatorEmail {
         OperatorEmail::Report {
             report: Report::new(problem(1), SPAM, CLIENT.to_owned(), NOW).unwrap(),
-            post_number: 1,
-            post_address: "https://problemas.example.test/problemas/1".to_owned(),
+            reported: Box::new(reported(1)),
             fills_site_cap: cap,
         }
     }
 
     /// The **Solution** with the id `id`, which takes `id` as its number too, so it shares both
     /// with the **Problem** of [`reported`].
-    fn reported_solution(id: u128) -> ReportedPost {
-        ReportedPost {
+    fn reported_solution(id: u128) -> Reported {
+        Reported::Post(ReportedPost {
             id: PostId::solution(Uuid::from_u128(id)),
             number: i64::try_from(id).unwrap(),
             address: format!("https://problemas.example.test/soluciones/{id}"),
-        }
+        })
+    }
+
+    /// The **Comment** with the id `id`, which takes `id` as its number too and is under the
+    /// **Problem** with the same, so it shares both with the **Post** it is under.
+    fn reported_comment(id: u128) -> Reported {
+        let Reported::Post(post) = reported(id) else {
+            unreachable!("reported names a Problem");
+        };
+        Reported::Comment(ReportedComment {
+            id: Uuid::from_u128(id),
+            number: post.number,
+            address: format!("{}/comentarios/{id}", post.address),
+            post,
+        })
     }
 
     const MINUTE: Duration = Duration::minutes(1);
@@ -274,8 +276,7 @@ mod tests {
             operator.told(),
             [OperatorEmail::Report {
                 report: Report::new(problem(1), SPAM, CLIENT.to_owned(), NOW).unwrap(),
-                post_number: 1,
-                post_address: "https://problemas.example.test/problemas/1".to_owned(),
+                reported: Box::new(reported(1)),
                 fills_site_cap: None,
             }]
         );
@@ -549,14 +550,13 @@ mod tests {
         ));
 
         assert_eq!(received, Ok(ReportReceived::Stored));
-        let report = Report::new(solution.id, SPAM, CLIENT.to_owned(), NOW).unwrap();
+        let report = Report::new(solution.subject(), SPAM, CLIENT.to_owned(), NOW).unwrap();
         assert_eq!(reports.reports(), std::slice::from_ref(&report));
         assert_eq!(
             operator.told(),
             [OperatorEmail::Report {
                 report,
-                post_number: 1,
-                post_address: "https://problemas.example.test/soluciones/1".to_owned(),
+                reported: Box::new(solution),
                 fills_site_cap: None,
             }]
         );
@@ -606,6 +606,72 @@ mod tests {
         assert_eq!(
             report(&across_the_site),
             Ok(ReportReceived::StoredFillingSiteCap(HOURLY))
+        );
+    }
+
+    #[test]
+    fn a_report_about_a_comment_is_stored_and_emailed_as_one_about_a_comment_and_its_post() {
+        let reports = InMemoryReports::default();
+        let operator = InMemoryOperator::default();
+        let comment = reported_comment(1);
+
+        let received = block_on(send_report(
+            &reports, &operator, &comment, SPAM, CLIENT, NOW,
+        ));
+
+        assert_eq!(received, Ok(ReportReceived::Stored));
+        let subject = ReportSubject::Comment(Uuid::from_u128(1));
+        let report = Report::new(subject, SPAM, CLIENT.to_owned(), NOW).unwrap();
+        assert_eq!(reports.reports(), std::slice::from_ref(&report));
+        assert_eq!(
+            operator.told(),
+            [OperatorEmail::Report {
+                report,
+                reported: Box::new(comment),
+                fills_site_cap: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_report_of_a_comment_repeats_the_clients_last_about_it_and_not_one_about_its_post() {
+        let on_its_post = earlier_report(problem(1), CLIENT, NOW - MINUTE);
+        let reports = InMemoryReports::default().with_report(on_its_post);
+        let operator = InMemoryOperator::default();
+        let report = || {
+            let comment = reported_comment(1);
+            block_on(send_report(
+                &reports, &operator, &comment, SPAM, CLIENT, NOW,
+            ))
+        };
+
+        assert_eq!(report(), Ok(ReportReceived::Stored));
+        assert_eq!(report(), Ok(ReportReceived::Repeat));
+        assert_eq!(reports.reports().len(), 2);
+    }
+
+    #[test]
+    fn a_report_about_a_comment_counts_with_those_about_posts_toward_every_cap() {
+        let of_a_client = sent_from(CLIENT, 3, MINUTE, MINUTE);
+        let across_the_site = stored_across_the_site(29, MINUTE, MINUTE);
+        let operator = InMemoryOperator::default();
+        let report = |reports, reported| {
+            block_on(send_report(
+                reports, &operator, &reported, SPAM, CLIENT, NOW,
+            ))
+        };
+
+        assert_eq!(
+            report(&of_a_client, reported_comment(1)),
+            Err(SendReportError::TooMany)
+        );
+        assert_eq!(
+            report(&across_the_site, reported_comment(1)),
+            Ok(ReportReceived::StoredFillingSiteCap(HOURLY))
+        );
+        assert_eq!(
+            report(&across_the_site, reported(1)),
+            Ok(ReportReceived::StoredOverSiteCap)
         );
     }
 }

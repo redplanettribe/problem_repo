@@ -280,14 +280,15 @@
     }
   },
   "ReportPage": {
-    "title": "Reportar «{title}»",
-    "reasonLegend": "{post, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
+    "title": "{subject, select, Comment {Reportar un comentario en «{title}»} other {Reportar «{title}»}}",
+    "reasonLegend": "{subject, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
     "reasons": {
       "personalData": "Contiene datos personales míos o de otra persona",
       "spam": "Es spam o publicidad",
-      "offensiveOrIllegal": "{post, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
+      "offensiveOrIllegal": "{subject, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
       "other": "Otro"
     },
+    "textMissing": "Una parte de lo que escribiste era demasiado larga para traerla de vuelta. Prueba a volver atrás en tu navegador: algunos la recuperan.",
     "textLabel": "Cuéntanos más (opcional)",
     "replyAddressLabel": "Tu correo (opcional)",
     "replyAddressHint": "Solo lo usamos para responderte.",
@@ -415,8 +416,8 @@
   },
   "RemovalPage": {
     "title": "Eliminar «{title}»",
-    "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}No se puede deshacer.",
-    "solutionQuestion": "¿Eliminar esta Solución? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}{problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
+    "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}{comments, plural, =0 {} one {También se eliminará # comentario. } other {También se eliminarán # comentarios. }}No se puede deshacer.",
+    "solutionQuestion": "¿Eliminar esta Solución? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}{problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}{comments, plural, =0 {} one {También se eliminará # comentario. } other {También se eliminarán # comentarios. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },
@@ -518,6 +519,17 @@
     "nothing": "No encontramos ningún Problema ni ninguna Solución con «{query}».",
     "askForIt": "Si es algo que hace falta en tu comunidad, publica el Problema: desde su página, cualquiera puede proponer una Solución.",
     "post": "Publicar un Problema"
+  },
+  "CommentThread": {
+    "title": "{count, plural, one {# comentario} other {# comentarios}}",
+    "postedByNobody": "alguien que dejó el sitio",
+    "removed": "Comentario eliminado",
+    "unavailable": "Este comentario no está disponible",
+    "report": "Reportar",
+    "hidden": "Oculto",
+    "hiddenNotice": "Este comentario fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "byThePoster": "{post, select, problem {Publicó este problema} other {Publicó esta solución}}",
+    "editedOn": "editado el <time>{date}</time>"
   },
   "PageLinks": {
     "label": "Páginas",

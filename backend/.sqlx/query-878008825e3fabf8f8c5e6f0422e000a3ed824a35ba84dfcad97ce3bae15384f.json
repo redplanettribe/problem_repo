@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, removed_at, removed_reason FROM removed_comments\n         WHERE removed_at >= $1\n         ORDER BY removed_at, number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "removed_comments",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "removed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "removed_comments",
+            "name": "removed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "removed_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "removed_comments",
+            "name": "removed_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "878008825e3fabf8f8c5e6f0422e000a3ed824a35ba84dfcad97ce3bae15384f"
+}

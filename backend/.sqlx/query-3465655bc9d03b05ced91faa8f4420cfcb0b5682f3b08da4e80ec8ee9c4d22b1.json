@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE removed_comments SET posted_by = NULL\n             WHERE posted_by IS NOT NULL AND written_at < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3465655bc9d03b05ced91faa8f4420cfcb0b5682f3b08da4e80ec8ee9c4d22b1"
+}

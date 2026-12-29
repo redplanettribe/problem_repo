@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reports.received_at, comments.number AS \"comment?\",\n                  problems.number AS \"problem?\", COALESCE(problems.number, solutions.number) AS \"number!\",\n                  COALESCE(problems.title, solutions.name) AS \"title!\",\n                  reports.reason, reports.text, reports.reply_address\n           FROM reports\n           LEFT JOIN comments ON comments.id = reports.comment_id\n           LEFT JOIN problems ON problems.id = COALESCE(reports.problem_id, comments.problem_id)\n           LEFT JOIN solutions ON solutions.id = COALESCE(reports.solution_id, comments.solution_id)\n           WHERE reports.received_at >= $1\n             AND num_nonnulls(reports.problem_id, reports.solution_id, reports.comment_id) = 1\n           ORDER BY reports.received_at, reports.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "received_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "comment?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "problem?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "number!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reply_address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "reply_address"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "9703d1f5ad6c1fc5bf6d183b7603687ccb82802ec25a64b4ccebc551669f5d7a"
+}

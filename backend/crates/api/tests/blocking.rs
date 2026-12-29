@@ -2,7 +2,8 @@
 //! test: the maintainer's commands, called as the `backend` binary calls them, what a
 //! **Blocked** Member can still do through the router, how the cleanup lifts a lapsed block,
 //! and what the schema holds of one. What a block does to **Solutions** is in
-//! `blocking_solutions.rs`, and what the command logs in `blocking_logging.rs`.
+//! `blocking_solutions.rs`, to **Comments** in `blocking_comments.rs`, and what the
+//! command logs in `blocking_logging.rs`.
 //!
 //! The block sits on the **Login** row, so these tests read `logins` directly. Time moves by
 //! rewriting `blocked_until`; nothing sleeps.
@@ -16,7 +17,7 @@ use api::{
     unblock_by_username,
 };
 use axum::http::{StatusCode, header};
-use domain::members::application::PostsHidden;
+use domain::members::application::HiddenWithBlock;
 use domain::members::{Block, MemberId};
 use domain::problems::{PostKind, PostNumber};
 use sqlx::PgPool;
@@ -24,10 +25,11 @@ use time::macros::datetime;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, constraint_broken,
-    hidden_at, hide_problem, hides, leave_the_site_as, let_block_of_lapse_in, logged_in_member,
-    press, press_from, read, refuse_hides, set_block_end_without_a_reason, set_block_reason,
-    set_block_reason_without_an_end, with_login, with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, Site, TestResponse, block_hiding_posts, consent_to_the_older_notice,
+    constraint_broken, hidden_at, hide_problem, hides, leave_the_site_as, let_block_of_lapse_in,
+    logged_in_member, press, press_from, read, refuse_hides, set_block_end_without_a_reason,
+    set_block_reason, set_block_reason_without_an_end, with_login, with_problem,
+    with_problem_by_nobody,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -42,20 +44,6 @@ async fn block(
     block_by_username(pool, &common::block_list_key(), &member)
         .await
         .map(|_| ())
-}
-
-/// What `backend member block --username <username> --reason <reason> --hide-posts` runs;
-/// answers how many **Problems** it hid, and how many **Solutions**.
-async fn block_hiding_posts(
-    pool: &PgPool,
-    username: &str,
-    reason: &str,
-    until: Option<&str>,
-) -> Result<Option<PostsHidden>, MemberCommandError> {
-    let member = MemberToBlock::read(username, reason, until)
-        .unwrap()
-        .hiding_posts();
-    block_by_username(pool, &common::block_list_key(), &member).await
 }
 
 /// What `backend member unblock --username <username>` runs.
@@ -488,9 +476,10 @@ async fn hiding_the_posts_hides_every_problem_the_member_posted_for_the_blocks_r
     let after = OffsetDateTime::now_utc();
     assert_eq!(
         hidden,
-        Ok(Some(PostsHidden {
+        Ok(Some(HiddenWithBlock {
             problems: 2,
-            solutions: 0
+            solutions: 0,
+            comments: 0
         }))
     );
     let blocks = blocks(&pool).await;
@@ -528,9 +517,10 @@ async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPoo
 
     assert_eq!(
         hidden,
-        Ok(Some(PostsHidden {
+        Ok(Some(HiddenWithBlock {
             problems: 1,
-            solutions: 0
+            solutions: 0,
+            comments: 0
         }))
     );
     let hides = hides(&pool, PostKind::Problem).await;
@@ -547,9 +537,10 @@ async fn a_member_who_posted_nothing_is_blocked_and_no_problem_is_hidden(pool: P
 
     assert_eq!(
         hidden,
-        Ok(Some(PostsHidden {
+        Ok(Some(HiddenWithBlock {
             problems: 0,
-            solutions: 0
+            solutions: 0,
+            comments: 0
         }))
     );
     assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("other"));

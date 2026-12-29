@@ -54,6 +54,8 @@ fn the_document_describes_every_endpoint() {
             "/api/health/live",
             "/api/health/ready",
             "/api/v1/avatars/{file}",
+            "/api/v1/comments/{number}",
+            "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
@@ -75,6 +77,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/sitemap",
             "/api/v1/problems/tags/popular",
             "/api/v1/problems/{number}",
+            "/api/v1/problems/{number}/comments",
             "/api/v1/problems/{number}/edit",
             "/api/v1/problems/{number}/images",
             "/api/v1/problems/{number}/images/{key}/delete",
@@ -97,6 +100,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/address",
+            "/api/v1/solutions/{number}/comments",
             "/api/v1/solutions/{number}/edit",
             "/api/v1/solutions/{number}/images",
             "/api/v1/solutions/{number}/images/{key}/delete",
@@ -105,6 +109,33 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/{number}/vote",
             "/api/v1/solutions/{number}/vote/withdraw",
         ]
+    );
+}
+
+/// Until the **Privacy notice** covers **Comments**, whoever sent one would have agreed to nothing
+/// about it, so no route may take one, however it is called (spec #480, "The two pull requests").
+#[test]
+fn no_route_writes_edits_or_removes_a_comment() {
+    let document = document();
+    let paths = document["paths"].as_object().unwrap().iter();
+    let operations = paths.flat_map(|(path, item)| {
+        let methods = item.as_object().unwrap().iter();
+        methods.map(move |(method, operation)| (path.as_str(), method.as_str(), operation))
+    });
+
+    let about_comments: Vec<_> = operations
+        .filter(|(path, method, operation)| {
+            let form = &operation["requestBody"]["content"];
+            let searched = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
+            let mut words = ["comment", "reply", "replies"].iter();
+            *method != "get" && words.any(|word| searched.contains(word))
+        })
+        .map(|(path, method, _)| (method, path))
+        .collect();
+
+    assert_eq!(
+        about_comments,
+        [("post", "/api/v1/comments/{number}/reports")]
     );
 }
 
@@ -227,6 +258,21 @@ fn sending_a_report_takes_a_form_with_no_cookie_and_answers_with_a_redirect() {
         assert!(send["responses"]["303"].is_object(), "{path}");
         assert!(send["responses"]["404"].is_object(), "{path}");
     }
+}
+
+#[test]
+fn sending_a_report_about_a_comment_takes_the_same_form_and_needs_no_session() {
+    let document = document();
+    let send = &document["paths"]["/api/v1/comments/{number}/reports"]["post"];
+
+    assert_eq!(
+        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/ReportForm"
+    );
+    // Read only for the page of the thread that holds the Comment for its Member.
+    assert_eq!(send["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(send["responses"]["303"].is_object());
+    assert!(send["responses"]["404"].is_object());
 }
 
 #[test]
@@ -1618,6 +1664,101 @@ fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holdi
         schemas["SolutionSitemapEntry"]["required"],
         json!(["number", "slug", "updatedAt"])
     );
+}
+
+#[test]
+fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    for (posts, operation) in [
+        ("problems", "readProblemThread"),
+        ("solutions", "readSolutionThread"),
+    ] {
+        let read = &document["paths"][format!("/api/v1/{posts}/{{number}}/comments")]["get"];
+        assert_eq!(read["operationId"], operation);
+        assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters = read["parameters"].as_array().unwrap().iter();
+        let names: Vec<_> = parameters.map(|parameter| &parameter["name"]).collect();
+        assert_eq!(names, ["number", "page"]);
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ThreadPage"
+        );
+    }
+    assert_eq!(
+        schemas["ThreadPage"]["required"],
+        json!(["comments", "page", "totalPages", "commentCount"])
+    );
+    assert_eq!(
+        schemas["Comment"]["required"],
+        json!([
+            "number",
+            "postedBy",
+            "avatarKey",
+            "byThePoster",
+            "writtenAt",
+            "editedAt",
+            "hidden",
+            "text"
+        ])
+    );
+    assert_eq!(
+        schemas["ThreadComment"]["allOf"][1]["required"],
+        json!(["takesReplies", "replies"])
+    );
+    assert_eq!(
+        schemas["RemovedComment"]["required"],
+        json!(["number", "takesReplies", "replies"])
+    );
+    assert_eq!(
+        schemas["UnavailableComment"]["required"],
+        json!(["number", "replies"])
+    );
+    let places = schemas["ThreadPlace"]["oneOf"].as_array().unwrap().iter();
+    let places: Vec<_> = places
+        .map(|place| {
+            let [held, tag] = [0, 1].map(|part| &place["allOf"][part]);
+            (&held["$ref"], &tag["properties"]["kind"]["enum"][0])
+        })
+        .collect();
+    assert_eq!(places.len(), 3);
+    for ((held, kind), (schema, name)) in places.into_iter().zip([
+        ("ThreadComment", "comment"),
+        ("RemovedComment", "removed"),
+        ("UnavailableComment", "unavailable"),
+    ]) {
+        assert_eq!(*held, format!("#/components/schemas/{schema}"));
+        assert_eq!(kind, name);
+    }
+    let pieces = schemas["TextPiece"]["oneOf"].as_array().unwrap().iter();
+    let kinds: Vec<_> = pieces
+        .map(|piece| &piece["properties"]["kind"]["enum"][0])
+        .collect();
+    assert_eq!(kinds, ["plain", "link"]);
+}
+
+#[test]
+fn one_comment_is_read_by_its_number_without_needing_a_member() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let read = &document["paths"]["/api/v1/comments/{number}"]["get"];
+
+    assert_eq!(read["operationId"], "readComment");
+    assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SingleComment"
+    );
+    assert_eq!(
+        schemas["SingleComment"]["required"],
+        json!(["post", "page", "text"])
+    );
+    assert_eq!(
+        schemas["CommentedPost"]["required"],
+        json!(["kind", "number", "slug"])
+    );
+    assert_eq!(schemas["PostKind"]["enum"], json!(["problem", "solution"]));
 }
 
 /// The codes `schema` can be, those of the enums nested in it included, each as often as it is

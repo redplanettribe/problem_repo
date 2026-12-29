@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"before!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND (comments.problem_id = $2 OR comments.solution_id = $3)\n         AND comments.replies_to IS NULL AND comments.number < $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "before!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1aa2287a145917f069669f656a33ca41b1a6c2c106984fe8ee1690e5dd3b6f0a"
+}

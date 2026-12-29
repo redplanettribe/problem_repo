@@ -1,5 +1,5 @@
 use domain::members::application::{
-    BlockMemberError, OperatorEmail, OperatorEmailSender as _, PostsHidden, SenderError,
+    BlockMemberError, HiddenWithBlock, OperatorEmail, OperatorEmailSender as _, SenderError,
     UnblockLoginError, UnblockMemberError, block_member, block_member_hiding_posts, leave_the_site,
     reapply_leave, remove_avatar, unblock_login, unblock_member,
 };
@@ -134,8 +134,8 @@ impl MemberToBlock {
         })
     }
 
-    /// The same block, which also hides every **Problem** and every **Solution** the
-    /// **Member** posted (`--hide-posts`).
+    /// The same block, which also hides every **Problem**, every **Solution** and every
+    /// **Comment** the **Member** posted (`--hide-posts`).
     #[must_use]
     pub fn hiding_posts(mut self) -> Self {
         self.hide_posts = true;
@@ -189,18 +189,19 @@ impl From<OperatorCommandError> for MemberCommandError {
 /// longer write (ADR 0020): until the start of the day given, in UTC, or for a year. Blocking
 /// a **Blocked** Member again renews the block with the new reason and date.
 ///
-/// With `--hide-posts`, every **Problem** and every **Solution** the Member posted is
-/// **Hidden** in the same transaction, for the block's reason and with no note; one already
-/// Hidden keeps its own. Either the block and every hide are recorded, or nothing is.
-/// Unblocking shows none of them again. What the Member said that other people's Solutions
-/// address stays. Answers how many it hid, when it was asked to.
+/// With `--hide-posts`, every **Problem**, every **Solution** and every **Comment** the Member
+/// posted, **Replies** included, is **Hidden** in the same transaction, for the block's reason
+/// and with no note; one already Hidden keeps its own. Either the block and every hide are
+/// recorded, or nothing is. Unblocking shows none of them again. What the Member said that other
+/// people's Solutions address stays, and so do the Replies other Members wrote under their
+/// Comments. Answers how many of each it hid, when it was asked to.
 ///
 /// It ends no session, and the Member still logs in, reads, sends a **Report** and leaves the
 /// site.
 ///
 /// It logs the Member's id, the reason and when the block lapses, and never the name, as the
-/// other commands on a Member do; with `--hide-posts`, also how many posts of each kind it
-/// hid. A refusal is logged by the binary with the error alone.
+/// other commands on a Member do; with `--hide-posts`, also how many **Problems**,
+/// **Solutions** and **Comments** it hid. A refusal is logged by the binary with the error alone.
 ///
 /// # Errors
 ///
@@ -210,7 +211,7 @@ pub async fn block_by_username(
     pool: &PgPool,
     block_list_key: &BlockListKey,
     member: &MemberToBlock,
-) -> Result<Option<PostsHidden>, MemberCommandError> {
+) -> Result<Option<HiddenWithBlock>, MemberCommandError> {
     let member_id = member_known_as(pool, &member.username)
         .await?
         .ok_or(MemberCommandError::NoMember)?;
@@ -220,13 +221,13 @@ pub async fn block_by_username(
     let blocked = if member.hide_posts {
         block_member_hiding_posts(&members, member_id, member.reason, until, now)
             .await
-            .map(|recorded| (recorded.block, Some(recorded.posts_hidden)))
+            .map(|recorded| (recorded.block, Some(recorded.hidden)))
     } else {
         block_member(&members, member_id, member.reason, until, now)
             .await
             .map(|block| (block, None))
     };
-    let (block, posts_hidden) = blocked.map_err(|error| match error {
+    let (block, hidden) = blocked.map_err(|error| match error {
         BlockMemberError::UntilHasPassed => {
             MemberCommandError::UntilHasPassed(member.until.unwrap_or(now.date()))
         }
@@ -237,18 +238,20 @@ pub async fn block_by_username(
         %member_id,
         reason = member.reason.name(),
         until = %block.until(),
-        problems_hidden = posts_hidden.map(|hidden| hidden.problems),
-        solutions_hidden = posts_hidden.map(|hidden| hidden.solutions),
+        problems_hidden = hidden.map(|hidden| hidden.problems),
+        solutions_hidden = hidden.map(|hidden| hidden.solutions),
+        comments_hidden = hidden.map(|hidden| hidden.comments),
         "the Member is Blocked"
     );
-    Ok(posts_hidden)
+    Ok(hidden)
 }
 
 /// Lifts the block of the **Member** known by `username`, in any capitals or accents, so a
 /// mistake costs nothing (spec #202). Answers the id the Member has, for the log.
 ///
-/// A post the block hid stays **Hidden**: a maintainer shows each one that deserves it with
-/// `backend problem unhide` or `backend solution unhide`.
+/// A post or a **Comment** the block hid stays **Hidden**: a maintainer shows each one that
+/// deserves it with `backend problem unhide`, `backend solution unhide` or
+/// `backend comment unhide`.
 ///
 /// # Errors
 ///

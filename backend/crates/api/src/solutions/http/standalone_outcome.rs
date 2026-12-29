@@ -161,7 +161,7 @@ fn without_a_problem(
         || unusable(UnusableRepositoryCode::NoUsableCheck),
         |repository| {
             let refused = with_parameter(with_code(&form_path(repository), code), parameter);
-            let form = with_what_was_typed(refused, typed);
+            let form = with_what_was_typed(&refused, typed);
             see_other(format!("{form}{PROBLEM_SECTION}"))
         },
     )

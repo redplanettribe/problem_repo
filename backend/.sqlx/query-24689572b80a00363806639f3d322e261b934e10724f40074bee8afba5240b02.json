@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM comments WHERE posted_by = $1 ORDER BY number FOR UPDATE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "24689572b80a00363806639f3d322e261b934e10724f40074bee8afba5240b02"
+}

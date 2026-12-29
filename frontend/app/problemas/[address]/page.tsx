@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { CommentThread } from "@/components/comment-thread";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { PostDescription } from "@/components/post-description";
@@ -33,6 +34,7 @@ import {
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { readProblemSolutions, type WithdrawalCode } from "@/lib/api/solutions";
+import { threadAt } from "@/lib/comment-thread";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { DRAFT_FORMS } from "@/lib/form-draft";
 import { OPERATOR_EMAIL } from "@/lib/operator";
@@ -129,8 +131,8 @@ export async function generateMetadata({
 // and when it was last edited if it ever was, the Categories and Tags it is filed under, its
 // Images if it has any, with "Eliminar esta foto" under each for its poster, a description, the
 // count again with a line inviting the reader to vote, the Solutions that address it with the
-// block that proposes another, and the way to report it, with "Editar", "Agregar una foto" and
-// "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
+// block that proposes another, the thread of its Comments if it has any, and the way to report it,
+// with "Editar", "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
 // changes saved, an Image added or deleted, or a Solution posted, said to address it or taken
 // off it. A Hidden one, which only its poster reads, says so
 // instead of offering a Vote, the block, the Report or an edit: nobody else could see a Vote
@@ -155,7 +157,11 @@ export default async function ProblemPage({
   // A Member who declines a new Privacy notice still reads a Problem they posted, to reach its
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, problem.postedByMe);
-  const problemSolutions = await readProblemSolutions(problem.number);
+  const post = { kind: "problem", ...problem } as const;
+  const [problemSolutions, thread] = await Promise.all([
+    readProblemSolutions(problem.number),
+    threadAt(post, query.pagina),
+  ]);
   // Hidden or Removed since it was read a moment ago.
   if (!problemSolutions) notFound();
   const { solutions, proposing } = problemSolutions;
@@ -324,6 +330,7 @@ export default async function ProblemPage({
           />
         )}
       </ProblemSolutions>
+      <CommentThread post={post} thread={thread} />
       {(!problem.hidden || removable) && (
         <p className="post-actions">
           {!problem.hidden && (

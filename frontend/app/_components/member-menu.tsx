@@ -1,15 +1,9 @@
-/* eslint-disable @next/next/no-img-element -- Next.js's image optimiser is off (ADR 0001): the
-   API serves each Avatar already as a 256 px square, so a plain <img> points at its route. */
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import {
-  type CurrentMember,
-  LOG_OUT_PATH,
-  avatarPath,
-} from "@/lib/api/members";
+import { type CurrentMember, LOG_OUT_PATH } from "@/lib/api/members";
 import { publicPagePath } from "@/lib/api/problems";
 import { SOLUTION_POSTING_PATH } from "@/lib/api/solutions";
-import { AVATAR_SIDE_PX } from "@/components/avatar";
+import { AvatarCircle } from "@/components/avatar-circle";
 import { ClearDraftsOnSubmit } from "@/components/form-draft/clear-drafts";
 
 /**
@@ -28,23 +22,11 @@ export async function MemberMenu({ member }: { member: CurrentMember }) {
   ]);
   return (
     <details className="member-menu site-header-end">
-      {/* The control's accessible name is the Username, said once: the picture has an empty alt
-          and the letter is hidden from screen readers. */}
+      {/* The control's accessible name is the Username, said once: neither the picture
+          nor the letter has a name of its own. */}
       <summary className="member-menu-control">
         <span className="visually-hidden">{member.username}</span>
-        {member.avatarKey ? (
-          <img
-            className="member-menu-avatar"
-            src={avatarPath(member.avatarKey)}
-            alt=""
-            width={AVATAR_SIDE_PX}
-            height={AVATAR_SIDE_PX}
-          />
-        ) : (
-          <span className="member-menu-letter" aria-hidden="true">
-            {firstLetter(member.username)}
-          </span>
-        )}
+        <AvatarCircle avatarKey={member.avatarKey} username={member.username} />
       </summary>
       <div className="member-menu-entries">
         <p className="member-menu-username">{member.username}</p>
@@ -64,12 +46,4 @@ export async function MemberMenu({ member }: { member: CurrentMember }) {
       </div>
     </details>
   );
-}
-
-// The first character of the Username as typed, in capitals with its accent kept: "Á" for
-// "Álvaro". A Username starts with a letter (ADR 0013); normalising to NFC first keeps an accent
-// typed as a separate combining mark with the letter it sits on.
-function firstLetter(username: string): string {
-  const [first = ""] = username.normalize("NFC");
-  return first.toLocaleUpperCase("es");
 }

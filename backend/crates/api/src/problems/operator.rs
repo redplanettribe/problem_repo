@@ -8,7 +8,7 @@ use time::{Date, OffsetDateTime};
 
 use super::http::post_number;
 use super::infrastructure::{PgProblemRepository, removals_since, removed};
-use super::removal_list::{UnreadableRemoval, read_removals, write_removals};
+use super::removal_list::{RemovalsOf, UnreadableRemoval, read_removals, write_removals};
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 
@@ -80,7 +80,8 @@ pub enum ProblemCommandError {
 /// **Problem**, **Hidden** or shown, posted by a **Member** or by nobody. The record keeps the
 /// reason, and the hide's date and reason when it was **Hidden**; it names the poster as a
 /// removal by them would, so the **Problem** still counts toward their caps. Its **Images** go
-/// with it, their objects deleted from `store` at once. Answers how many **Votes** and
+/// with it, their objects deleted from `store` at once, and so do the
+/// **Comments** under it, whoever posted them. Answers how many **Comments**, **Votes** and
 /// **Reports** went with it, and the keys of its Images.
 ///
 /// It logs the number, the reason and those counts, and never the **Problem's** text: the log
@@ -127,6 +128,7 @@ pub async fn remove_problem_by_number(
     tracing::info!(
         number,
         reason = problem.reason(),
+        comments = removed.comments,
         votes = removed.votes,
         reports = removed.reports,
         images = removed.images.len(),
@@ -145,8 +147,8 @@ pub fn problem_removals_since(since: &str) -> Result<Date, NotADate> {
     date_given(since)
 }
 
-/// `backend problem removals` or `backend solution removals` could not read the records. Why is
-/// already in the log.
+/// `backend problem removals`, `backend solution removals` or `backend comment removals` could not
+/// read the records. Why is already in the log.
 #[derive(Debug, thiserror::Error)]
 #[error("the removals could not be read")]
 pub struct ListRemovalsError;
@@ -171,19 +173,18 @@ pub async fn list_removals(pool: &PgPool, since: Date) -> Result<String, ListRem
             tracing::error!(%error, "cannot read the removals");
             ListRemovalsError
         })?;
-    write_removals(PostKind::Problem, &removals).map_err(|error| {
+    write_removals(RemovalsOf::Posts(PostKind::Problem), &removals).map_err(|error| {
         tracing::error!(%error, "cannot write when a Problem was removed");
         ListRemovalsError
     })
 }
 
-/// What applying a list of removals again did, of either kind of post.
+/// What applying a list of removals again did, of either kind of post or of **Comments**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovalsReapplied {
     /// How many removals the list held.
     pub listed: usize,
-    /// How many of them named a post the restored backup had brought back, which is erased
-    /// again.
+    /// How many of them named one the restored backup had brought back, which is erased again.
     pub removed_again: usize,
 }
 
@@ -221,7 +222,7 @@ pub async fn reapply_removals(
     pool: &PgPool,
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplyRemovalsError> {
-    let removals = read_removals(PostKind::Problem, removals)
+    let removals = read_removals(RemovalsOf::Posts(PostKind::Problem), removals)
         .map_err(|UnreadableRemoval(line)| ReapplyRemovalsError::UnreadableLine(line))?;
     let removed_again = application::reapply_removals(&PgProblemRepository::new(pool), &removals)
         .await

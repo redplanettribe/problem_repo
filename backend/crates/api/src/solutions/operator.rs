@@ -10,8 +10,8 @@ use super::infrastructure::PgSolutionRepository;
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::{
-    ListRemovalsError, PgPostRepository, RemovalsReapplied, UnreadableRemoval, post_number,
-    read_removals, removals_since, removed, write_removals,
+    ListRemovalsError, PgPostRepository, RemovalsOf, RemovalsReapplied, UnreadableRemoval,
+    post_number, read_removals, removals_since, removed, write_removals,
 };
 
 /// What `backend solution remove` or `backend solution stop-addressing` was given cannot be read.
@@ -112,14 +112,15 @@ pub enum SolutionCommandError {
 
 /// Erases `solution` now, for a maintainer acting on a data request or plainly illegal content
 /// (spec #333): the same use case as "Sí, eliminar", as a maintainer, so it removes any
-/// **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, with its **Votes**,
-/// every statement about it and its **Reports**. The record is the one the poster's removal leaves, with the
-/// reason, so the **Solution** still counts toward its poster's caps. Its **Images** go with
-/// it, their objects deleted from `store` once the removal is stored.
+/// **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, with its **Votes**, the
+/// **Comments** under it, whoever posted them, every statement about it and its **Reports**. The
+/// record is the one the poster's removal leaves, with the reason, so the **Solution** still counts
+/// toward its poster's caps. Its **Images** go with it, their objects deleted from `store` once the
+/// removal is stored.
 ///
-/// It logs the number, the reason and how many **Votes**, statements, **Reports** and **Images**
-/// went, and never what the **Solution** was: the log is not a copy of what was erased. A refusal is logged by the
-/// binary with the error alone.
+/// It logs the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and
+/// **Images** went, and never what the **Solution** was: the log is not a copy of what was erased.
+/// A refusal is logged by the binary with the error alone.
 ///
 /// # Errors
 ///
@@ -161,6 +162,7 @@ pub async fn remove_solution_by_number(
     tracing::info!(
         number,
         reason = solution.reason.name(),
+        comments = gone.comments,
         votes = gone.votes,
         statements = gone.statements,
         reports = gone.reports,
@@ -217,10 +219,11 @@ pub fn solution_removals_since(since: &str) -> Result<Date, NotADate> {
 /// when a maintainer removed it, from the earliest to the latest. When nothing was removed, it
 /// is empty.
 ///
-/// The Operator saves it before restoring a database backup, beside the list of **Problems**
-/// that [`list_removals`](crate::list_removals) writes, and hands it to
-/// [`reapply_solution_removals`] afterwards. Its first word keeps either command from applying
-/// the other's list.
+/// The Operator saves it before restoring a database backup, beside the lists of
+/// [`list_removals`](crate::list_removals) and
+/// [`list_comment_removals`](crate::list_comment_removals), and hands it to
+/// [`reapply_solution_removals`] afterwards. Its first word keeps any of the three commands from
+/// applying another's list.
 ///
 /// # Errors
 ///
@@ -235,7 +238,7 @@ pub async fn list_solution_removals(
             tracing::error!(%error, "cannot read the removals");
             ListRemovalsError
         })?;
-    write_removals(PostKind::Solution, &removals).map_err(|error| {
+    write_removals(RemovalsOf::Posts(PostKind::Solution), &removals).map_err(|error| {
         tracing::error!(%error, "cannot write when a Solution was removed");
         ListRemovalsError
     })
@@ -274,7 +277,7 @@ pub async fn reapply_solution_removals(
     pool: &PgPool,
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplySolutionRemovalsError> {
-    let removals = read_removals(PostKind::Solution, removals)
+    let removals = read_removals(RemovalsOf::Posts(PostKind::Solution), removals)
         .map_err(|UnreadableRemoval(line)| ReapplySolutionRemovalsError::UnreadableLine(line))?;
     let removed_again = application::reapply_removals(&PgSolutionRepository::new(pool), &removals)
         .await

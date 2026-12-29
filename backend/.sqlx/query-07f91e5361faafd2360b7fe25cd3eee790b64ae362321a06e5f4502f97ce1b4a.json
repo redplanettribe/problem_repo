@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE comments SET hidden_at = $2, hidden_reason = $3, hidden_note = $4\n         WHERE number = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07f91e5361faafd2360b7fe25cd3eee790b64ae362321a06e5f4502f97ce1b4a"
+}

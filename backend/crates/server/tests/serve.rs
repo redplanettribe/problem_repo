@@ -2,7 +2,8 @@
 //! the bucket's variables and the hosts of **Repositories** among it, and what `operator
 //! email-test` does without SES, the `report` command a date it cannot read, the `problem`
 //! commands a number or a reason they cannot read and `problem remove` no reason, the `solution`
-//! commands a number, a reason or a date they cannot read, the `member
+//! commands a number, a reason or a date they cannot read, the `comment` ones a number, a reason, a
+//! date, an option or a list they cannot read, the `member
 //! block` command a reason or a date it cannot read, the `login unblock` command an address it
 //! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
 //! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
@@ -11,7 +12,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::process::{Command, Output};
+use std::io::Write as _;
+use std::process::{Command, Output, Stdio};
 
 use sqlx::{ConnectOptions as _, PgPool};
 
@@ -29,6 +31,23 @@ fn backend(arguments: &[&str], env: &[(&str, &str)]) -> Output {
         .envs(env.iter().copied())
         .output()
         .unwrap()
+}
+
+/// Runs `backend` with `arguments`, no variable at all and `input` on its standard input.
+fn backend_given(arguments: &[&str], input: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_backend"))
+        .args(arguments)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Taken, so that it is closed once written and the command reads its end.
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
 }
 
 const DATABASE_URL: (&str, &str) = (
@@ -701,6 +720,158 @@ fn a_solution_command_it_does_not_know_is_refused_with_the_usage_line() {
                  |solution unhide --number <n>|solution remove --number <n> --reason <category>\
                  |solution removals --since <date>|solution reapply-removals\
                  |solution stop-addressing --number <n> --problem <n>"
+            ),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn comment_remove_refuses_a_number_or_a_reason_it_cannot_read_before_it_connects_to_anything() {
+    for (number, reason, refusal) in [
+        (
+            "03",
+            "spam",
+            "`03` is not a Comment's number; write it as its address does",
+        ),
+        (
+            "3",
+            "abuse",
+            "`abuse` is not a reason to remove a Comment; give one of personal-data, spam, \
+             offensive-or-illegal or other",
+        ),
+    ] {
+        for options in [&[][..], &["--with-replies"][..]] {
+            let command = ["comment", "remove", "--number", number, "--reason", reason];
+            let output = backend(&[&command[..], options].concat(), &[]);
+
+            assert!(!output.status.success());
+            let log = log_of(&output);
+            assert!(log.contains(refusal), "{log}");
+        }
+    }
+}
+
+#[test]
+fn comment_hide_and_unhide_refuse_what_they_cannot_read_before_they_connect_to_anything() {
+    let not_a_number = "`03` is not a Comment's number; write it as its address does";
+    let not_a_reason = "`abuse` is not a reason to hide a Comment; give one of personal-data, \
+                        spam, offensive-or-illegal or other";
+    let hide = |number, reason| vec!["comment", "hide", "--number", number, "--reason", reason];
+    for (command, options, refusal) in [
+        (
+            hide("03", "spam"),
+            vec![
+                vec![],
+                vec!["--note", "Third ad"],
+                vec!["--note", "Third ad", "--with-replies"],
+            ],
+            not_a_number,
+        ),
+        (
+            hide("3", "abuse"),
+            vec![
+                vec![],
+                vec!["--with-replies"],
+                vec!["--with-replies", "--note", "Third ad"],
+            ],
+            not_a_reason,
+        ),
+        (
+            vec!["comment", "unhide", "--number", "03"],
+            vec![vec![], vec!["--with-replies"]],
+            not_a_number,
+        ),
+    ] {
+        for options in options {
+            let arguments = [&command[..], &options[..]].concat();
+            let output = backend(&arguments, &[]);
+
+            assert!(!output.status.success(), "{arguments:?}");
+            let log = log_of(&output);
+            assert!(log.contains(refusal), "{arguments:?}: {log}");
+        }
+    }
+}
+
+#[test]
+fn comment_removals_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["comment", "removals", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn comment_reapply_removals_refuses_any_other_list_before_it_connects_to_anything() {
+    for (line, kept_out) in [
+        ("1 2026-12-02T11:30:00Z", "11:30"),
+        ("solution 1 2026-12-02T11:30:00Z spam", "11:30"),
+        (
+            "0198c3a0-0000-7000-8000-000000000001 2026-12-02T11:30:00Z",
+            "0198c3a0",
+        ),
+    ] {
+        let list = format!("comment 2 2026-12-02T11:30:00Z\n{line}\n");
+        let output = backend_given(&["comment", "reapply-removals"], &list);
+
+        assert!(!output.status.success(), "{line}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("line 2 of the list of removals is not the word `comment`, a Comment's"),
+            "{log}"
+        );
+        assert!(!log.contains(kept_out), "{log}");
+    }
+}
+
+#[test]
+fn a_comment_command_it_does_not_know_is_refused_with_the_usage_line() {
+    let remove = ["comment", "remove", "--number", "3", "--reason", "spam"];
+    for (arguments, refusal) in [
+        (vec!["comment"], "unknown `comment` command"),
+        (remove[..4].to_vec(), "unknown `comment` command"),
+        (remove[..5].to_vec(), "unknown `comment` command"),
+        (
+            [&remove[..], &["--replies"][..]].concat(),
+            "unknown `comment remove` option",
+        ),
+        (
+            vec!["comment", "hide", "--number", "3"],
+            "unknown `comment` command",
+        ),
+        (
+            vec![
+                "comment", "hide", "--number", "3", "--reason", "spam", "--note",
+            ],
+            "unknown `comment hide` option",
+        ),
+        (vec!["comment", "unhide"], "unknown `comment` command"),
+        (vec!["comment", "removals"], "unknown `comment` command"),
+        (
+            vec!["comment", "reapply-removals", "--since", "2026-12-01"],
+            "unknown `comment` command",
+        ),
+        (
+            vec!["comment", "unhide", "--number", "3", "--replies"],
+            "unknown `comment unhide` option",
+        ),
+    ] {
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains(refusal), "{log}");
+        assert!(
+            log.contains(
+                "|comment hide --number <n> --reason <category> [--note <text>] [--with-replies]\
+                 |comment unhide --number <n> [--with-replies]\
+                 |comment remove --number <n> --reason <category> [--with-replies]\
+                 |comment removals --since <date>|comment reapply-removals"
             ),
             "{log}"
         );

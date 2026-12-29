@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO comments\n             (id, problem_id, solution_id, replies_to, text, posted_by, written_at)\n         VALUES ($1, $2, $3, (SELECT id FROM comments WHERE number = $4), $5, $6, $7)\n         RETURNING number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aea2ca0edc54bb1b60cefafb32a66b5e5a0712b304a90bf27c22e5cae842b27e"
+}

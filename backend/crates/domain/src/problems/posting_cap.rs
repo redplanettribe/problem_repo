@@ -130,6 +130,17 @@ impl PostingCaps {
         }
     }
 
+    /// These caps and one by the minute: a **Member** posts `per_minute` a minute too. The
+    /// **Comments** build theirs with it on [`PostingCaps::daily`], whose caps alone close their
+    /// form.
+    #[must_use]
+    pub const fn and_per_minute(self, per_minute: u32) -> Self {
+        Self {
+            per_minute: Some(PostingCap::new(per_minute, Duration::minutes(1))),
+            ..self
+        }
+    }
+
     /// Caps on each **Member** alone, with none across the site: a **Member** posts
     /// `per_minute` a minute and `per_day` a day, or `first_day` on their [`FIRST_DAY`].
     #[must_use]
@@ -303,7 +314,8 @@ impl CapsInForce {
 pub enum CapReached {
     /// The whole site took as many posts as it allows: posting is closed for everyone.
     SiteWide(Wait),
-    /// The **Member** posted within the last minute.
+    /// The **Member** posted as many within the last minute as it allows, which is one but for
+    /// **Comments**.
     PerMinute(Wait),
     /// The **Member**, on their first day, posted as many as that day allows.
     FirstDay(Wait),

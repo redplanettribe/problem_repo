@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT number FROM problems WHERE id = comments.problem_id) AS \"problem?\",\n                  (SELECT number FROM solutions WHERE id = comments.solution_id) AS \"solution?\",\n                  (SELECT number FROM comments AS above\n                    WHERE above.id = comments.replies_to) AS \"above?\"\n           FROM comments WHERE number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "solution?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "above?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "642a0cb7517b4da2bcb19f71a092783ed92a84dd9f6852a8ca1018464a6beb47"
+}

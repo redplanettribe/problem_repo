@@ -1,11 +1,12 @@
-//! **Posted by**, as the reads of every kind of post send it.
+//! **Posted by**, as the reads of every kind of post, and of a **Comment**, send it.
 
 use domain::members::Username;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-/// The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
-/// **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+/// The **Member** a **Problem**, a **Solution** or a **Comment** is **posted by**, as the site
+/// names them and as the address of their **Public page** spells them, so no page folds a
+/// **Username** itself (ADR 0013, ADR 0021).
 // Named `PostedBy` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

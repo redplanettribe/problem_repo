@@ -1,9 +1,10 @@
-//! **Reports** on a **Post**, stored by the adapter that stores one a visitor sends.
+//! **Reports** on a **Post** or on a **Comment**, stored by the adapter that stores one a visitor sends.
 
 use api::PgReportRepository;
+use domain::members::application::RepositoryError;
 use domain::problems::{PostId, PostNumber};
 use domain::reports::application::ReportRepository;
-use domain::reports::{Report, TypedReport};
+use domain::reports::{Report, ReportSubject, TypedReport};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -69,19 +70,46 @@ impl NewReport {
 /// Stores `report` about `post`, through the adapter that stores a **Report** a visitor sends, and
 /// emails nobody. No cap is asked, so a test fills one without meeting it.
 pub async fn with_report(pool: &PgPool, post: PostNumber, report: NewReport) {
+    let subject = ReportSubject::Post(post_id(pool, post).await);
+    store(pool, subject, report).await.unwrap();
+}
+
+/// Stores a **Report** given as spam about the **Comment** numbered `number`, as [`with_report`]
+/// does.
+pub async fn with_comment_report(pool: &PgPool, number: i64) {
+    let id = comment_id(pool, number).await;
+    store_comment_report(pool, id).await.unwrap();
+}
+
+/// Sends a **Report** given as spam about the **Comment** with the id `id` to the adapter, and
+/// answers what it said: for a test of one removed since it was found.
+pub async fn store_comment_report(pool: &PgPool, id: Uuid) -> Result<(), RepositoryError> {
+    let report = NewReport::for_reason("spam");
+    store(pool, ReportSubject::Comment(id), report).await
+}
+
+/// The id of the row of the **Comment** numbered `number`, which must be stored.
+pub async fn comment_id(pool: &PgPool, number: i64) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM comments WHERE number = $1")
+        .bind(number)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn store(
+    pool: &PgPool,
+    subject: ReportSubject,
+    report: NewReport,
+) -> Result<(), RepositoryError> {
     let typed = TypedReport {
         reason: &report.reason,
         text: &report.text,
         reply_address: &report.reply_address,
     };
-    let entity = Report::new(
-        post_id(pool, post).await,
-        typed,
-        report.client,
-        report.received_at,
-    )
-    .unwrap_or_else(|error| panic!("this is no Report: {error}"));
-    PgReportRepository::new(pool).insert(&entity).await.unwrap();
+    let entity = Report::new(subject, typed, report.client, report.received_at)
+        .unwrap_or_else(|error| panic!("this is no Report: {error}"));
+    PgReportRepository::new(pool).insert(&entity).await
 }
 
 /// Stores `count` copies of `report` about `post`, as [`with_report`] does. `{n}` in the client is
@@ -105,6 +133,15 @@ async fn post_id(pool: &PgPool, post: PostNumber) -> PostId {
         kind: post.kind,
         id,
     }
+}
+
+/// Makes the database refuse every **Report** from now on, by a check that none passes, for a test
+/// about what a write that fails says.
+pub async fn refuse_reports(pool: &PgPool) {
+    sqlx::query("ALTER TABLE reports ADD CONSTRAINT refuse_reports CHECK (false) NOT VALID")
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 /// Inserts the row of a **Report** about every **Problem** given for `reason`, whether or not it

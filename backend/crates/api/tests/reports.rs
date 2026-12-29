@@ -273,7 +273,8 @@ async fn nothing_stored_identifies_a_logged_in_reporter(pool: PgPool) {
             "reply_address",
             "client",
             "received_at",
-            "solution_id"
+            "solution_id",
+            "comment_id"
         ]
     );
     assert_eq!(

@@ -1,0 +1,350 @@
+//! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
+//! stored of them, and of the removed ones. SQL that writes is left only for a hide under way, which
+//! the maintainer's command commits by itself.
+
+use api::{
+    CONSENT_VERSION, CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide,
+    PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
+    hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
+};
+use domain::comments::CommentText;
+use domain::comments::application::{
+    CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
+    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
+    remove_comment, write_comment,
+};
+use domain::problems::{PostKind, PostNumber, Remover};
+use sqlx::{PgConnection, PgExecutor, PgPool};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use super::posts::refuse_hides_in;
+use super::problems::caps_refusing_nothing;
+use super::{
+    LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
+    with_solution,
+};
+
+/// Where the thread of `post` is read.
+pub fn thread_uri(post: PostNumber) -> String {
+    let posts = match post.kind {
+        PostKind::Problem => "problems",
+        PostKind::Solution => "solutions",
+    };
+    format!("/api/v1/{posts}/{}/comments", post.number)
+}
+
+/// The **Problem** and the **Solution** of [`ana_and_two_posts`], of the same number.
+pub const PROBLEM: PostNumber = PostNumber::problem(1);
+pub const SOLUTION: PostNumber = PostNumber::solution(1);
+
+/// Ana, who posted a **Problem** and a **Solution**, both numbered 1.
+pub async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
+    let ana = logged_in_member(pool, "Ana").await;
+    let problem = with_problem(pool, &ana, NewProblem::titled("Baches en la avenida")).await;
+    let solution = with_solution(pool, &ana, NewSolution::named("Mapita"), problem).await;
+    assert_eq!((problem, solution), (PROBLEM.number, SOLUTION.number));
+    ana
+}
+
+/// `member` sends the form that writes `text` to `sent_to`, now: the use case, over the adapters
+/// production uses, since no route calls it yet.
+pub async fn write_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    sent_to: SentTo,
+    text: &str,
+) -> Result<CommentWritten, WriteCommentError> {
+    write_comment_telling(pool, &RecordingSender::default(), member, sent_to, text).await
+}
+
+/// [`write_comment_as`], with the emails to the **Operator** going to `emails`.
+pub async fn write_comment_telling(
+    pool: &PgPool,
+    emails: &RecordingSender,
+    member: &LoggedIn,
+    sent_to: SentTo,
+    text: &str,
+) -> Result<CommentWritten, WriteCommentError> {
+    let request = WriteCommentRequest {
+        member: &member.member,
+        consent_version: CONSENT_VERSION,
+        id: Uuid::now_v7(),
+        sent_to,
+        text,
+    };
+    write_comment(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentRepository::new(pool),
+        &SenderAdapter::Recording(emails.clone()),
+        request,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// Whether `member` may write a **Comment** now, as the thread will ask before it shows the form.
+pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
+    commenting_state(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentRepository::new(pool),
+        &member.member,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap()
+}
+
+/// Stores `text` as a **Comment** directly under `post`, written by `poster` just now, and answers
+/// its number. The caps in force refuse nothing, so a test fills one without meeting it; what the
+/// adapter refuses besides, such as a **Hidden** **Post** or the same text there twice, fails the
+/// test.
+pub async fn with_comment(pool: &PgPool, poster: &LoggedIn, post: PostNumber, text: &str) -> i64 {
+    store(pool, poster, SentTo::Post(post), text, Duration::ZERO).await
+}
+
+/// Stores `count` **Comments** directly under `post`, written by `poster` `ago` before now, as
+/// [`with_comment`] does, and answers their numbers. Each one's text is its place in the count.
+pub async fn with_comments_ago(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    post: PostNumber,
+    count: usize,
+    ago: Duration,
+) -> Vec<i64> {
+    let mut numbers = Vec::with_capacity(count);
+    for place in 1..=count {
+        let text = format!("Comentario {place}");
+        numbers.push(store(pool, poster, SentTo::Post(post), &text, ago).await);
+    }
+    numbers
+}
+
+/// Stores `text` as a **Reply** sent to the **Comment** numbered `answered`, written by `poster`
+/// just now, and answers its number, as [`with_comment`] does.
+pub async fn with_reply(pool: &PgPool, poster: &LoggedIn, answered: i64, text: &str) -> i64 {
+    store(
+        pool,
+        poster,
+        SentTo::Comment(answered),
+        text,
+        Duration::ZERO,
+    )
+    .await
+}
+
+async fn store(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    sent_to: SentTo,
+    text: &str,
+    ago: Duration,
+) -> i64 {
+    let comment = NewComment {
+        id: Uuid::now_v7(),
+        text: CommentText::new(text).unwrap(),
+        written_at: OffsetDateTime::now_utc() - ago,
+    };
+    PgCommentRepository::new(pool)
+        .write(
+            &comment,
+            sent_to,
+            poster.member.id(),
+            &caps_refusing_nothing(comment.written_at),
+        )
+        .await
+        .unwrap()
+        .unwrap_or_else(|refused| panic!("{text:?} was not written: {refused}"))
+        .comment
+        .number
+}
+
+/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, now: the use case, over the
+/// adapter production uses, since no route calls it yet.
+pub async fn remove_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<CommentRemoved, RemoveCommentError> {
+    remove_comment(
+        &PgCommentRepository::new(pool),
+        number,
+        Remover::Poster(member.member.id()),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// What `backend comment remove --number <number> --reason spam` runs.
+pub async fn remove_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToRemove::read(&number.to_string(), "spam").unwrap();
+    remove_comment_by_number(pool, &comment).await
+}
+
+/// What [`remove_comment_by_command`] runs with `--with-replies`.
+pub async fn remove_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToRemove::read(&number.to_string(), "spam").unwrap();
+    remove_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// What `backend comment hide --number <number> --reason spam` runs.
+pub async fn hide_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToHide::read(&number.to_string(), "spam", None).unwrap();
+    hide_comment_by_number(pool, &comment).await
+}
+
+/// What [`hide_comment_by_command`] runs with `--with-replies`.
+pub async fn hide_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToHide::read(&number.to_string(), "spam", None).unwrap();
+    hide_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// What `backend comment unhide --number <number>` runs.
+pub async fn unhide_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToUnhide::read(&number.to_string()).unwrap();
+    unhide_comment_by_number(pool, &comment).await
+}
+
+/// What [`unhide_comment_by_command`] runs with `--with-replies`.
+pub async fn unhide_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToUnhide::read(&number.to_string()).unwrap();
+    unhide_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// Locks the row of the **Comment** numbered `number` on `transaction`, so that a test decides when
+/// what waits for it goes on.
+pub async fn lock_comment(transaction: &mut PgConnection, number: i64) {
+    sqlx::query("SELECT FROM comments WHERE number = $1 FOR UPDATE")
+        .bind(number)
+        .execute(transaction)
+        .await
+        .unwrap();
+}
+
+/// Writes on `executor` that the **Comment** numbered `number` is **Hidden** as spam, for a test that
+/// holds a hide under way in a transaction of its own.
+pub async fn write_comment_hide(executor: impl PgExecutor<'_>, number: i64) {
+    let hidden = sqlx::query(
+        "UPDATE comments SET hidden_at = now(), hidden_reason = 'spam' WHERE number = $1",
+    )
+    .bind(number)
+    .execute(executor)
+    .await
+    .unwrap();
+    assert_eq!(hidden.rows_affected(), 1, "no Comment {number}");
+}
+
+/// What is stored of a **Comment**, a **Reply** or a placeholder.
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct CommentRow {
+    pub number: i64,
+    /// Its **Post**, as `problem 1` or `solution 2`.
+    pub post: String,
+    /// The number of the **Comment** a **Reply** hangs under.
+    pub hangs_under: Option<i64>,
+    pub text: Option<String>,
+    /// The **Username** of who posted it.
+    pub posted_by: Option<String>,
+}
+
+/// Every row of `comments`, by number.
+pub async fn stored_comments(pool: &PgPool) -> Vec<CommentRow> {
+    sqlx::query_as(
+        "SELECT c.number,
+                coalesce('problem ' || p.number, 'solution ' || s.number) AS post,
+                above.number AS hangs_under, c.text, m.username AS posted_by
+         FROM comments AS c
+         LEFT JOIN problems AS p ON p.id = c.problem_id
+         LEFT JOIN solutions AS s ON s.id = c.solution_id
+         LEFT JOIN comments AS above ON above.id = c.replies_to
+         LEFT JOIN members AS m ON m.id = c.posted_by
+         ORDER BY c.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// What a **Comment** records of a hide.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct CommentHideRow {
+    pub number: i64,
+    pub hidden_at: Option<OffsetDateTime>,
+    pub hidden_reason: Option<String>,
+    pub hidden_note: Option<String>,
+    pub hidden_with_comment: bool,
+}
+
+/// What every row of `comments` records of a hide, **Hidden** or not, by number.
+pub async fn comment_hides(pool: &PgPool) -> Vec<CommentHideRow> {
+    sqlx::query_as(
+        "SELECT number, hidden_at, hidden_reason, hidden_note, hidden_with_comment
+         FROM comments ORDER BY number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The record of a **Removed** **Comment**.
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct CommentRecordRow {
+    pub number: i64,
+    /// Its **Post**, as `problem 1` or `solution 2`.
+    pub post: String,
+    pub written_at: OffsetDateTime,
+    pub removed_at: OffsetDateTime,
+    /// The **Username** of who posted it.
+    pub posted_by: Option<String>,
+    pub removed_reason: Option<String>,
+    pub hidden_at: Option<OffsetDateTime>,
+    pub hidden_reason: Option<String>,
+}
+
+/// Every row of `removed_comments`, by number.
+pub async fn comment_records(pool: &PgPool) -> Vec<CommentRecordRow> {
+    sqlx::query_as(
+        "SELECT r.number, r.post_kind || ' ' || r.post_number AS post, r.written_at,
+                r.removed_at, m.username AS posted_by, r.removed_reason, r.hidden_at,
+                r.hidden_reason
+         FROM removed_comments AS r
+         LEFT JOIN members AS m ON m.id = r.posted_by
+         ORDER BY r.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Makes the database refuse every hide of a **Comment** from now on, for a test about what a write
+/// that fails halfway leaves.
+pub async fn refuse_comment_hides(pool: &PgPool) {
+    refuse_hides_in(pool, "comments").await;
+}
+
+/// Makes the database refuse every **Comment** from now on, by a check that no text passes, for a
+/// test about what a write that fails says.
+pub async fn refuse_comments(pool: &PgPool) {
+    sqlx::query("ALTER TABLE comments ADD CONSTRAINT refuse_comments CHECK (false) NOT VALID")
+        .execute(pool)
+        .await
+        .unwrap();
+}

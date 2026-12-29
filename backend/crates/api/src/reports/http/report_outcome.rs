@@ -1,44 +1,57 @@
-//! Where the browser is sent after it sent a **Report** (spec #202), about a **Problem** or a
-//! **Solution** (spec #333).
+//! Where the browser is sent after it sent a **Report** (spec #202), about a **Problem**, a
+//! **Solution** (spec #333) or a **Comment** (spec #480).
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a code of [`ReportPageError`] in the query string. The page picks the
-//! Spanish copy for the code. Nothing the person typed travels in a URL, so the form comes back
-//! empty.
+//! Spanish copy for the code. The form about a **Comment** comes back with what the person typed,
+//! which travels in the query string (ADR 0019), and the one about a post comes back empty.
 //!
-//! `page` is the path of the page of the post the **Report** is about.
+//! `address` is the path of what the **Report** is about: the page of a post, or the address of a
+//! **Comment** that redirects to it. The form hangs from it.
 
 use axum::response::Response;
 use domain::problems::PostKind;
-use domain::reports::ReportError;
 
 use super::outcome_codes::ReportPageError;
-use crate::http::redirect::{see_other, see_other_with_code};
+use super::requests::ReportForm;
+use crate::comments::{comment_fragment, comment_number_path, thread_page_path};
+use crate::http::redirect::{see_other, with_code};
+use crate::http::typed_in_query::with_typed;
 use crate::problems::{ProblemPageNotice, problem_number_path};
 use crate::solutions::{SolutionPageNotice, solution_number_path};
 
-/// To the post's page, which thanks the person: the site received the **Report**, whether it
-/// was stored or not.
-pub fn received(kind: PostKind, page: &str) -> Response {
+/// Where the person is thanked for a **Report** about a post of the `kind`: its page, at `page`,
+/// told that the site received the **Report**, whether it was stored or not.
+pub fn thanks_on_post(kind: PostKind, page: &str) -> String {
     match kind {
-        PostKind::Problem => see_other_with_code(page, ProblemPageNotice::Reported),
-        PostKind::Solution => see_other_with_code(page, SolutionPageNotice::Reported),
+        PostKind::Problem => with_code(page, ProblemPageNotice::Reported),
+        PostKind::Solution => with_code(page, SolutionPageNotice::Reported),
     }
 }
 
-/// Back to the **Report** form, naming the rule what was typed breaks.
-pub fn refused(page: &str, error: ReportError) -> Response {
-    back_to_form(page, error.into())
+/// Where the person is thanked for a **Report** about the **Comment** numbered `number`: at the
+/// **Comment**, on the page `page` of the thread of its post, of the `kind` and at `post_page`, told
+/// what [`thanks_on_post`] tells it.
+pub fn thanks_at_comment(kind: PostKind, post_page: &str, page: i64, number: i64) -> String {
+    let thanks = thanks_on_post(kind, &thread_page_path(post_page, page));
+    format!("{thanks}{}", comment_fragment(number))
 }
 
-/// Back to the **Report** form: the client already sent as many **Reports** as its cap
-/// allows, so nothing was stored.
-pub fn too_many(page: &str) -> Response {
-    back_to_form(page, ReportPageError::TooMany)
-}
-
-fn back_to_form(page: &str, error: ReportPageError) -> Response {
-    see_other_with_code(&format!("{page}/reportar"), error)
+/// Back to the **Report** form about what is at `address`, told why nothing was stored, with what was
+/// `typed` in it when the form comes back filled in.
+pub fn refused(address: &str, error: ReportPageError, typed: Option<&ReportForm>) -> Response {
+    let form = with_code(&format!("{address}/reportar"), error);
+    see_other(match typed {
+        Some(typed) => with_typed(
+            &form,
+            [
+                ("text", typed.text.as_str()),
+                ("reply_address", &typed.reply_address),
+            ],
+            [("reason", typed.reason.as_str())],
+        ),
+        None => form,
+    })
 }
 
 /// To the page of the number the **Report** named, which renders the `404` page: no visible
@@ -49,4 +62,9 @@ pub fn no_post(kind: PostKind, number: i64) -> Response {
         PostKind::Problem => problem_number_path(number),
         PostKind::Solution => solution_number_path(number),
     })
+}
+
+/// To the `404` page, as [`no_post`], for a number that no visible **Comment** has.
+pub fn no_comment(number: i64) -> Response {
+    see_other(comment_number_path(number))
 }

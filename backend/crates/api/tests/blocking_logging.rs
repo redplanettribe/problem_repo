@@ -11,17 +11,22 @@ use api::{MemberToBlock, block_by_username};
 use sqlx::PgPool;
 
 use common::{
-    NewProblem, NewSolution, capture_logs, logged_in_member, with_problems, with_solutions,
+    NewProblem, NewSolution, PROBLEM, capture_logs, logged_in_member, with_comment, with_problems,
+    with_reply, with_solutions,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_block_logs_the_members_id_and_how_many_posts_of_each_kind_it_hid_and_never_the_username(
+async fn a_block_logs_the_members_id_and_how_many_of_each_it_hid_and_never_a_text_or_the_username(
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid();
     with_problems(&pool, &jose, 2, &NewProblem::titled("Problema")).await;
     with_solutions(&pool, &jose, 3, &NewSolution::named("Otra"), 1).await;
+    let comment = with_comment(&pool, &jose, PROBLEM, "Compren ofertas").await;
+    for text in ["Más ofertas", "Otras ofertas", "Ofertas de nuevo"] {
+        with_reply(&pool, &jose, comment, text).await;
+    }
     let member = MemberToBlock::read("jose", "spam", Some("2030-03-01")).unwrap();
     let key = common::block_list_key();
     let (guard, buffer) = capture_logs("debug");
@@ -40,10 +45,12 @@ async fn a_block_logs_the_members_id_and_how_many_posts_of_each_kind_it_hid_and_
         assert_eq!(line["reason"], "spam", "{log}");
         assert_eq!(line["until"], "2030-03-01 0:00:00.0 +00:00:00", "{log}");
     }
-    for count in ["problems_hidden", "solutions_hidden"] {
+    for count in ["problems_hidden", "solutions_hidden", "comments_hidden"] {
         assert!(!blocks[0].contains_key(count), "{log}");
     }
     assert_eq!(blocks[1]["problems_hidden"], 2, "{log}");
     assert_eq!(blocks[1]["solutions_hidden"], 3, "{log}");
+    assert_eq!(blocks[1]["comments_hidden"], 4, "{log}");
     assert!(!log.to_lowercase().contains("jos"), "{log}");
+    assert!(!log.to_lowercase().contains("ofertas"), "{log}");
 }

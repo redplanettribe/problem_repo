@@ -78,7 +78,8 @@ pub enum ProblemPageNotice {
     /// Its poster saved the edit form, whether or not it changed anything.
     #[serde(rename = "editado")]
     Edited,
-    /// The site received a **Report** about it, stored or not, so that a script cannot tell which.
+    /// The site received a **Report** about it or about a **Comment** under it, stored or not, so
+    /// that a script cannot tell which.
     #[serde(rename = "reporte")]
     Reported,
     /// Its poster added an **Image**.

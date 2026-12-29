@@ -1,7 +1,6 @@
 import { type Problem, readProblem } from "@/lib/api/problems";
 import { postNumberIn } from "@/lib/post-number";
-
-type Query = Record<string, string | string[] | undefined>;
+import { fieldIn, type Query } from "@/lib/typed-in-query";
 
 /** What the fields of a Solution's form hold: its text, its Categories by slug and its Tags as the
  * Member types them. */
@@ -25,12 +24,6 @@ export function filingValues({
     categories: categories.map(({ slug }) => slug),
     tags: tags.join(", "),
   };
-}
-
-/** The one value of the field `name` in the query; a field missing or repeated is empty. */
-export function fieldIn(query: Query, name: string): string {
-  const value = query[name];
-  return typeof value === "string" ? value : "";
 }
 
 /**
@@ -109,11 +102,6 @@ export function problemAskedIn(
       (section !== PROBLEM_SEARCH && newProblemRefused),
     picked: postNumberIn(fieldIn(query, PICKED_PROBLEM_FIELD)),
   };
-}
-
-/** Whether a refusal left out of the address a text too long for it (`typed_in_query.rs`). */
-export function isTextMissing(query: Query): boolean {
-  return query.incompleto !== undefined;
 }
 
 /** Whether any text came back. */

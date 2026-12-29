@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, images, members, problems, reports, solutions};
+use crate::{comments, health, images, members, problems, reports, solutions};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -86,22 +86,31 @@ fn documented_routes() -> OpenApiRouter<AppState> {
                 .merge(problems::public_page_routes())
                 .merge(solutions::public_page_routes()),
         )
-        // A Report hangs from the Problem it is about, an Image from the Problem it shows, and
-        // a Solution is proposed for a Problem, so their routes sit under the Problem's.
+        // A Report hangs from the Problem it is about, an Image from the Problem it shows, a
+        // Comment from the Problem it is under, and a Solution is proposed for a Problem, so
+        // their routes sit under the Problem's.
         .nest(
             "/api/v1/problems",
             problems::routes()
                 .merge(reports::routes())
                 .merge(images::routes())
+                .merge(comments::routes())
                 .merge(solutions::routes()),
         )
         // Whatever Problems it addresses, a Solution has an address of its own, and a Report
-        // about one and an Image of one hang from it.
+        // about one, an Image of one and the Comments under one hang from it.
         .nest(
             "/api/v1/solutions",
             solutions::solution_routes()
                 .merge(reports::solution_routes())
-                .merge(images::solution_routes()),
+                .merge(images::solution_routes())
+                .merge(comments::solution_routes()),
+        )
+        // A Comment is read by its number alone, whichever Post it is under, and a Report about
+        // one hangs from it.
+        .nest(
+            "/api/v1/comments",
+            comments::comment_routes().merge(reports::comment_routes()),
         )
         // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
         // by its key alone, whichever Member holds it.

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reports (comment_id, reason, text, reply_address, client, received_at)\n             SELECT id, $2, $3, $4, $5, $6\n             FROM comments WHERE id = $1 AND text IS NOT NULL FOR KEY SHARE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfa6d21a4cdbfc09ae2f63fdd098982283013f23a9980fb35bb97abf6bfe107a"
+}

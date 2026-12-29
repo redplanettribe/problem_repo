@@ -65,6 +65,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
+         *     that Post's thread that holds it for the person asking, and its text split into plain text and
+         *     links.
+         * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
+         *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
+         *     thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
+         *     Hidden Post, to anyone but the logged-in Member who posted the Post.
+         */
+        get: operations["readComment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{number}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tells the Operator that a Comment, a Reply or not, should not be on the site, by storing a Report
+         *     and emailing it to them, then sends the browser back to the Comment.
+         * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
+         *     Reports about posts of both kinds and about Comments are counted together. The email says which
+         *     Comment it is, by its number and its address, and never what the Comment says. Every answer but a
+         *     malformed or cross-site request, or a number that is not one, is a `303`, logged in or not, and
+         *     nothing stored identifies who sent it. A Report the site received is answered to the page of the
+         *     thread that holds the Comment for the person asking, at the Comment, with an `aviso` of
+         *     `ProblemPageNotice` or of `SolutionPageNotice`, by the kind of its post; that page is the one thing
+         *     the session is read for. So is one that fills the honeypot, which is discarded, and a second one
+         *     of the same Comment from the same client within 24 hours, which is not stored twice.
+         *
+         *     The checks run in the order of a Report about a Problem. No Comment that anyone may see has the
+         *     number, since it was never given, or the Comment was removed, or it or its post is Hidden: `303`
+         *     to `/comentarios/<number>`, which renders the `404` page whichever it was. A refusal is answered
+         *     to the form, `/problemas/<number>-<slug>/comentarios/<number>/reportar` or the same under
+         *     `/soluciones/`, with an `error` of `ReportPageError` and, after it, what was sent in the form's
+         *     fields that are not empty, by their names here, for the page to fill them in again. When the
+         *     address would pass 28 KiB, the longest texts are left out, no more of them than needed, and it
+         *     ends with `incompleto=1`.
+         */
+        post: operations["sendCommentReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images/{key}/1600.jpg": {
         parameters: {
             query?: never;
@@ -640,6 +703,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
+         *     Comments directly under it, each with every one of its Replies, oldest first too, with how many
+         *     pages there are and how many Comments, Replies included.
+         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
+         *     are who posted the Problem, when it was written and last edited, and its text split into plain
+         *     text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
+         *     else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
+         *     leaves a place that says it is not available while a Reply under it is in view, and nothing
+         *     otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
+         *     the person asking. The count of Comments is the same for everyone, with no Hidden one and no
+         *     place of a removed one.
+         *
+         *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
+         *     one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
+         *     Problem; to anyone else it answers the same `404` as a number no Problem has.
+         */
+        get: operations["readProblemThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/edit": {
         parameters: {
             query?: never;
@@ -768,18 +864,18 @@ export interface paths {
          *     browser is sent to the home page.
          * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
          *     so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
-         *     row, its Votes, every statement that a Solution addresses it and the Reports about it are
-         *     deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
-         *     even one left addressing no Problem. A record with none of the Problem's text is kept, so its
-         *     number is never given again; its address answers the `404` of a number never assigned from then
-         *     on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
-         *     Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-         *     removed it a moment before, as when the button is pressed twice: `Location` is the home page,
-         *     `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
-         *     `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
-         *     someone else posted it or it was removed long enough ago that its record no longer names them:
-         *     `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
-         *     otherwise. Nothing changes on any refusal.
+         *     row, its Votes, the Comments under it, whoever posted them, every statement that a Solution
+         *     addresses it and the Reports about it or a Comment under it are deleted for good, whatever Votes
+         *     it has and whether or not it is Hidden. The Solutions stay, even one left addressing no Problem.
+         *     A record with none of the Problem's text is kept, so its number is never given again; its
+         *     address answers the `404` of a number never assigned from then on. Neither consent to the
+         *     Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on an
+         *     older consent remove too. The Problem was removed, or this Member removed it a moment before, as
+         *     when the button is pressed twice: `Location` is the home page, `/`, with an `aviso` of
+         *     `HomePageNotice`. Nobody is logged in: `/entrar?destino=problema-<number>`. No Problem this
+         *     Member posted has the number, as when someone else posted it or it was removed long enough ago
+         *     that its record no longer names them: `/problemas/<number>`, which shows the Problem if anyone
+         *     may see it and renders the `404` page otherwise. Nothing changes on any refusal.
          */
         post: operations["removeProblem"];
         delete?: never;
@@ -810,7 +906,7 @@ export interface paths {
          *     with an `aviso` of `ProblemPageNotice`, and so is one that fills the honeypot, which is
          *     discarded, and a second
          *     one of the same Problem from the same client within 24 hours, which is not stored twice.
-         *     Reports about Solutions count toward the same caps.
+         *     Reports about Solutions and about Comments count toward the same caps.
          *
          *     The checks run in this order, and the first that fails answers; nothing is stored on any
          *     refusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the
@@ -1444,6 +1540,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
+         * @description What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
+         *     The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
+         *     to anyone else it answers the same `404` as a number no Solution has.
+         */
+        get: operations["readSolutionThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/{number}/edit": {
         parameters: {
             query?: never;
@@ -1561,15 +1679,15 @@ export interface paths {
         /**
          * The logged-in Member removes a Solution they posted, which is erased at once, then the browser
          *     is sent to the home page.
-         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-         *     The Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and
-         *     the Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
-         *     content is kept, so its number is never given again and it still counts toward the posting
-         *     caps; its address answers the `404` of a number never assigned from then on. The record does
-         *     not hold the Repository, which may be posted again at once, as a new Solution. Neither consent
-         *     to the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on
-         *     an older consent remove too.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+         *     so every answer but a cross-site request, or a number that is not one, is a `303`. The
+         *     Solution's row, its Votes, the Comments under it, whoever posted them, every statement that it
+         *     addresses a Problem, whoever made it, and the Reports about it or a Comment under it are deleted
+         *     for good, whether or not it is Hidden. A record with none of its content is kept, so its number
+         *     is never given again and it still counts toward the posting caps; its address answers the `404`
+         *     of a number never assigned from then on. The record does not hold the Repository, which may be
+         *     posted again at once, as a new Solution. Neither consent to the Privacy notice in force nor the
+         *     absence of a block is asked: a Blocked Member and one on an older consent remove too.
          *
          *     The Solution was removed, or this Member removed it a moment before, as when the button is
          *     pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is
@@ -1598,9 +1716,9 @@ export interface paths {
          * Tells the Operator that a Solution should not be on the site, by storing a Report and
          *     emailing it to them, then sends the browser back to the Solution's page.
          * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
-         *     Reports about both kinds are counted together: 3 in an hour and 10 in a day from one client,
-         *     and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
-         *     emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
+         *     Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in
+         *     a day from one client, and the whole site's 30 in an hour and 100 in a day, past which a Report
+         *     is stored and not emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
          *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
          *     is answered to the Solution's page with an `aviso` of `SolutionPageNotice`, and so is one that fills the
          *     honeypot, which is discarded, and a second one of the same Solution from the same client
@@ -1757,6 +1875,59 @@ export interface components {
             /** @description Its name, in Spanish, as the site shows it; it may change. */
             name: string;
             /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
+            slug: string;
+        };
+        /**
+         * @description A **Comment**, a **Reply** or not, as who may read it does: anyone, or its own **Member** alone
+         *     while it is **Hidden**.
+         */
+        Comment: {
+            /**
+             * @description The key of that **Member's** **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+             *     lowercase hexadecimal digits; null when they have none, and once they left the site.
+             */
+            avatarKey: string | null;
+            /**
+             * @description Whether that **Member** is the one the **Post** was **posted by**; false once they left
+             *     the site.
+             */
+            byThePoster: boolean;
+            /**
+             * Format: date-time
+             * @description When its **Member** last edited it, or null when they never did. RFC 3339.
+             */
+            editedAt: string | null;
+            /**
+             * @description Whether it is **Hidden**: true only to the **Member** it was **posted by**, since nobody else
+             *     is sent one.
+             */
+            hidden: boolean;
+            /**
+             * Format: int64
+             * @description Its public number, from 1, never given to another **Comment** of the site.
+             */
+            number: number;
+            postedBy: components["schemas"]["PostedBy"] | null;
+            /**
+             * @description Its text split into pieces, in order: put together they are the text exactly, its line
+             *     breaks included.
+             */
+            text: components["schemas"]["TextPiece"][];
+            /**
+             * Format: date-time
+             * @description When it was written. RFC 3339.
+             */
+            writtenAt: string;
+        };
+        /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
+        CommentedPost: {
+            kind: components["schemas"]["PostKind"];
+            /**
+             * Format: int64
+             * @description Its public number among the **Posts** of its kind, from 1 (ADR 0018).
+             */
+            number: number;
+            /** @description The decorative part of its address, as `Problem` and `Solution` carry it. */
             slug: string;
         };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
@@ -2145,13 +2316,19 @@ export interface components {
          */
         PictureCode: "pesada" | "ilegible" | "ocupado";
         /**
+         * @description Which kind of **Post** a **Comment** is under.
+         * @enum {string}
+         */
+        PostKind: "problem" | "solution";
+        /**
          * @description Why a form sent from the list of **Problems** or from the list of **Solutions** was refused. The
          *     two are one page over two kinds of post, so they have one set.
          */
         PostListPageError: components["schemas"]["VoteCode"];
         /**
-         * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
-         *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+         * @description The **Member** a **Problem**, a **Solution** or a **Comment** is **posted by**, as the site
+         *     names them and as the address of their **Public page** spells them, so no page folds a
+         *     **Username** itself (ADR 0013, ADR 0021).
          */
         PostedBy: {
             /** @description The **Username**, exactly as the Member typed it, which is how the site shows it. */
@@ -2636,8 +2813,27 @@ export interface components {
          */
         ReadyStatus: "ready" | "unavailable";
         /**
-         * @description What the **Report** form at `/problemas/<number>-<slug>/reportar` or
-         *     `/soluciones/<number>-<slug>/reportar` posts.
+         * @description What stands in the place of a removed **Comment**: nothing of what it said, of who posted it nor
+         *     of when, with the **Replies** that stay.
+         */
+        RemovedComment: {
+            /**
+             * Format: int64
+             * @description The number the **Comment** had, which reads none any more.
+             */
+            number: number;
+            /** @description Every one of its **Replies** that the person asking reads, oldest first, at least one. */
+            replies: components["schemas"]["Comment"][];
+            /**
+             * @description Whether one more **Reply** fits under it, sent to one of its **Replies** that is not
+             *     **Hidden**, as `ThreadComment` says it.
+             */
+            takesReplies: boolean;
+        };
+        /**
+         * @description What the **Report** form at `/problemas/<number>-<slug>/reportar`,
+         *     `/soluciones/<number>-<slug>/reportar`, or either followed by `/comentarios/<number>/reportar`
+         *     for a **Comment**, posts.
          */
         ReportForm: {
             /**
@@ -2658,8 +2854,8 @@ export interface components {
             website?: string;
         };
         /**
-         * @description Why a **Report** sent from its form was refused. The form about a **Problem** and the one about
-         *     a **Solution** are one page over two kinds of post, so they have one set.
+         * @description Why a **Report** sent from its form was refused. The forms about a **Problem**, about a
+         *     **Solution** and about a **Comment** are one page over what is reported, so they have one set.
          * @enum {string}
          */
         ReportPageError: "motivo" | "largo" | "correo" | "limite";
@@ -2693,6 +2889,19 @@ export interface components {
              *     form without the field is answered as one whose text is no address.
              */
             repository?: string;
+        };
+        /** @description One **Comment**, a **Reply** or not, read by its number: where it is read, and its text. */
+        SingleComment: {
+            /**
+             * Format: int64
+             * @description The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
+             *     that of the **Comment** it hangs under. It can change, so it is worked out each time.
+             */
+            page: number;
+            /** @description The **Post** it is under. */
+            post: components["schemas"]["CommentedPost"];
+            /** @description Its text split into pieces, as `Comment` carries it. */
+            text: components["schemas"]["TextPiece"][];
         };
         /**
          * @description An open-source project that addresses one or more **Problems**, in full, as its own page
@@ -3030,6 +3239,66 @@ export interface components {
          * @enum {string}
          */
         TagsCode: "etiqueta-forma" | "etiqueta-no-disponible" | "etiquetas-demasiadas" | "limite-etiquetas";
+        /** @description A stretch of the text of a **Comment**, by how the site shows it. */
+        TextPiece: {
+            /** @enum {string} */
+            kind: "plain";
+            text: string;
+        } | {
+            /** @enum {string} */
+            kind: "link";
+            text: string;
+        };
+        /** @description A **Comment** directly under a **Post**, with its **Replies**. */
+        ThreadComment: components["schemas"]["Comment"] & {
+            /** @description Every one of its **Replies** that the person asking reads, oldest first. */
+            replies: components["schemas"]["Comment"][];
+            /**
+             * @description Whether one more **Reply** fits under it, sent to it or to one of its **Replies**: false
+             *     once it has 100, those the thread leaves out counted too, and while it is **Hidden**. It says
+             *     nothing of the reader, nor of a **Hidden** **Post**, under which nobody writes. One of its
+             *     **Replies** that is **Hidden** takes none itself.
+             */
+            takesReplies: boolean;
+        };
+        /** @description One page of the thread of a **Post**: the **Comments** under it, oldest first. */
+        ThreadPage: {
+            /**
+             * Format: int64
+             * @description How many **Comments** the thread holds across every page, **Replies** included, as everyone
+             *     sees it: neither a **Hidden** one, to its own **Member** either, nor the place of a removed
+             *     one.
+             */
+            commentCount: number;
+            /**
+             * @description The **Comments** directly under the **Post** that this page holds, and the lines in the
+             *     place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
+             *     its last page.
+             */
+            comments: components["schemas"]["ThreadPlace"][];
+            /**
+             * Format: int32
+             * @description The page asked for, which may be past the last.
+             */
+            page: number;
+            /**
+             * Format: int64
+             * @description How many pages the thread has for the person asking, and so which one is the last. A thread
+             *     with no **Comments** has one, which is empty.
+             */
+            totalPages: number;
+        };
+        /** @description One place on a page of a thread, directly under the **Post**, by what stands there. */
+        ThreadPlace: (components["schemas"]["ThreadComment"] & {
+            /** @enum {string} */
+            kind: "comment";
+        }) | (components["schemas"]["RemovedComment"] & {
+            /** @enum {string} */
+            kind: "removed";
+        }) | (components["schemas"]["UnavailableComment"] & {
+            /** @enum {string} */
+            kind: "unavailable";
+        });
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**
@@ -3037,6 +3306,20 @@ export interface components {
              *     whose code is not 6 digits.
              */
             code?: string;
+        };
+        /**
+         * @description What stands in the place of a **Hidden** **Comment** for everyone but its own **Member**: nothing
+         *     of what it says, of who posted it nor of when, with the **Replies** in view under it. Nobody
+         *     writes one more there.
+         */
+        UnavailableComment: {
+            /**
+             * Format: int64
+             * @description The number of the **Comment**, which reads none to the person asking.
+             */
+            number: number;
+            /** @description Every one of its **Replies** that the person asking reads, oldest first, at least one. */
+            replies: components["schemas"]["Comment"][];
         };
         /**
          * @description Why a **Repository** checked before cannot be posted, wherever posting it started.
@@ -3222,6 +3505,110 @@ export interface operations {
             };
             /** @description The store of pictures failed or lacks the Avatar */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleComment"];
+                };
+            };
+            /** @description No Comment the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendCommentReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ReportForm"];
+            };
+        };
+        responses: {
+            /** @description The Report was received and `Location` is the Comment in its thread, with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Comment has the number and `Location` is `/comentarios/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4256,6 +4643,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readProblemThread: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of the thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
@@ -5522,6 +5962,59 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readSolutionThread: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of the thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Solution the person asking may see has this number, or it is not a number at all */
             404: {
                 headers: {
                     [name: string]: unknown;

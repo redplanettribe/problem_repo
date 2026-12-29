@@ -248,8 +248,8 @@ pub async fn with_problems(
 
 /// The caps in force at `now` with every limit at its most, so they refuse nothing: what posting a
 /// **Problem** or a **Solution**, a statement that one addresses the other, a check of a
-/// **Repository**, an **Image** and an **Avatar** take through their adapters, built from the
-/// per-**Member** numbers, and none across the site.
+/// **Repository**, an **Image**, an **Avatar** and a **Comment** take through their adapters, built
+/// from the per-**Member** numbers, and none across the site.
 pub(super) fn caps_refusing_nothing(now: OffsetDateTime) -> CapsInForce {
     PostingCaps::per_member(u32::MAX, u32::MAX, u32::MAX).in_force(now, now)
 }

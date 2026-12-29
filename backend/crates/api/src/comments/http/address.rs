@@ -1,0 +1,55 @@
+//! A **Comment's** addresses on the site (ADR 0029). Each hangs from the page of the **Post** the
+//! **Comment** is under, whose path the caller has; `lib/api/comments.ts` in the frontend builds the
+//! same ones.
+
+/// The path to keep of the **Comment** numbered `number`, under the **Post** whose page is at
+/// `post_page`: it redirects to where the **Comment** is read, whichever page of the thread that is.
+pub fn comment_path(post_page: &str, number: i64) -> String {
+    format!("{post_page}/comentarios/{number}")
+}
+
+/// The path of the page `page` of the thread of the **Post** whose page is at `post_page`: the bare
+/// path for the first. [`comment_fragment`] follows it, after whatever else goes in the query string.
+pub fn thread_page_path(post_page: &str, page: i64) -> String {
+    if page == 1 {
+        post_page.to_owned()
+    } else {
+        format!("{post_page}?pagina={page}")
+    }
+}
+
+/// The fragment of the **Comment** numbered `number` on the page of the thread that holds it.
+pub fn comment_fragment(number: i64) -> String {
+    format!("#comentario-{number}")
+}
+
+/// Where a form about the **Comment** numbered `number` leads when nobody may see one with that
+/// number: the site has no page there, so it is the `404` one. It names no **Post**, since that
+/// would tell a **Hidden** **Comment** from a number never given.
+pub fn comment_number_path(number: i64) -> String {
+    format!("/comentarios/{number}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POST: &str = "/problemas/12-falta-alumbrado";
+
+    #[test]
+    fn a_comments_path_hangs_from_the_page_of_its_post() {
+        assert_eq!(
+            comment_path(POST, 57),
+            "/problemas/12-falta-alumbrado/comentarios/57"
+        );
+    }
+
+    #[test]
+    fn the_first_page_of_a_thread_is_the_page_of_its_post_and_a_later_one_names_itself() {
+        assert_eq!(thread_page_path(POST, 1), POST);
+        assert_eq!(
+            thread_page_path(POST, 3),
+            "/problemas/12-falta-alumbrado?pagina=3"
+        );
+    }
+}

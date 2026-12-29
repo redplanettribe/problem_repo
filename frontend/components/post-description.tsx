@@ -1,7 +1,4 @@
-import { Fragment } from "react";
-
-// A blank line, or one holding only spaces, ends a paragraph.
-const PARAGRAPH_BREAK = /\n[ \t]*\n/;
+import { Lines, PARAGRAPH_BREAK } from "@/components/lines";
 
 // The description of a Problem or a Solution as the Member wrote it, in plain text: a blank line
 // separates paragraphs and a single line break stays a line break. No Markdown, and an address in
@@ -16,12 +13,7 @@ export function PostDescription({ text }: { text: string }) {
     <div className="post-description">
       {paragraphs.map((paragraph, index) => (
         <p key={index}>
-          {paragraph.split("\n").map((line, lineIndex) => (
-            <Fragment key={lineIndex}>
-              {lineIndex > 0 && <br />}
-              {line}
-            </Fragment>
-          ))}
+          <Lines text={paragraph} />
         </p>
       ))}
     </div>

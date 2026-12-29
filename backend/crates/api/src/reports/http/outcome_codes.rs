@@ -7,8 +7,8 @@ use utoipa::ToSchema;
 
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
 
-/// Why a **Report** sent from its form was refused. The form about a **Problem** and the one about
-/// a **Solution** are one page over two kinds of post, so they have one set.
+/// Why a **Report** sent from its form was refused. The forms about a **Problem**, about a
+/// **Solution** and about a **Comment** are one page over what is reported, so they have one set.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum ReportPageError {
     /// None of the four reasons was picked.
@@ -21,7 +21,7 @@ pub enum ReportPageError {
     #[serde(rename = "correo")]
     InvalidReplyAddress,
     /// The client already sent 3 **Reports** in the last hour or 10 in the last day, about
-    /// **Problems** and **Solutions** together.
+    /// **Problems**, **Solutions** and **Comments** together.
     #[serde(rename = "limite")]
     TooMany,
 }

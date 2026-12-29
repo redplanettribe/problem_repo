@@ -35,15 +35,14 @@ import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
-  fieldIn,
   FILLED_FROM_FIELD,
   isBlankProblem,
-  isTextMissing,
   problemAskedIn,
   typedProblemIn,
   typedSolutionIn,
   withFilingOf,
 } from "@/lib/solution-form-values";
+import { fieldIn, isTextMissing } from "@/lib/typed-in-query";
 import { solutionListPath } from "@/lib/solution-list-address";
 
 // The whole set, which tells an unknown code: the fields of the Solution and the part that asks for

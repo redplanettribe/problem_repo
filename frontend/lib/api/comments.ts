@@ -1,0 +1,103 @@
+import type { components } from "../api-types";
+import { api } from "./client";
+import { problemPath } from "./problems";
+import { solutionPath } from "./solutions";
+
+/**
+ * One page of the thread of a Post: the Comments directly under it and the lines in the place of
+ * a removed one and of a Hidden one, told apart by their `kind`, each with its Replies.
+ */
+export type ThreadPage = components["schemas"]["ThreadPage"];
+/** A Comment, a Reply or not; `hidden` is true only to its own Member, who alone is sent one. */
+export type Comment = components["schemas"]["Comment"];
+/** A stretch of a Comment's text: plain, or an address that is a link. */
+export type TextPiece = components["schemas"]["TextPiece"];
+/** The Post a Comment is under: its kind, and the number and slug its address is built from. */
+export type CommentedPost = components["schemas"]["CommentedPost"];
+/** One Comment read by its number: its Post, the page of the thread that holds it, its text. */
+export type SingleComment = components["schemas"]["SingleComment"];
+
+/** The id of the thread on its Post's page, which an address names as its fragment. */
+export const THREAD_ANCHOR = "comentarios";
+
+/** The id on its Post's page of the Comment with the public `number`. */
+export function commentAnchor(number: number): string {
+  return `comentario-${number}`;
+}
+
+function postPath(post: CommentedPost): string {
+  return post.kind === "problem" ? problemPath(post) : solutionPath(post);
+}
+
+/**
+ * The address of page `page` of the thread of `post`, which is that of the Post's own page: the
+ * bare address for page 1, as in the lists, and `?pagina=N` for any later one.
+ */
+export function threadPath(post: CommentedPost, page: number): string {
+  const path = postPath(post);
+  return page === 1 ? path : `${path}?pagina=${page}`;
+}
+
+/**
+ * Where the Comment with the public `number` is read now: page `page` of the thread of `post`, at
+ * the Comment. The page can change, so an address to keep is `commentPath`.
+ */
+export function commentInThreadPath(
+  post: CommentedPost,
+  page: number,
+  number: number,
+): string {
+  return `${threadPath(post, page)}#${commentAnchor(number)}`;
+}
+
+/**
+ * The address of a Comment that keeps working (ADR 0029), which hangs from the address of its
+ * Post's page and redirects to where the Comment is read.
+ */
+export function commentPath(post: CommentedPost, number: number): string {
+  return `${postPath(post)}/comentarios/${number}`;
+}
+
+/**
+ * Page `page` of the thread of `post`, 20 Comments and lines in the place of one oldest first, each
+ * with its Replies, or null when the person whose request is being rendered may see no such Post,
+ * the API knowing who asks from the cookies the client forwards. The pages are counted for them. A
+ * page past the last comes with no Comments, and `totalPages` says which the last one is.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than a
+ * page that would claim nobody commented.
+ */
+export async function readThread(
+  { kind, number }: Pick<CommentedPost, "kind" | "number">,
+  page: number,
+): Promise<ThreadPage | null> {
+  const request = {
+    params: { path: { number }, query: { page } },
+    cache: "no-store",
+  } as const;
+  const { data, response } =
+    kind === "problem"
+      ? await api.GET("/api/v1/problems/{number}/comments", request)
+      : await api.GET("/api/v1/solutions/{number}/comments", request);
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading the thread of the ${kind} ${number} answered ${response.status}`,
+  );
+}
+
+/**
+ * The Comment with the public `number`, or null when the person whose request is being rendered
+ * may see none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
+ */
+export async function readComment(
+  number: number,
+): Promise<SingleComment | null> {
+  const { data, response } = await api.GET("/api/v1/comments/{number}", {
+    params: { path: { number } },
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading Comment ${number} answered ${response.status}`);
+}

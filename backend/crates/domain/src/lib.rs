@@ -5,6 +5,7 @@
 //! only on `uuid`, `time` and `thiserror`, and `deny.toml` bans the framework crates, and the
 //! decoder of pictures, from it.
 
+pub mod comments;
 pub mod images;
 pub mod members;
 pub mod problems;

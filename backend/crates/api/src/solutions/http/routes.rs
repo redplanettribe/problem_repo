@@ -1756,15 +1756,15 @@ async fn at_stored_name(
 /// The logged-in Member removes a Solution they posted, which is erased at once, then the browser
 /// is sent to the home page.
 ///
-/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-/// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-/// The Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and
-/// the Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
-/// content is kept, so its number is never given again and it still counts toward the posting
-/// caps; its address answers the `404` of a number never assigned from then on. The record does
-/// not hold the Repository, which may be posted again at once, as a new Solution. Neither consent
-/// to the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on
-/// an older consent remove too.
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+/// so every answer but a cross-site request, or a number that is not one, is a `303`. The
+/// Solution's row, its Votes, the Comments under it, whoever posted them, every statement that it
+/// addresses a Problem, whoever made it, and the Reports about it or a Comment under it are deleted
+/// for good, whether or not it is Hidden. A record with none of its content is kept, so its number
+/// is never given again and it still counts toward the posting caps; its address answers the `404`
+/// of a number never assigned from then on. The record does not hold the Repository, which may be
+/// posted again at once, as a new Solution. Neither consent to the Privacy notice in force nor the
+/// absence of a block is asked: a Blocked Member and one on an older consent remove too.
 ///
 /// The Solution was removed, or this Member removed it a moment before, as when the button is
 /// pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is
@@ -1829,6 +1829,7 @@ async fn remove_solution(
             tracing::info!(
                 %member_id,
                 number,
+                comments = removed.comments,
                 votes = removed.votes,
                 statements = removed.statements,
                 reports = removed.reports,

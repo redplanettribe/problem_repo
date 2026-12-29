@@ -8,9 +8,9 @@ use sqlx::PgConnection;
 /// run one after the other and their leaving the site waits, and answers whether they are still
 /// on it.
 ///
-/// No stronger, so a row that only names the Member may be stored meanwhile: a maintainer
-/// removing a **Problem** locks it, then stores a record naming its poster, who may be posting a
-/// **Solution** for it, and each would wait for the other.
+/// No stronger, so a row that only names the Member may be stored meanwhile, and whoever removes a
+/// **Post** may lock the **Members** its records will name: two who remove **Posts** the other
+/// commented under would else wait for each other.
 pub async fn lock_member(
     transaction: &mut PgConnection,
     member_id: MemberId,
