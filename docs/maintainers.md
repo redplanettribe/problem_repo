@@ -94,7 +94,7 @@ A request to remove one, from them or from a person whose data it holds, or a **
 
 The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and the **Comments** under it, its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
 Each **Comment**, **Hidden** or shown and whoever posted it, leaves the record that [removing one](#a-request-to-remove-a-comment) leaves, with the same reason, and its **Reports** go with it.
-So is deleted every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
+Every statement that a **Solution** addresses it is deleted too; the **Solutions** stay, even one left addressing no **Problem**.
 The same transaction deletes the row of each of its **Tags** that no other **Problem** and no **Solution** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
@@ -147,7 +147,7 @@ The record names the **Member** it was posted by only when it was written less t
 The log line holds the number, the reason, how many **Replies** and **Reports** went and whether the line stays in its place, never a text or a name.
 The command exits with a failure that says so when no **Comment** has the number or it is already **Removed**, even while the line stands in its place, and then changes nothing; to remove a **Reply** left under that line, give the **Reply's** own number.
 A number or a reason it cannot read is refused before it connects to the database.
-A database backup restored later brings back the **Comments** removed after it was taken: run the command again for each.
+A database backup restored later brings back the **Comments** removed after it was taken: run the command again for each, but for those that went with a **Post**, which [the restore](#restoring-a-database-backup) removes again with it.
 
 ### A Report about a Solution
 

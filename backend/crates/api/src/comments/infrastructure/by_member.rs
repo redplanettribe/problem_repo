@@ -12,8 +12,8 @@ use sqlx::PgConnection;
 /// why theirs are locked here too.
 ///
 /// All at once, the **Problems** before the **Solutions** and each by ascending number, so that two
-/// blocks or leaves at the same moment never wait for each other. The caller holds the lock on the Member, so
-/// that no **Comment** of theirs is stored under another **Post** meanwhile.
+/// blocks or leaves at the same moment never wait for each other. The caller holds the lock on the
+/// Member, so that no **Comment** of theirs is stored under another **Post** meanwhile.
 pub async fn lock_posts_of(
     transaction: &mut PgConnection,
     member_id: MemberId,

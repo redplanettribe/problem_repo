@@ -612,12 +612,11 @@ async fn lock_to_remove(
 }
 
 /// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, the
-/// **Comments** under it, which each leave a record of their own, its
-/// **Votes**, every statement that it addresses a **Problem**, its **Reports**, the rows of its
-/// **Images** and its links to its **Categories** and **Tags** first, with every Tag no other
-/// post carries, by themselves rather than through the references, as a **Problem's** removal does.
-/// Answers what went, the keys of the Images included, whose objects the caller deletes once
-/// this commits.
+/// **Comments** under it, which each leave a record of their own, its **Votes**, every statement
+/// that it addresses a **Problem**, its **Reports**, the rows of its **Images** and its links to
+/// its **Categories** and **Tags** first, with every Tag no other post carries, by themselves
+/// rather than through the references, as a **Problem's** removal does. Answers what went, the keys
+/// of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
     transaction: &mut PgConnection,
     solution_id: Uuid,

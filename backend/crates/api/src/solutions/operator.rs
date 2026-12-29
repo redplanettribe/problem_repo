@@ -112,14 +112,15 @@ pub enum SolutionCommandError {
 
 /// Erases `solution` now, for a maintainer acting on a data request or plainly illegal content
 /// (spec #333): the same use case as "Sí, eliminar", as a maintainer, so it removes any
-/// **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, with its **Votes**,
-/// the **Comments** under it, whoever posted them, every statement about it and its **Reports**. The record is the one the poster's removal leaves, with the
-/// reason, so the **Solution** still counts toward its poster's caps. Its **Images** go with
-/// it, their objects deleted from `store` once the removal is stored.
+/// **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, with its **Votes**, the
+/// **Comments** under it, whoever posted them, every statement about it and its **Reports**. The
+/// record is the one the poster's removal leaves, with the reason, so the **Solution** still counts
+/// toward its poster's caps. Its **Images** go with it, their objects deleted from `store` once the
+/// removal is stored.
 ///
-/// It logs the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and **Images**
-/// went, and never what the **Solution** was: the log is not a copy of what was erased. A refusal is logged by the
-/// binary with the error alone.
+/// It logs the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and
+/// **Images** went, and never what the **Solution** was: the log is not a copy of what was erased.
+/// A refusal is logged by the binary with the error alone.
 ///
 /// # Errors
 ///

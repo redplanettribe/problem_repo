@@ -322,12 +322,12 @@ impl ProblemRepository for PgProblemRepository<'_> {
     }
 }
 
-/// Deletes the **Problem** `problem_id` with a real `DELETE`, the **Comments** under it, which
-/// each leave a record of their own, its **Votes**, its **Reports**, every statement that a
-/// **Solution** addresses it, the rows of its **Images** and its links to its **Categories** and
-/// **Tags** first, by themselves rather than through the references, as the erase of a **Member** handles every
-/// reference itself, and every Tag no other post carries; then stores `record`. Answers what
-/// went, the keys of the Images included, whose objects the caller deletes once this commits.
+/// Deletes the **Problem** `problem_id` with a real `DELETE`, the **Comments** under it, which each
+/// leave a record of their own, its **Votes**, its **Reports**, every statement that a **Solution**
+/// addresses it, the rows of its **Images** and its links to its **Categories** and **Tags** first,
+/// by themselves rather than through the references, as the erase of a **Member** handles every
+/// reference itself, and every Tag no other post carries; then stores `record`. Answers what went,
+/// the keys of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
     connection: &mut PgConnection,
     problem_id: Uuid,

@@ -865,17 +865,17 @@ export interface paths {
          * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
          *     so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
          *     row, its Votes, the Comments under it, whoever posted them, every statement that a Solution
-         *     addresses it and the Reports about it or a Comment under it are deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
-         *     even one left addressing no Problem. A record with none of the Problem's text is kept, so its
-         *     number is never given again; its address answers the `404` of a number never assigned from then
-         *     on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
-         *     Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
-         *     removed it a moment before, as when the button is pressed twice: `Location` is the home page,
-         *     `/`, with an `aviso` of `HomePageNotice`. Nobody is logged in:
-         *     `/entrar?destino=problema-<number>`. No Problem this Member posted has the number, as when
-         *     someone else posted it or it was removed long enough ago that its record no longer names them:
-         *     `/problemas/<number>`, which shows the Problem if anyone may see it and renders the `404` page
-         *     otherwise. Nothing changes on any refusal.
+         *     addresses it and the Reports about it or a Comment under it are deleted for good, whatever Votes
+         *     it has and whether or not it is Hidden. The Solutions stay, even one left addressing no Problem.
+         *     A record with none of the Problem's text is kept, so its number is never given again; its
+         *     address answers the `404` of a number never assigned from then on. Neither consent to the
+         *     Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on an
+         *     older consent remove too. The Problem was removed, or this Member removed it a moment before, as
+         *     when the button is pressed twice: `Location` is the home page, `/`, with an `aviso` of
+         *     `HomePageNotice`. Nobody is logged in: `/entrar?destino=problema-<number>`. No Problem this
+         *     Member posted has the number, as when someone else posted it or it was removed long enough ago
+         *     that its record no longer names them: `/problemas/<number>`, which shows the Problem if anyone
+         *     may see it and renders the `404` page otherwise. Nothing changes on any refusal.
          */
         post: operations["removeProblem"];
         delete?: never;
@@ -1679,15 +1679,15 @@ export interface paths {
         /**
          * The logged-in Member removes a Solution they posted, which is erased at once, then the browser
          *     is sent to the home page.
-         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-         *     The Solution's row, its Votes, the Comments under it, whoever posted them, every statement that
-         *     it addresses a Problem, whoever made it, and the Reports about it or a Comment under it are deleted for good, whether or not it is Hidden. A record with none of its
-         *     content is kept, so its number is never given again and it still counts toward the posting
-         *     caps; its address answers the `404` of a number never assigned from then on. The record does
-         *     not hold the Repository, which may be posted again at once, as a new Solution. Neither consent
-         *     to the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on
-         *     an older consent remove too.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+         *     so every answer but a cross-site request, or a number that is not one, is a `303`. The
+         *     Solution's row, its Votes, the Comments under it, whoever posted them, every statement that it
+         *     addresses a Problem, whoever made it, and the Reports about it or a Comment under it are deleted
+         *     for good, whether or not it is Hidden. A record with none of its content is kept, so its number
+         *     is never given again and it still counts toward the posting caps; its address answers the `404`
+         *     of a number never assigned from then on. The record does not hold the Repository, which may be
+         *     posted again at once, as a new Solution. Neither consent to the Privacy notice in force nor the
+         *     absence of a block is asked: a Blocked Member and one on an older consent remove too.
          *
          *     The Solution was removed, or this Member removed it a moment before, as when the button is
          *     pressed twice: `Location` is the home page, `/`, with an `aviso` of `HomePageNotice`. Nobody is

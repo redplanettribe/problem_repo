@@ -11,13 +11,11 @@ use crate::comments;
 /// was erased if there was such a Member (ADR 0017).
 ///
 /// Every row that is about the Member or the address of their email **Login** is deleted, each
-/// **Problem**, each **Solution** and each **Comment** they posted is kept as **posted by**
-/// nobody, what they said a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes with their
-/// row, the folded form of their **Username** joins the retired ones and the departure is
-/// recorded.
-/// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
-/// (ADR 0020).
-/// It takes a connection so that the caller makes all of it one transaction, as
+/// **Problem**, each **Solution** and each **Comment** they posted is kept as **posted by** nobody,
+/// what they said a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes
+/// with their row, the folded form of their **Username** joins the retired ones and the departure
+/// is recorded. Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
+/// (ADR 0020). It takes a connection so that the caller makes all of it one transaction, as
 /// `PgMemberRepository::erase` does.
 ///
 /// # Errors
@@ -78,10 +76,10 @@ pub async fn erase_member_again(
 
 /// Deletes every row that is about the **Member** `member_id` or the address of their email
 /// **Login**, keeps each **Problem**, each **Solution** and each **Comment** they posted, and the
-/// record of each **Removed** one, as posted by nobody, and what they said a Solution **addresses** as said by
-/// nobody, lists each Login **Blocked** at `departed_at` and retires the folded form of their
-/// **Username**. Answers what was erased, with the key of their **Avatar**, if there was such a
-/// Member; when there was none, nothing changes.
+/// record of each **Removed** one, as posted by nobody, and what they said a Solution **addresses**
+/// as said by nobody, lists each Login **Blocked** at `departed_at` and retires the folded form of
+/// their **Username**. Answers what was erased, with the key of their **Avatar**, if there was such
+/// a Member; when there was none, nothing changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
     key: &BlockListKey,
@@ -140,8 +138,8 @@ async fn erase_what_is_kept_of(
     Ok(Some(erased))
 }
 
-/// Keeps every **Comment**, **Problem** and **Solution** the **Member** posted, and the record of each
-/// **Removed** one, as posted by nobody. The caller holds the lock on the Member.
+/// Keeps every **Comment**, **Problem** and **Solution** the **Member** posted, and the record of
+/// each **Removed** one, as posted by nobody. The caller holds the lock on the Member.
 async fn leave_what_they_posted_by_nobody(
     connection: &mut PgConnection,
     member_id: MemberId,

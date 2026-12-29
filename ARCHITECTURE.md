@@ -924,9 +924,9 @@ crates/api/src/
                            and erase_member_again(), the same after a backup restore; both
                            list each Blocked Login first, delete the Member's Votes on
                            Problems and on Solutions, checks of Repositories and log of
-                           statements, and leave the Problems and the Solutions the Member
-                           posted posted by nobody, and what they said a Solution addresses
-                           said by nobody
+                           statements, and leave the Problems, the Solutions and the Comments
+                           the Member posted, and the records of Removed ones, posted by
+                           nobody, and what they said a Solution addresses said by nobody
       block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
                            block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
                            each after its length; and the writes that list a departing
