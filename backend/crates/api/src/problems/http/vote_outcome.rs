@@ -12,12 +12,12 @@
 use axum::response::Response;
 use domain::problems::{PostKind, PostNumber};
 
-use super::address::{post_path, problem_number_path};
+use super::address::{post_number_path, post_path};
 use super::outcome_codes::{HomePageError, PostListPageError, ProblemPageError, VoteCode};
 use super::requests::VoteForm;
 use crate::http::redirect::{percent_encoded, see_other, with_code};
 use crate::http::site_pages::HOME_PAGE;
-use crate::solutions::{SolutionPageError, solution_number_path};
+use crate::solutions::SolutionPageError;
 
 /// Where the pill was pressed, as its form names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,7 +114,7 @@ pub fn blocked(from: &VotedFrom, on: &VotedOn<'_>) -> Response {
 /// anyone can see has it, so one hidden while the page was open looks like one that never
 /// existed.
 pub fn no_post(post: PostNumber) -> Response {
-    see_other(number_path(post))
+    see_other(post_number_path(post))
 }
 
 /// The list of the posts of `kind`, whole or narrowed.
@@ -132,13 +132,6 @@ fn card_id(post: PostNumber) -> String {
         PostKind::Solution => "solucion",
     };
     format!("{kind}-{}", post.number)
-}
-
-fn number_path(post: PostNumber) -> String {
-    match post.kind {
-        PostKind::Problem => problem_number_path(post.number),
-        PostKind::Solution => solution_number_path(post.number),
-    }
 }
 
 /// The address of the place `from` names, told why the press was `refused` when it was.
@@ -163,7 +156,7 @@ fn back(from: &VotedFrom, on: &VotedOn<'_>, refused: Option<VoteCode>) -> String
         VotedFrom::PostPage => {
             let page = on
                 .title
-                .map_or_else(|| number_path(post), |title| post_path(post, title));
+                .map_or_else(|| post_number_path(post), |title| post_path(post, title));
             match (refused, post.kind) {
                 (Some(code), PostKind::Problem) => with_code(&page, ProblemPageError::Vote(code)),
                 (Some(code), PostKind::Solution) => with_code(&page, SolutionPageError::Vote(code)),

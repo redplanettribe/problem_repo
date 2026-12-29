@@ -4,7 +4,7 @@
 use domain::problems::{PostKind, PostNumber};
 use domain::text::slug;
 
-use crate::solutions::solution_path;
+use crate::solutions::{solution_number_path, solution_path};
 
 /// The number of a post, a **Problem** or a **Solution**, as the site writes it (ADR 0018): digits
 /// only, no sign, no leading zero, and small enough for the column. Anything else names no post,
@@ -45,6 +45,14 @@ pub fn post_path(post: PostNumber, title: &str) -> String {
 /// has the number.
 pub fn problem_number_path(number: i64) -> String {
     format!("/problemas/{number}")
+}
+
+/// The path of the page of `post`, of either kind, whatever its slug, as [`problem_number_path`].
+pub fn post_number_path(post: PostNumber) -> String {
+    match post.kind {
+        PostKind::Problem => problem_number_path(post.number),
+        PostKind::Solution => solution_number_path(post.number),
+    }
 }
 
 #[cfg(test)]

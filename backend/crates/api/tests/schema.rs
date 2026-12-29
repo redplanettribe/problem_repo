@@ -3421,6 +3421,121 @@ async fn a_member_erased_by_the_release_before_comments_leaves_theirs_posted_by_
     assert_eq!(removed, [false], "that release never removes them");
 }
 
+/// The destinations of a login on the way to commenting (spec #480, "Writing").
+const COMMENT_DESTINATIONS: [&str; 6] = [
+    "problema-12-comentar",
+    "solucion-12-comentar",
+    "problema-12-comentario-57",
+    "solucion-12-comentario-57",
+    "problema-9223372036854775807-comentar",
+    "solucion-9223372036854775807-comentario-9223372036854775807",
+];
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_may_lead_to_the_form_for_a_comment_and_to_a_comment(pool: PgPool) {
+    for destination in COMMENT_DESTINATIONS {
+        start_login(&pool, destination).await.unwrap();
+    }
+
+    for destination in [
+        "comentar",
+        "problema-comentar",
+        "problema--comentar",
+        "problema-0-comentar",
+        "problema-012-comentar",
+        "problema-12-comentar-",
+        "problema-12-comentar-57",
+        "problema-12-Comentar",
+        "problema-12-comentario",
+        "problema-12-comentario-",
+        "problema-12-comentario-0",
+        "problema-12-comentario-057",
+        "problema-12-comentario-abc",
+        "problema-12-comentario-57/../x",
+        "problema-12-comentario-57-comentar",
+        "problema-12-comentarios-57",
+        "solucion-para-12-comentar",
+        "otro-problema-12-comentario-57",
+        "/problemas/12#comentar",
+        "/problemas/12/comentarios/57",
+    ] {
+        assert_eq!(
+            broken_rule(start_login(&pool, destination).await).as_deref(),
+            Some("login_attempts_destination_is_known"),
+            "{destination:?}"
+        );
+    }
+}
+
+// The first release with Comments, before a login could lead to one, on the schema that lets it,
+// after a rollback and while the migration runs (ADR 0007, spec #480 "Rollback"). The statements
+// are those of that release on `login_attempts`, the one table the migration touches, copied here,
+// so none of them changes when the code does.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_starts_a_login_to_every_destination_it_knows(
+    pool: PgPool,
+) {
+    for destination in [
+        None,
+        Some("publicar"),
+        Some("mas-votados"),
+        Some("publicar-solucion"),
+        Some("problema-12"),
+        Some("solucion-12"),
+        Some("solucion-para-12"),
+        Some("otro-problema-9223372036854775807"),
+    ] {
+        sqlx::query(
+            "INSERT INTO login_attempts
+                 (token_hash, address, code_hash, tries_left, code_expires_at, destination)
+             VALUES (sha256(convert_to(coalesce($1, ''), 'UTF8')), 'vecina@example.test',
+                     sha256('code'), 5, now(), $1)",
+        )
+        .bind(destination)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("{destination:?}: {error}"));
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_carries_a_login_on_the_way_to_one_to_its_end(
+    pool: PgPool,
+) {
+    // It takes a code it does not know for no destination, so the login lands on the home page;
+    // every write it makes on the way must pass the wider check.
+    for destination in COMMENT_DESTINATIONS {
+        start_login(&pool, destination).await.unwrap();
+
+        let row = sqlx::query(
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
+             FROM login_attempts WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
+        )
+        .bind(destination)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
+        assert_eq!(row.get::<String, _>("destination"), destination);
+
+        let mut connection = pool.acquire().await.unwrap();
+        for older_write in [
+            "UPDATE login_attempts SET tries_left = tries_left - 1
+             WHERE token_hash = sha256(convert_to($1, 'UTF8')) AND tries_left > 0
+             RETURNING tries_left",
+            "UPDATE login_attempts SET verified_at = now(), hold_expires_at = now()
+             WHERE token_hash = sha256(convert_to($1, 'UTF8')) AND verified_at IS NULL",
+            "DELETE FROM login_attempts WHERE token_hash = sha256(convert_to($1, 'UTF8'))
+             RETURNING address",
+        ] {
+            run(&mut connection, older_write, destination).await;
+        }
+    }
+
+    assert_eq!(count(&pool, "login_attempts").await, 0);
+}
+
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search"; spec #402, "Commands,
 // locally, docs").
 

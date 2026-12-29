@@ -2107,8 +2107,10 @@ export interface components {
              *     number, written in digits with no leading zero; `solucion-para-<number>`, the block on
              *     that page that proposes a Solution; `solucion-<number>`, the page of the Solution with
              *     that number; `otro-problema-<number>`, the block on that page that says it addresses
-             *     another Problem; or `publicar-solucion`, the form a Member posts a Solution with from no
-             *     Problem's page. It is a code, never an address. Any other value is ignored, never refused.
+             *     another Problem; `publicar-solucion`, the form a Member posts a Solution with from no
+             *     Problem's page; `problema-<number>-comentar` or `solucion-<number>-comentar`, the form for
+             *     a Comment at the end of that post's thread; or `problema-<number>-comentario-<number>` or
+             *     `solucion-<number>-comentario-<number>`, the Comment with the second number. It is a code, never an address. Any other value is ignored, never refused.
              *     Without one on the list, the destination of the login attempt this browser's code replaces
              *     is kept, else the home page.
              */
@@ -3861,7 +3863,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            /** @description The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>`, `/soluciones/<number>#otro-problema`, or, under `/problemas/<number>` or `/soluciones/<number>`, `#comentar` or `/comentarios/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4185,7 +4187,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is the home page with an `aviso`, whether they became one now or already were, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is the home page with an `aviso`, whether they became one now or already were, or the page of the destination the Pending login keeps (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, `/problemas/<number>`, `/problemas/<number>#proponer`, `/soluciones/<number>`, `/soluciones/<number>#otro-problema`, or, under `/problemas/<number>` or `/soluciones/<number>`, `#comentar` or `/comentarios/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

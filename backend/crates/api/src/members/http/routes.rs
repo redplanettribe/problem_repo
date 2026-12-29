@@ -350,8 +350,10 @@ async fn login_attempt(
             description = "The Member is logged in and `Location` is `/`, or the page of the \
                            destination the login attempt keeps (`/publicar`, `/publicar/solucion`, \
                            `/problemas?orden=votos`, `/problemas/<number>`, \
-                           `/problemas/<number>#proponer`, `/soluciones/<number>` or \
-                           `/soluciones/<number>#otro-problema`); or nobody is, and \
+                           `/problemas/<number>#proponer`, `/soluciones/<number>`, \
+                           `/soluciones/<number>#otro-problema`, or, under `/problemas/<number>` \
+                           or `/soluciones/<number>`, `#comentar` or \
+                           `/comentarios/<number>`); or nobody is, and \
                            `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` \
                            when the address is no Member's Login.",
             headers(
@@ -455,8 +457,9 @@ async fn check_login_code(
                            were, or the page of the destination the Pending login keeps \
                            (`/publicar`, `/publicar/solucion`, `/problemas?orden=votos`, \
                            `/problemas/<number>`, `/problemas/<number>#proponer`, \
-                           `/soluciones/<number>` or `/soluciones/<number>#otro-problema`); \
-                           or nobody became a Member, and `Location` is `/entrar/nombre` or \
+                           `/soluciones/<number>`, `/soluciones/<number>#otro-problema`, or, \
+                           under `/problemas/<number>` or `/soluciones/<number>`, `#comentar` or \
+                           `/comentarios/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or \
                            `/entrar` with an `error`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),

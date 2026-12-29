@@ -23,6 +23,12 @@ pub fn comment_fragment(number: i64) -> String {
     format!("#comentario-{number}")
 }
 
+/// The path of the form that writes a **Comment**, at the end of the thread on the page at
+/// `post_page`. A browser carries its fragment along the redirect to the current address.
+pub fn comment_form_path(post_page: &str) -> String {
+    format!("{post_page}#comentar")
+}
+
 /// Where a form about the **Comment** numbered `number` leads when nobody may see one with that
 /// number: the site has no page there, so it is the `404` one. It names no **Post**, since that
 /// would tell a **Hidden** **Comment** from a number never given.

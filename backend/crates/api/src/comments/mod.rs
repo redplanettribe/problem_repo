@@ -26,10 +26,11 @@ mod infrastructure;
 mod operator;
 
 pub use cleanup::clean_up;
-// The addresses and the read of one are for a Report about a Comment.
+// The addresses and the read of one are for a Report about a Comment, and two of the addresses for
+// a login that returns to the form or to a Comment.
 pub use http::{
-    comment_fragment, comment_number_path, comment_path, comment_routes, comment_seen_by, routes,
-    solution_routes, thread_page_path,
+    comment_form_path, comment_fragment, comment_number_path, comment_path, comment_routes,
+    comment_seen_by, routes, solution_routes, thread_page_path,
 };
 pub use infrastructure::PgCommentRepository;
 pub(crate) use infrastructure::{

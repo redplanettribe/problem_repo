@@ -414,8 +414,11 @@ crates/domain/src/
     login_destination.rs   LoginDestination: the fixed list of pages a login may return a person
                            to, each by its code (`publicar`, `mas-votados`,
                            `problema-<number>`, `solucion-para-<number>`,
-                           `solucion-<number>`, `otro-problema-<number>`, a Solution's, and
-                           `publicar-solucion`; a DestinationNumber is read as a number and
+                           `solucion-<number>`, `otro-problema-<number>`, a Solution's,
+                           `publicar-solucion`, and, for the form for a Comment and for one
+                           Comment, `problema-<number>-comentar` and
+                           `problema-<number>-comentario-<number>`, or the same with
+                           `solucion-`; a DestinationNumber is read as a number and
                            nothing else), so login is no open redirect
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
@@ -699,7 +702,8 @@ crates/api/src/
                            sees it, and page_for(), the page of the thread that holds it, for
                            read_comment and for a Report
       address.rs           the paths of a Comment on the site: the one to keep, the page of the
-                           thread and its fragment, and the one that is the 404 page
+                           thread and its fragment, the form at the end of the thread, and the
+                           one that is the 404 page
       requests.rs          ThreadPageParams, the page asked for
       responses.rs         ThreadPageResponse and its ThreadPlaceResponses, each a
                            ThreadCommentResponse or, where one was removed, a
@@ -1063,7 +1067,8 @@ crates/api/src/
       address.rs           post_number(), how a request writes the number of a Problem, of a
                            Solution or of a Comment, spelled as ADR 0018 says; and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
-                           builds it; and post_path(), that of a post of either kind
+                           builds it; and post_path() and post_number_path(), those of a post of
+                           either kind, with its slug and by its bare number
       responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
                            the Images feature's ImageResponses and, for its poster, its
                            ImageAddingResponse, its CategoryResponses
