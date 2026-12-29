@@ -83,7 +83,8 @@
 # the thread or with `backend comment remove` within the same checks. Three more are written in the
 # `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, one that
 # a Blocked Member may not edit and removes, and one under somebody else's Hidden Solution, which
-# they remove from the list of their own Comments. vecina's list is read, and nothing removed from it.
+# they remove from the list of their own Comments. They then accept the Privacy notice in force from
+# the page that asks for it. vecina's list is read, and nothing removed from it.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -1750,6 +1751,10 @@ for wait in "&minutos=1260:1260 minutos" "&minutos=49:49 minutos" "&minutos=-3:1
 done
 pass
 
+# What both boxes that accept the Privacy notice, at the first login and when it changed, say after
+# naming it.
+WHAT_IS_PUBLIC='Mi nombre de usuario, lo que publique, mis comentarios y mi página pública son visibles para cualquier persona, y otros Miembros pueden mencionarme.</span>'
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
 check "a new Member logs in through the pill on a Problem's page, told of a code and a Username refused and of an error neither page knows, and lands back on it, having cast nothing"
@@ -1765,6 +1770,7 @@ follow
 expect_page 'role="alert">El código tiene 6 números.</p>' 'sentence "El código tiene 6 números."'
 type_login_code "${email}"
 expect_unknown_refusal '/entrar/nombre?error=no-existe'
+expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
 read_form username
 fill username "a b"
 tick is_15_or_older
@@ -2104,6 +2110,15 @@ done
 take_session_back
 pass
 
+check "logged out, the Privacy notice says which features have not arrived yet, and the Posting rules say what a good Comment is"
+put_session_aside
+open_page /privacidad
+expect_page '<li>Los votos en los comentarios, las menciones y las notificaciones todavía no están en el sitio.' 'line on what has not arrived yet'
+open_page /normas
+expect_page '>Qué es un buen comentario</h2><p>Un buen comentario ayuda a entender el Problema o a mejorar la Solución' 'section "Qué es un buen comentario"'
+take_session_back
+pass
+
 # The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
 check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
 put_session_aside
@@ -2351,7 +2366,7 @@ POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin 
 POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
 # What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
 # the Member's Problems, whether or not they have either.
-LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
+LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste, con sus fotos, y tus comentarios se quedan en el sitio, sin tu nombre. Al irte puedes pedir que borremos todos tus comentarios.</p>'
 AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
 # The leave confirmation counts what the Member logged in posted, $2 such as "1 problema" and $3
@@ -2371,7 +2386,7 @@ expect_profile_and_leaving_counts() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page "<p><a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</p>" "\"$2 y $3.\", each a link"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
-    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images and the Comments stay'
     expect_leaving_counts "$@"
 }
 
@@ -2382,7 +2397,7 @@ expect_nothing_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page '<p>Todavía no has publicado nada.</p>' 'sentence "Todavía no has publicado nada."'
     expect_page "<a href=\"$1\">Ver mi página pública</a>" "\"Ver mi página pública\" linking to $1"
-    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images and the Comments stay'
     open_page /perfil/dejar
     expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
     expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre."'
@@ -2713,7 +2728,7 @@ pass
 # The file of the Avatar the run sets: the seed's own, drawn for the repository.
 AVATAR_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/avatar-sun.jpg"
 AVATAR_LABEL='<dt id="avatar-label">Foto de perfil</dt>'
-AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
+AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública y junto a tus comentarios. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
 AVATAR_BLOCKED='<p class="profile-hint">Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.</p>'
 AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
 # The form "Quitar la foto" is in, as `look_within` takes it.
@@ -5254,8 +5269,27 @@ read_form post
 press
 expect_removed_from_the_list "${blocked_comment}"
 expect_page 'No tienes ningún comentario' 'line of an empty list'
-move_consent 1
+pass
+
+check "the same Member is told what changed in the Privacy notice, is refused with the box unticked, accepts it, and is not asked again"
 open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${COMMENTED_PROBLEM} sent a Member on an older consent to ${E2E_PAGE}"
+expect_page ': ahora los Miembros pueden escribir comentarios, y más adelante podrán votar por ellos, mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
+expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
+expect_page '<a href="/perfil/dejar">No acepto</a>' 'link "No acepto"'
+read_form accepts_privacy_notice
+press
+expect_location '^/privacidad/aceptar\?error=casilla$'
+follow
+expect_page 'role="alert">Marca la casilla para aceptar el aviso.</p>' 'sentence "Marca la casilla para aceptar el aviso."'
+read_form accepts_privacy_notice
+tick accepts_privacy_notice
+press
+expect_location '^/$'
+follow
+[[ "${E2E_PAGE}" == / ]] || fail "accepting the notice led to ${E2E_PAGE}"
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_PAGE}" == "${COMMENTED_PROBLEM}" ]] || fail "a Member who accepted the notice was sent on to ${E2E_PAGE}"
 [[ "${E2E_BODY}" != *"id=\"comentario-${blocked_comment}\""* ]] || fail "${E2E_PAGE} still shows the Comment ${blocked_comment}"
 pass
 
