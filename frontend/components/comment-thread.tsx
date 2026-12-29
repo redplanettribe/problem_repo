@@ -67,17 +67,19 @@ function numberOf({ number }: Comment): number {
   return number;
 }
 
-// What closes a form, the first in the order the API judges a Comment: an older consent, a block, the
-// Post being Hidden, the Comment in `place` being full, and the limits. Null when nothing does. The form at the end is
-// in no place, and `commenting` is null for nobody logged in.
+// What closes a form, the first in the order the API judges a Comment: a block, the Post being Hidden,
+// the Comment in `place` being full, and the limits. An older consent, which the API judges before them
+// all, comes after a Hidden Post, where accepting the Privacy notice would open no form. Null when
+// nothing does. The form at the end is in no place, and `commenting` is null for nobody logged in.
 function whatCloses(
   { hidden }: ThreadPost,
   commenting: CommentingState | null,
   place: ThreadPlace | null,
 ): ClosedBecause | null {
   const refusal = commenting?.refusal ?? null;
-  if (refusal === "consentNotCurrent" || refusal === "blocked") return refusal;
+  if (refusal === "blocked") return refusal;
   if (hidden) return "hiddenPost";
+  if (refusal === "consentNotCurrent") return refusal;
   if (place !== null && repliesTakenAt(place) === "full") return "full";
   return refusal;
 }

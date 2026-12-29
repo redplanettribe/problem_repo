@@ -89,8 +89,8 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. `commenting` says whether the Member asking may write now, and is null when nobody is
-/// logged in: a block, then a cap of the whole site or the Member's daily one, with the wait. The cap
-/// by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only
+/// logged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the
+/// Member's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only
 /// by the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a
 /// number no Problem has.
 #[utoipa::path(
