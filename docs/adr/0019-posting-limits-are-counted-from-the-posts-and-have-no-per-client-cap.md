@@ -48,8 +48,8 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   Node takes headers of up to 64 KiB, set in the `Dockerfile` for production and the dev stack alike, which hold that address, the `Referer` that may repeat the one before it, and the cookies.
   The search and the other buttons that send the form as a `GET` are held to those 64 KiB alone: past them, as with thousands of emoji in both descriptions, Node answers a bare `431`, and Back recovers the text.
   The proxy in front of production documents a limit of 16 KB on an address, but passed ones of 48,000 bytes on to the site on 2026-12-21; if it ever holds to it, long forms are refused there.
-  Amended 2026-12-28, by [spec #480](https://github.com/redplanettribe/problem_repo/issues/480): a refused **Report** about a **Comment** goes back to its form the same way, with the reason, the text and the reply address; the one about a **Post** still comes back empty.
   A cap met on the post leads to the first step without the text, where the browser's Back recovers it as above.
+  Amended 2026-12-28, by [spec #480](https://github.com/redplanettribe/problem_repo/issues/480): a refused **Report** about a **Comment** goes back to its form the same way, with the reason, the text and the reply address; the one about a **Post** still comes back empty.
   Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a **Solution** may be posted with the new **Problem** it addresses, both or neither, and each counts toward the caps of its own kind, so a cap reached on either kind, the **Member's** or the site-wide one, refuses both and spends neither.
   The numbers are those above, and the statement that the one addresses the other is not counted, as for any posted **Solution**.
   A cap on **Problems** leads back to the form with what was typed, since the **Solution** may still be posted for a **Problem** on the site.
