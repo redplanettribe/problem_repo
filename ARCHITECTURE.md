@@ -744,13 +744,16 @@ crates/api/src/
                            the 404 page
       requests.rs          CommentPageParams, the page asked for, CommentForm, ReplyForm,
                            CommentEditForm and CommentRemovalForm
-      responses.rs         ThreadPageResponse, with a CommentingStateResponse for a Member, and its ThreadPlaceResponses, each a
+      responses.rs         ThreadPageResponse, with a CommentingStateResponse for a Member, which
+                           holds a CommentingRefusalResponse, and its ThreadPlaceResponses, each a
                            ThreadCommentResponse or, where one was removed, a
                            RemovedCommentResponse, with whether it takes one more Reply, by the
                            rule of the domain crate, or, where a Hidden one is not the reader's,
                            an UnavailableCommentResponse, each with its Replies;
                            CommentResponse, what both are; SingleCommentResponse, one Comment read
-                           by its number, with its CommentedPostResponse; and TextPieceResponse
+                           by its number, with its CommentedPostResponse; OwnCommentResponse, one
+                           on its Member's own list, with its OwnCommentPostResponse; and
+                           TextPieceResponse
     infrastructure/
       queries.rs           the read queries (thread_page, count_thread, single_comment and
                            count_before, which its page is worked out from, and
@@ -1228,7 +1231,7 @@ crates/api/src/
                            AddressedProblemReadModel, AddressedOnCardReadModel,
                            ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
                            ProblemSearchReadModel, CategoryReadModel,
-                           FiledCategoryReadModel)
+                           FiledCategoryReadModel, PostTitleReadModel, for a post of either kind)
   reports/                 the Reports feature, a write that copies members/; its routes are
                            merged into the Problems', the Solutions' and the Comments' in
                            app.rs, since a Report hangs from what it is about

@@ -3735,6 +3735,7 @@ async fn older_release_removes(
     let number = number_of(pool, comment).await;
     let mut transaction = pool.begin().await.unwrap();
     if reason.is_some() {
+        let with_replies = false;
         sqlx::query(
             "SELECT FROM members
              WHERE id IN (
@@ -3745,7 +3746,7 @@ async fn older_release_removes(
              ORDER BY id FOR KEY SHARE",
         )
         .bind(number)
-        .bind(false)
+        .bind(with_replies)
         .execute(&mut *transaction)
         .await
         .unwrap();
@@ -3829,6 +3830,13 @@ async fn the_first_release_with_comments_shows_a_thread_one_was_edited_in(pool: 
         older_thread(&pool, None, Some(SOLUTION), None).await,
         [OlderThreadRow::shown(SOLUTION_COMMENT, "A mí también", 0)]
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_first_release_with_comments_counts_a_thread_and_finds_where_the_address_of_one_leads(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_comments(&pool).await;
 
     let counted: (i64, i64) = sqlx::query_as(older_read(
         "SELECT count(*) FILTER (WHERE seen.readable AND comments.hidden_at IS NULL),
@@ -3860,10 +3868,16 @@ async fn the_first_release_with_comments_shows_a_thread_one_was_edited_in(pool: 
     .fetch_one(&pool)
     .await
     .unwrap();
-    let problem = Some(1);
+    let problem_number = Some(1);
     assert_eq!(
         single,
-        (id(REPLY), "A mí también".to_owned(), comment, problem, None),
+        (
+            id(REPLY),
+            "A mí también".to_owned(),
+            comment,
+            problem_number,
+            None
+        ),
         "where the address of one leads"
     );
 
@@ -3920,7 +3934,7 @@ async fn the_first_release_with_comments_hides_one_and_shows_it_again(pool: PgPo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_first_release_with_comments_removes_one_and_then_its_last_reply(pool: PgPool) {
+async fn the_first_release_with_comments_removes_them_and_lists_the_removals(pool: PgPool) {
     a_problem_and_a_solution_with_comments(&pool).await;
     let (comment, reply, under_the_solution) = (
         number_of(&pool, COMMENT).await,

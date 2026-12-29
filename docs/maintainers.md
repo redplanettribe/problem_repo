@@ -127,7 +127,8 @@ A database backup restored later brings back the **Solutions** removed after it 
 
 ### A request to remove a Comment
 
-A **Member** removes a **Comment** of theirs themselves, from its thread or from the private list of all of theirs, `/perfil/comentarios`, even one that is **Hidden** or under a **Hidden** **Post**, while they are **Blocked** and without accepting a changed **Privacy notice**.
+A **Member** removes a **Comment** of theirs themselves, from its thread or from the private list of all of theirs, `/perfil/comentarios`, **Hidden** or not, and while they are **Blocked** too.
+The list also reaches one under a **Hidden** **Post** somebody else posted, and opens without accepting a changed **Privacy notice**, where the thread does not.
 Whoever posted the **Post** cannot remove other **Members'** **Comments** under it: they report them, as anyone does.
 So the **Operator** is asked by a person whose data one holds, by a **Member** who cannot log in, or by one who has left the site, whose **Comments** stayed.
 
@@ -619,7 +620,7 @@ The addresses and links keep working through a rename, since they carry the slug
 
 ## A Member who asks by email to leave the site
 
-A **Member** who can log in leaves the site themselves, from their profile page, where a box removes all their **Comments** too; to remove only some, they do it first from the private list the page links to.
+A **Member** who can log in leaves the site themselves, from the page "Dejar el sitio" of their profile leads to; when they have **Comments**, a box there removes them all too, and to remove only some they do it first, from the private list that page links to.
 One who cannot, because they lost their mailbox, writes to the Operator, who runs this in the production container, whose environment already has what the command needs:
 
 ```sh
