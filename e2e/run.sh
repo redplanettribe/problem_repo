@@ -86,6 +86,8 @@
 # they remove from the list of their own Comments. They then accept the Privacy notice in force from
 # the page that asks for it. vecina's list is read, and nothing removed from it.
 #
+# The Privacy notice and the Posting rules are read logged out, for what they say of Comments.
+#
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
 # searched for by its poster once before it is Hidden and once after, and the Solution the run
@@ -2364,8 +2366,8 @@ pass
 # their own Public page does.
 POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
 POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
-# What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
-# the Member's Problems, whether or not they have either.
+# What /perfil and the leave confirmation say leaving does to the Avatar, and what /perfil says it
+# does to the Images on what the Member posted and to their Comments, whether or not they have any.
 LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste, con sus fotos, y tus comentarios se quedan en el sitio, sin tu nombre. Al irte puedes pedir que borremos todos tus comentarios.</p>'
 AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 

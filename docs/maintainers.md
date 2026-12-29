@@ -75,9 +75,6 @@ It is never a **Problem's** **Category**, which only its poster chooses and no c
 A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem**, the **Solution** or the **Comment** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
-No **Member** can write a **Comment** yet: that opens once the **Privacy notice** covers **Comments** ([spec #480](https://github.com/redplanettribe/problem_repo/issues/480)).
-What this page says of them is what the commands already do, for the day they are written.
-
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
 
 ### A request to remove a Problem
