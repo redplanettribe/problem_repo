@@ -149,6 +149,7 @@ mod tests {
 
     use super::super::fakes::{InMemoryComments, KeptComment};
     use super::super::ports::{EarlierComment, ReplyPlace};
+    use super::super::remove_comment::remove_comment;
     use super::*;
     use crate::comments::CommentState::{Hidden, Placeholder, Shown};
     use crate::comments::REPLIES_PER_COMMENT_MAX;
@@ -156,7 +157,7 @@ mod tests {
     use crate::members::application::fakes::{
         InMemoryMembers, InMemoryOperator, NOW, address, member,
     };
-    use crate::problems::{CapReached, PostNumber, Wait};
+    use crate::problems::{CapReached, PostNumber, Remover, Wait};
     use crate::reports::ReportReason;
 
     /// The version of the **Privacy notice** the fake Members consented to.
@@ -616,7 +617,14 @@ mod tests {
         assert_eq!(third(), too_many);
         comments.hide(2);
         assert_eq!(third(), too_many);
-        comments.remove(reply.comment().number);
+        let remover = Remover::Poster(ana().id());
+        block_on(remove_comment(
+            &comments,
+            reply.comment().number,
+            remover,
+            NOW,
+        ))
+        .unwrap();
         assert_eq!(third(), too_many);
 
         let a_minute_later = NOW + Duration::minutes(1);

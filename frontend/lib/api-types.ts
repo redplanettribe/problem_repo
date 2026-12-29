@@ -76,9 +76,10 @@ export interface paths {
          * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
          *     that Post's thread that holds it for the person asking, and its text split into plain text and
          *     links.
-         * @description A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers
-         *     the same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to
-         *     anyone but the logged-in Member who posted the Post.
+         * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
+         *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
+         *     thread, for one the thread leaves out, and for one under a Hidden Post, to anyone but the
+         *     logged-in Member who posted the Post.
          */
         get: operations["readComment"];
         put?: never;
@@ -677,8 +678,9 @@ export interface paths {
          *     pages there are and how many Comments, Replies included.
          * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
          *     are who posted the Problem, when it was written and last edited, and its text split into plain
-         *     text and links. A Hidden Comment, what a removed one leaves behind and every Reply under
-         *     either are left out and not counted.
+         *     text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
+         *     else of it: it takes one of the 20, and is not counted as a Comment. A Hidden Comment and every
+         *     Reply under one are left out and not counted.
          *
          *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
          *     one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
@@ -2762,6 +2764,24 @@ export interface components {
          */
         ReadyStatus: "ready" | "unavailable";
         /**
+         * @description What stands in the place of a removed **Comment**: nothing of what it said, of who posted it nor
+         *     of when, with the **Replies** that stay.
+         */
+        RemovedComment: {
+            /**
+             * Format: int64
+             * @description The number the **Comment** had, which reads none any more.
+             */
+            number: number;
+            /** @description Every one of its **Replies**, oldest first, at least one. */
+            replies: components["schemas"]["Comment"][];
+            /**
+             * @description Whether one more **Reply** fits under it, sent to one of its **Replies**, as `ThreadComment`
+             *     says it.
+             */
+            takesReplies: boolean;
+        };
+        /**
          * @description What the **Report** form at `/problemas/<number>-<slug>/reportar` or
          *     `/soluciones/<number>-<slug>/reportar` posts.
          */
@@ -3194,14 +3214,16 @@ export interface components {
         ThreadPage: {
             /**
              * Format: int64
-             * @description How many **Comments** the thread holds across every page, **Replies** included.
+             * @description How many **Comments** the thread holds across every page, **Replies** included and the
+             *     places of removed ones not.
              */
             commentCount: number;
             /**
-             * @description The **Comments** directly under the **Post** that this page holds, at most 20, oldest
-             *     first; empty when the thread is, and past its last page.
+             * @description The **Comments** directly under the **Post** that this page holds, and what stands in the
+             *     place of a removed one, at most 20 in all, oldest first; empty when the thread is, and past
+             *     its last page.
              */
-            comments: components["schemas"]["ThreadComment"][];
+            comments: components["schemas"]["ThreadPlace"][];
             /**
              * Format: int32
              * @description The page asked for, which may be past the last.
@@ -3214,6 +3236,14 @@ export interface components {
              */
             totalPages: number;
         };
+        /** @description One place on a page of a thread, directly under the **Post**, by what stands there. */
+        ThreadPlace: (components["schemas"]["ThreadComment"] & {
+            /** @enum {string} */
+            kind: "comment";
+        }) | (components["schemas"]["RemovedComment"] & {
+            /** @enum {string} */
+            kind: "removed";
+        });
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**

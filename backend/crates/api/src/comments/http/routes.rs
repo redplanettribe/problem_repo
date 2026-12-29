@@ -45,8 +45,9 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
 ///
 /// Each says who posted it, with their Avatar, or nobody once they left the site, whether they
 /// are who posted the Problem, when it was written and last edited, and its text split into plain
-/// text and links. A Hidden Comment, what a removed one leaves behind and every Reply under
-/// either are left out and not counted.
+/// text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
+/// else of it: it takes one of the 20, and is not counted as a Comment. A Hidden Comment and every
+/// Reply under one are left out and not counted.
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
@@ -164,9 +165,10 @@ async fn solution_thread(
 /// that Post's thread that holds it for the person asking, and its text split into plain text and
 /// links.
 ///
-/// A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers
-/// the same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to
-/// anyone but the logged-in Member who posted the Post.
+/// A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
+/// `404`, and the same `404` answers for a removed Comment, though its place may stand in the
+/// thread, for one the thread leaves out, and for one under a Hidden Post, to anyone but the
+/// logged-in Member who posted the Post.
 #[utoipa::path(
     get,
     path = "/{number}",

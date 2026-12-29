@@ -39,7 +39,7 @@ An **Image** names its post by the kind beside the post's identity, since a numb
 In the database it is one row of `problem_images` for both kinds, whose `problem_id` or `solution_id` names the post, exactly one of the two, as the check `problem_images_on_one_post` holds ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); every statement that names the post matches on `PostKind` for the column, since sqlx checks only literals.
 An **Image's** own address carries only its key, unique across both kinds, so serving it asks the Problems feature's `image_seen_by`, then the Solutions feature's.
 Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; a **Member** casting and withdrawing a **Vote** on one; its poster editing one and removing it; the commands a maintainer runs to remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
-Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, which no route calls until the **Privacy notice** covers **Comments** (spec #480); anyone already reads a page of a **Post's** thread, and one **Comment** by its number.
+Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, and removing their own through another, neither of which a route calls until the **Privacy notice** covers **Comments** (spec #480); the command a maintainer runs to remove one, with its **Replies** or without; anyone already reads a page of a **Post's** thread, and one **Comment** by its number.
 
 Two paths cross these layers:
 
@@ -94,8 +94,8 @@ crates/domain/src/
   comments/                the Comments feature
     mod.rs                 re-exports what the files below hold; from the surfaces of the
                            others the feature takes PostNumber, which names a Post of either
-                           kind, the posting caps with CountedPosts, and REPEAT_WINDOW, from
-                           Problems, and Member, may_write, OperatorEmailSender and the ports'
+                           kind, the posting caps with CountedPosts, REPEAT_WINDOW, Hiding,
+                           Remover and RecordedHide, from Problems, ReportReason from Reports, and Member, may_write, OperatorEmailSender and the ports'
                            RepositoryError from Members
     comment_text.rs        CommentText, the text of a Comment, cleaned as a description is and
                            held to 1 to 2,000 characters (CommentTextError); and its unit tests
@@ -103,6 +103,11 @@ crates/domain/src/
                            (PostingCaps::daily: 50 a day, 10 on the first day, the whole site
                            200 an hour and 600 a day), and COMMENT_CAPS, the same with 2 a
                            minute, which judge one when it is sent; and their unit tests
+    removal.rs             what a removed Comment leaves behind (ADR 0022), for whatever removes
+                           Comments in a transaction of its own: CommentWithReplies, whose
+                           after_removing() says which rows go and which stays as a placeholder
+                           (LeftBehind); and CommentRemovalRecord, made from a CommentToRecord,
+                           with who posted it only while a cap may count it; and their unit tests
     reply.rs               where a Reply hangs and when one may be written (ADR 0029): AnsweredComment,
                            the Comment a Reply is sent to with the one above it when it is a
                            Reply itself, whose hangs_under() keeps one level of Replies and whose
@@ -125,13 +130,19 @@ crates/domain/src/
       commenting_state.rs  commenting_state: whether a Member may write now, which the thread
                            will ask before it shows its forms (CommentingState): Blocked, or the
                            cap of COMMENT_FORM_CAPS reached with its wait; and its unit tests
+      remove_comment.rs    remove_comment: a Member removes their own Comment, Blocked or not, on
+                           an older consent, Hidden and under a Hidden Post, or a maintainer any,
+                           its Replies staying; and remove_comment_with_replies, a maintainer's
+                           alone; and their unit tests
       ports.rs             CommentRepository, whose write stores a Comment where its SentTo says,
                            a Post by its PostNumber or a Comment by its number, in one step
                            under its locks, and answers the WrittenComment, with the ReplyPlace
                            of a Reply: the number it hangs under and the number it was sent to,
                            and the site-wide cap it filled (WriteStored); or NotWritten, which
                            names the check that failed, the EarlierComment of a repeat and the
-                           CapReached included; and counted_comments, what the caps count
+                           CapReached included; remove, which erases one as far as its
+                           RemovalReach says (CommentRemoving, RemovedComment); and
+                           counted_comments, what the caps count
       fakes.rs             the in-memory fake of CommentRepository, compiled for tests only
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
     mod.rs                 re-exports what limits.rs and image.rs hold
@@ -636,29 +647,39 @@ crates/api/src/
                            app.rs, and one Comment by its number, under a route of its own;
                            no route writes yet, since writing opens with the Privacy notice
                            that covers Comments (spec #480)
-    mod.rs                 re-exports routes(), solution_routes(), comment_routes() and
-                           PgCommentRepository, for the tests that write a Comment
+    mod.rs                 re-exports routes(), solution_routes(), comment_routes(), the command of
+                           operator.rs and PgCommentRepository, for the tests that write a Comment
+                           and remove one as its Member
+    operator.rs            what `backend comment remove` reads (CommentToRemove) and runs
+                           (remove_comment_by_number), and the log line it leaves
     http/
       routes.rs            one handler per kind of Post, which finds it as its reader sees it,
                            and what both share: the page of its thread, of COMMENTS_PER_PAGE;
                            and read_comment, which finds a Comment, then its Post as its reader
                            sees it, then the page that holds it
       requests.rs          ThreadPageParams, the page asked for
-      responses.rs         ThreadPageResponse, its ThreadCommentResponses, each with whether it
-                           takes one more Reply, by the rule of the domain crate, and its Replies;
+      responses.rs         ThreadPageResponse and its ThreadPlaceResponses, each a
+                           ThreadCommentResponse or, where one was removed, a
+                           RemovedCommentResponse, with whether it takes one more Reply, by the
+                           rule of the domain crate, and its Replies;
                            CommentResponse, what both are; SingleCommentResponse, one Comment read
                            by its number, with its CommentedPostResponse; and TextPieceResponse
     infrastructure/
       queries.rs           the read queries (thread_page, count_thread, single_comment and
                            count_before, which its page is worked out from) and visible_comments!,
-                           which decides which Comments a thread shows
-      read_models.rs       the structs they fill (CommentReadModel, ThreadCommentReadModel,
+                           which decides which Comments and placeholders a thread shows
+      read_models.rs       the structs they fill (CommentReadModel, ThreadPlaceReadModel,
                            ThreadCountReadModel, SingleCommentReadModel)
       comment_repository.rs
                            PgCommentRepository, the sqlx implementation of CommentRepository,
                            over the one table comments, whose row names a Problem or a Solution:
                            a write locks the Member, then the Post, then the Comments answered by
-                           ascending number; the caps count its rows and removed_comments
+                           ascending number, and so does a removal; the caps count its rows and
+                           removed_comments
+      erasure.rs           what a removal does within its transaction: lock_with_replies() locks a
+                           Comment, then its Replies; erase() stores the records in
+                           removed_comments, deletes the Reports and leaves of the rows what the
+                           domain crate says; and the reads of those records
   images/                  the Images feature: the store pictures are kept in, the cleaner, a
                            Member adding and deleting an Image, a maintainer erasing one, and
                            the addresses an Image is fetched from; the upload's and the
@@ -1443,9 +1464,13 @@ crates/api/tests/          one file per feature or contract, driving the router
                            and commenting_state_of();
                            with_comment(), with_comments_ago() and with_reply(), which store
                            them through the adapter;
-                           write_comment_hide(), leave_a_placeholder(), delete_comment_row() and
-                           remove_comment_leaving_its_record(), what no adapter does yet; refuse_comments(), which makes the next
-                           write fail; and stored_comments(), what the table holds
+                           remove_comment_as(), which removes one by the use case as its Member,
+                           remove_comment_by_command() and
+                           remove_comment_with_replies_by_command(), as the maintainer's command
+                           does; lock_comment(), which holds one for a test of two writes at once;
+                           write_comment_hide(), what no adapter does yet; refuse_comments(),
+                           which makes the next write fail; and stored_comments() and
+                           comment_records(), what the tables hold
     posts.rs               what is the same for a Post of either kind: hide_problem() and
                            hide_solution(), which hide one as the maintainer's commands do,
                            and unhide_problem() and unhide_solution(), which show it again;
@@ -1473,7 +1498,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `member remove-votes --username <name>`, `member remove-avatar --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]`, `problem unhide --number <n>`, `problem remove --number <n> --reason <category>`, `problem removals --since <date>`, `problem reapply-removals`, `solution hide --number <n> --reason <category> [--note <text>]`, `solution unhide --number <n>`, `solution remove --number <n> --reason <category>`, `solution removals --since <date>`, `solution reapply-removals`, `solution stop-addressing --number <n> --problem <n>`, `image remove --key <key>`, `image reconcile`, `tag refuse --tag <tag>`, `tag allow --tag <tag>` and `tag merge --from <tag> --into <tag>`), `src/bin/openapi.rs` writes `backend/openapi.json`, `src/bin/seed-pictures.rs` runs `api::seed_pictures` for `just seed`, local only, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `member remove-votes --username <name>`, `member remove-avatar --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]`, `problem unhide --number <n>`, `problem remove --number <n> --reason <category>`, `problem removals --since <date>`, `problem reapply-removals`, `solution hide --number <n> --reason <category> [--note <text>]`, `solution unhide --number <n>`, `solution remove --number <n> --reason <category>`, `solution removals --since <date>`, `solution reapply-removals`, `solution stop-addressing --number <n> --problem <n>`, `comment remove --number <n> --reason <category> [--with-replies]`, `image remove --key <key>`, `image reconcile`, `tag refuse --tag <tag>`, `tag allow --tag <tag>` and `tag merge --from <tag> --into <tag>`), `src/bin/openapi.rs` writes `backend/openapi.json`, `src/bin/seed-pictures.rs` runs `api::seed_pictures` for `just seed`, local only, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
 `server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, what answers for the hosts of **Repositories**, which it logs at start, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::PostToHide::read`, `api::post_number_given`, `api::hide_post_by_number`, `api::unhide_post_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::SolutionToRemove::read`, `api::remove_solution_by_number`, `api::solution_removals_since`, `api::list_solution_removals`, `api::reapply_solution_removals`, `api::AddressingToStop::read`, `api::stop_addressing`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::remove_avatar_by_username`, `api::ImageToRemove::read`, `api::remove_image_by_key`, `api::reconcile_images`, `api::tag_given`, `api::refuse_tag_by_name`, `api::allow_tag_by_name`, `api::TagToMerge::read`, `api::merge_tag_by_name`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, **Solutions**, **Members**, **Votes**, **Categories**, **Tags** and **Comments** of the local stack, the **Tags** refused and merged included, `backend/seeds/pictures/` the files its sample **Images** and **Avatar** are cleaned from, and `backend/openapi.json` the generated API contract.
@@ -1812,7 +1837,8 @@ frontend/
                            /perfil; avatar-circle.tsx, the smaller one of the Member menu and of
                            each Comment, or the first letter of the Username without one (ADR
                            0021); comment-thread.tsx, a page of the thread of a Post of either
-                           kind, its Comments with their Replies, or nothing when it has none;
+                           kind, its Comments with their Replies and the line where one was
+                           removed, or nothing when it has none;
                            lines.tsx, a text with its line breaks and what ends a paragraph
                            of it, for a description and a Comment; page-links.tsx, "← Anterior",
                            "Página N de M" and "Siguiente →" under a list of more than one page,
@@ -2070,7 +2096,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, the dev seed's **Categories** and **Tags** and the searched words of its sample **Problems** and **Solutions** rebuilt from the tables, the statement `docs/maintainers.md` gives for renaming a **Category**, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, `backend member block`, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, the cleanup of pictures, a post with **Categories** and **Tags**, a **Member's** removal of a **Problem**, `hide` and `unhide` of either kind, `backend problem remove`, the other `backend solution` commands, `backend image remove`, `backend member remove-avatar`, `backend image reconcile`, the `backend tag` commands, a search, a check of a **Repository**, a post, an edit and a removal of a **Solution**, a check and a post that start from its **Repository**, a post with a new **Problem**, saying that one addresses a **Problem** and undoing it, and writing a **Comment** leave in the logs, each captured with `capture_logs()` in a binary of its own, for the reason `common/logging.rs` gives | `crates/api/tests/schema.rs`, `logging.rs`, `comment_logging.rs`, `vote_logging.rs`, `solution_vote_logging.rs`, `remove_votes_logging.rs`, `blocking_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `image_cleanup_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `hiding_logging.rs`, `remove_solution_command_logging.rs`, `tag_command_logging.rs`, `picture_command_logging.rs`, `reconcile_command_logging.rs`, `search_logging.rs`, `search_solutions_logging.rs`, `tag_logging.rs`, `proposing_logging.rs`, `solution_logging.rs`, `standalone_solution_logging.rs`, `posting_with_a_new_problem_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store, each of the bucket's variables and an unknown `REPOSITORY_HOSTS` among it, which adapter for the hosts of **Repositories** it selects, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that the `solution` commands refuse a number, a reason or a date they cannot read and an unknown `solution` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, that this one, on a database holding the dev seed, removes a **Member's** **Votes** on **Problems** and on **Solutions** and logs how many on each, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument, and that `tag refuse`, `tag allow` and `tag merge` refuse a word that cannot be a **Tag** and print the usage line missing an argument | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store, each of the bucket's variables and an unknown `REPOSITORY_HOSTS` among it, which adapter for the hosts of **Repositories** it selects, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that the `solution` commands refuse a number, a reason or a date they cannot read and an unknown `solution` subcommand prints the usage line, that `comment remove` refuses a number, a reason or an option it cannot read and an unknown `comment` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, that this one, on a database holding the dev seed, removes a **Member's** **Votes** on **Problems** and on **Solutions** and logs how many on each, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument, and that `tag refuse`, `tag allow` and `tag merge` refuse a word that cannot be a **Tag** and print the usage line missing an argument | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples; the bucket store against a stand-in for the bucket on loopback, its signature against an independent implementation's; the live adapter for the hosts of **Repositories** against a stand-in for them on loopback, which plays back the answers recorded in `crates/api/tests/hosts/` | The adapter's own file (`members/infrastructure/ses.rs`, `images/infrastructure/bucket_store.rs`, `solutions/infrastructure/live_hosts.rs`, the shared `sigv4.rs`) |
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
@@ -2102,11 +2128,12 @@ A **Report** about a **Solution** calls the Solutions feature's `by_number` the 
 A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**, on a page and on a card alike: `addressed_by_each` and `count_of_each_problem` read what the cards of a whole page say of the other kind, each through its own feature's macro.
 Five places read `solutions` directly: the Operator's list of **Reports**, as it reads `problems`; the adapter a post of either kind is hidden and shown again through, below; two since a **Hidden** one still holds its **Repository**, the adapter **Solutions** are posted, edited and removed through, which also tells a poster that theirs is **Hidden** and removes it all the same, and `proposed_solution`, which tells the second step of proposing that it is not available; and the adapter of the **Tags**, below.
 Five exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read; the adapter the hide and unhide commands of either kind write through (`problems/infrastructure/post_repository.rs`), since it must find a **Hidden** one; the adapter posting writes through (`problems/infrastructure/problem_repository.rs`), since a **Hidden** one still counts when its **Member** posts it again; the adapter **Solutions** are posted through (`solutions/infrastructure/solution_repository.rs`), which asks whether an existing one addresses the **Problem**, to post one, to withdraw that it does or to delete that statement for a maintainer, locks the **Problem** of a post or of a new statement through `lock_visible_problem`, and judges and stores a new **Problem** posted with a **Solution** through the parts of that adapter's own post; and the adapter a maintainer refuses and merges **Tags** through (`problems/infrastructure/tag_repository.rs`), which locks the posts of both kinds that carry one, **Hidden** ones included.
-A **Post's** thread is read only once `by_number` of the feature that owns the **Post** found it for the reader, so that of a **Hidden** one is read by its poster alone; which **Comments** it then shows is decided by `visible_comments!` of the Comments feature, which leaves out, for every reader, a **Hidden** one, a placeholder and the **Replies** under either, and its pages and its count both go through it.
-That is less than [ADR 0022](docs/adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md) shows, and stands only until **Comments** can be **Removed** and **Hidden** (spec #480).
+A **Post's** thread is read only once `by_number` of the feature that owns the **Post** found it for the reader, so that of a **Hidden** one is read by its poster alone; which **Comments** it then shows is decided by `visible_comments!` of the Comments feature, which leaves out, for every reader, a **Hidden** one and the **Replies** under it, and its pages and its count both go through it.
+A placeholder is among what it shows while a **Reply** under it is in view: it takes a place on its page, and the count of **Comments** and the read of one leave it out by themselves.
+Leaving out what is **Hidden** is less than [ADR 0022](docs/adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md) shows, and stands only until **Comments** can be **Hidden** (spec #480).
 Building its answer calls the `domain` crate twice: `text_pieces` splits each text, and `AnsweredComment::judge` says whether a **Comment** takes one more **Reply**.
-One **Comment** is read by its number through `visible_comments!` and that `by_number` too, so it answers `404` (`AppError::NoComment`) whenever its thread would not show it to that reader, and its page counts the **Comments** the thread shows before it.
-The Comments feature reads `problems` and `solutions` directly in two places, neither of which shows anything of a **Post**: `single_comment` takes only the number of the **Post** a **Comment** is under, which `by_number` is then asked for, and `PgCommentRepository` locks the **Post** a **Comment** is written under, a **Hidden** one told apart from one that is not there.
+One **Comment** is read by its number through `visible_comments!` and that `by_number` too, so it answers `404` (`AppError::NoComment`) whenever its thread would not show it to that reader, and its page counts the places the thread shows before it.
+The Comments feature reads `problems` and `solutions` directly in two places, neither of which shows anything of a **Post**: `single_comment` takes only the number of the **Post** a **Comment** is under, which `by_number` is then asked for, and `PgCommentRepository` locks the **Post** a **Comment** is written or removed under, a **Hidden** one told apart from one that is not there.
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted, of both kinds (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it, and their **Solutions** in `solutions` with it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
@@ -2250,6 +2277,8 @@ So is `SolutionRepository::edit`: it locks the **Member's** row, then the **Solu
 So is `SolutionRepository::remove`: it locks the row of the **Member** who posted it, for a maintainer too, so that a removal and their leaving never deadlock, then locks the **Solution's**, inserts the record of the removal, and deletes its **Votes** and then every statement about it, in the order a **Member's** leaving takes them, its **Reports**, its links to its **Categories** and **Tags**, each **Tag** no post carries any more, and the row, which frees its **Repository**; `remove_again` is the same transaction.
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then locks the **Problem's**, deletes its **Votes**, its **Reports**, every statement that a **Solution** addresses it and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
 So is `CommentRepository::write`: it locks the **Member's** row, then the **Post's**, shared, so that a hide or a removal of it waits while other **Members** write there, then the **Comment** answered and the one above it by ascending number, a **Reply's** number being always higher than its **Comment's**; it counts the **Replies** once it holds those, so two at once never pass the cap and none is left with nothing above it, then looks for the same text by the **Member** in the same place and has the caps judge, and answers `NotWritten` by name.
+So is `CommentRepository::remove`: it takes the same locks in the same order, for a maintainer those of the **Members** its records will name, then the **Post's**, **Hidden** or not, the **Comment** directly under it and, by a statement of its own so that a **Reply** stored meanwhile is seen, every **Reply** under that; then `erase` stores a record of each one removed, deletes their **Reports**, and leaves a placeholder or no row as `CommentWithReplies::after_removing` says.
+Whatever else removes **Comments** in a transaction of its own takes that rule and `CommentRemovalRecord` from the `domain` crate.
 That is the order every other write on **Comments** must take too (spec #480, "Locks"); a **Member's** leaving, which clears `posted_by` through `ON DELETE SET NULL`, locks none of them by number yet, and must before a route writes one.
 So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a post of theirs run one after the other for the duplicate check, then the **Problem's** row when it is theirs, and answers `Editing::Hidden`, `Refused`, `Unchanged` or `Duplicate` by name before it writes; a saved edit sets `edited_at` and `updated_at` to the same instant.
 

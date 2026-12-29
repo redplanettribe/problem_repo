@@ -74,7 +74,7 @@
 # hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
 # ones, as the hourly cleanup does after a day.
 #
-# The threads of Comments are read logged out from the seed's, tendera having an Avatar for one read,
+# The threads of Comments, the lines of removed ones included, are read logged out from the seed's, tendera having an Avatar for one read,
 # and the address of a Comment is followed into its page.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
@@ -1009,6 +1009,21 @@ expect_page '</a>, pero nadie los actualiza.</p><p>Los vecinos' 'two paragraphs,
 open_page "${COMMENTED_SOLUTION}"
 look_within_comment 16
 expect_page '>Publicó esta solución</span>' 'label of whoever posted the Solution'
+pass
+
+check "a removed Comment with a Reply in view leaves a line in its place, and one whose Replies are Hidden leaves none"
+for thread in "${COMMENTED_PROBLEM} 10 11 12" "${COMMENTED_SOLUTION} 23 24 25"; do
+    read -r post removed reply unseen <<<"${thread}"
+    open_page "${post}"
+    [[ "${E2E_BODY}" != *"id=\"comentario-${unseen}\""* ]] || fail "${E2E_PAGE} shows a place for the removed Comment ${unseen}"
+    look_within "<li id=\"comentario-${removed}\">" '<ol class="replies">' "removed Comment ${removed}"
+    expect_page '<p class="comment-removed">Comentario eliminado</p>' 'line "Comentario eliminado"'
+    [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
+        fail "the line of the removed Comment ${removed} shows a link, a date or an Avatar"
+    expect_redirect "${post}/comentarios/${reply}" 307 "${post}#comentario-${reply}"
+    request GET "${post}/comentarios/${removed}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "the address of the removed Comment ${removed} answered ${E2E_STATUS}, not 404"
+done
 pass
 
 check "the second page of a long thread is reached by its link, a page past the last leads to the last, and each names the Post's address as canonical"

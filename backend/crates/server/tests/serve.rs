@@ -2,7 +2,8 @@
 //! the bucket's variables and the hosts of **Repositories** among it, and what `operator
 //! email-test` does without SES, the `report` command a date it cannot read, the `problem`
 //! commands a number or a reason they cannot read and `problem remove` no reason, the `solution`
-//! commands a number, a reason or a date they cannot read, the `member
+//! commands a number, a reason or a date they cannot read, `comment remove` a number, a reason or
+//! an option it cannot read, the `member
 //! block` command a reason or a date it cannot read, the `login unblock` command an address it
 //! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
 //! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
@@ -702,6 +703,56 @@ fn a_solution_command_it_does_not_know_is_refused_with_the_usage_line() {
                  |solution removals --since <date>|solution reapply-removals\
                  |solution stop-addressing --number <n> --problem <n>"
             ),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn comment_remove_refuses_a_number_or_a_reason_it_cannot_read_before_it_connects_to_anything() {
+    for (number, reason, refusal) in [
+        (
+            "03",
+            "spam",
+            "`03` is not a Comment's number; write it as its address does",
+        ),
+        (
+            "3",
+            "abuse",
+            "`abuse` is not a reason to remove a Comment; give one of personal-data, spam, \
+             offensive-or-illegal or other",
+        ),
+    ] {
+        for options in [&[][..], &["--with-replies"][..]] {
+            let command = ["comment", "remove", "--number", number, "--reason", reason];
+            let output = backend(&[&command[..], options].concat(), &[]);
+
+            assert!(!output.status.success());
+            let log = log_of(&output);
+            assert!(log.contains(refusal), "{log}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_command_it_does_not_know_is_refused_with_the_usage_line() {
+    let remove = ["comment", "remove", "--number", "3", "--reason", "spam"];
+    for (arguments, refusal) in [
+        (vec!["comment"], "unknown `comment` command"),
+        (remove[..4].to_vec(), "unknown `comment` command"),
+        (remove[..5].to_vec(), "unknown `comment` command"),
+        (
+            [&remove[..], &["--replies"][..]].concat(),
+            "unknown `comment remove` option",
+        ),
+    ] {
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains(refusal), "{log}");
+        assert!(
+            log.contains("|comment remove --number <n> --reason <category> [--with-replies]"),
             "{log}"
         );
     }

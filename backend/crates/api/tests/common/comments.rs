@@ -1,17 +1,19 @@
 //! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
-//! stored of them. SQL that writes is left only for the states no adapter stores yet: a
-//! **Hidden** one, a placeholder, and one that is gone.
+//! stored of them, and of the removed ones. SQL that writes is left only for the state no adapter
+//! stores yet, a **Hidden** one.
 
 use api::{
-    CONSENT_VERSION, PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
+    CONSENT_VERSION, CommentCommandError, CommentToRemove, PgCommentRepository, PgMemberRepository,
+    RecordingSender, SenderAdapter, remove_comment_by_number,
 };
 use domain::comments::CommentText;
 use domain::comments::application::{
-    CommentRepository, CommentWritten, CommentingState, NewComment, SentTo, WriteCommentError,
-    WriteCommentRequest, commenting_state, write_comment,
+    CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
+    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
+    remove_comment, write_comment,
 };
-use domain::problems::PostNumber;
-use sqlx::{PgExecutor, PgPool};
+use domain::problems::{PostNumber, Remover};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
@@ -146,25 +148,48 @@ async fn store(
         .number
 }
 
-/// Takes the **Comment** numbered `number`, which has no **Replies**, off the site as its
-/// **Member's** removal of it does: its row goes and its record stays.
-pub async fn remove_comment_leaving_its_record(pool: &PgPool, number: i64) {
-    let removed = sqlx::query(
-        "WITH removed AS (DELETE FROM comments WHERE number = $1 RETURNING *)
-         INSERT INTO removed_comments
-             (number, post_kind, post_number, written_at, removed_at, posted_by)
-         SELECT removed.number,
-                CASE WHEN p.id IS NULL THEN 'solution' ELSE 'problem' END,
-                coalesce(p.number, s.number), removed.written_at, now(), removed.posted_by
-         FROM removed
-         LEFT JOIN problems AS p ON p.id = removed.problem_id
-         LEFT JOIN solutions AS s ON s.id = removed.solution_id",
+/// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, now: the use case, over the
+/// adapter production uses, since no route calls it yet.
+pub async fn remove_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<CommentRemoved, RemoveCommentError> {
+    remove_comment(
+        &PgCommentRepository::new(pool),
+        number,
+        Remover::Poster(member.member.id()),
+        OffsetDateTime::now_utc(),
     )
-    .bind(number)
-    .execute(pool)
     .await
-    .unwrap();
-    assert_eq!(removed.rows_affected(), 1, "no Comment {number}");
+}
+
+/// What `backend comment remove --number <number> --reason spam` runs.
+pub async fn remove_comment_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToRemove::read(&number.to_string(), "spam").unwrap();
+    remove_comment_by_number(pool, &comment).await
+}
+
+/// What [`remove_comment_by_command`] runs with `--with-replies`.
+pub async fn remove_comment_with_replies_by_command(
+    pool: &PgPool,
+    number: i64,
+) -> Result<(), CommentCommandError> {
+    let comment = CommentToRemove::read(&number.to_string(), "spam").unwrap();
+    remove_comment_by_number(pool, &comment.with_replies()).await
+}
+
+/// Locks the row of the **Comment** numbered `number` on `transaction`, so that a test decides when
+/// what waits for it goes on.
+pub async fn lock_comment(transaction: &mut PgConnection, number: i64) {
+    sqlx::query("SELECT FROM comments WHERE number = $1 FOR UPDATE")
+        .bind(number)
+        .execute(transaction)
+        .await
+        .unwrap();
 }
 
 /// Writes on `executor`, a pool or a transaction, that the **Comment** numbered `number` is
@@ -178,31 +203,6 @@ pub async fn write_comment_hide(executor: impl PgExecutor<'_>, number: i64) {
     .await
     .unwrap();
     assert_eq!(hidden.rows_affected(), 1, "no Comment {number}");
-}
-
-/// Leaves of the **Comment** numbered `number` what a removal leaves of one with **Replies**: a
-/// placeholder.
-pub async fn leave_a_placeholder(executor: impl PgExecutor<'_>, number: i64) {
-    let left = sqlx::query(
-        "UPDATE comments
-         SET text = NULL, posted_by = NULL, written_at = NULL, edited_at = NULL
-         WHERE number = $1",
-    )
-    .bind(number)
-    .execute(executor)
-    .await
-    .unwrap();
-    assert_eq!(left.rows_affected(), 1, "no Comment {number}");
-}
-
-/// Deletes the row of the **Comment** or the placeholder numbered `number`.
-pub async fn delete_comment_row(executor: impl PgExecutor<'_>, number: i64) {
-    let deleted = sqlx::query("DELETE FROM comments WHERE number = $1")
-        .bind(number)
-        .execute(executor)
-        .await
-        .unwrap();
-    assert_eq!(deleted.rows_affected(), 1, "no Comment {number}");
 }
 
 /// What is stored of a **Comment**, a **Reply** or a placeholder.
@@ -230,6 +230,33 @@ pub async fn stored_comments(pool: &PgPool) -> Vec<CommentRow> {
          LEFT JOIN comments AS above ON above.id = c.replies_to
          LEFT JOIN members AS m ON m.id = c.posted_by
          ORDER BY c.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The record of a **Removed** **Comment**, but for when it was removed.
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct CommentRecordRow {
+    pub number: i64,
+    /// Its **Post**, as `problem 1` or `solution 2`.
+    pub post: String,
+    pub written_at: OffsetDateTime,
+    /// The **Username** of who posted it.
+    pub posted_by: Option<String>,
+    pub removed_reason: Option<String>,
+    pub hidden_reason: Option<String>,
+}
+
+/// Every row of `removed_comments`, by number.
+pub async fn comment_records(pool: &PgPool) -> Vec<CommentRecordRow> {
+    sqlx::query_as(
+        "SELECT r.number, r.post_kind || ' ' || r.post_number AS post, r.written_at,
+                m.username AS posted_by, r.removed_reason, r.hidden_reason
+         FROM removed_comments AS r
+         LEFT JOIN members AS m ON m.id = r.posted_by
+         ORDER BY r.number",
     )
     .fetch_all(pool)
     .await

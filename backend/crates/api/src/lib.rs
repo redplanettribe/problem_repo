@@ -24,8 +24,12 @@ mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
-// The repository is for the tests that write a Comment, since no route does yet.
-pub use comments::PgCommentRepository;
+// The repository is for the tests that write a Comment, and remove one as its Member, since no
+// route does yet.
+pub use comments::{
+    CommentCommandError, CommentToRemove, PgCommentRepository, UnreadableCommentCommand,
+    remove_comment_by_number,
+};
 // Which kind of Post a command is about, for `server`, which does not depend on `domain`.
 pub use domain::problems::PostKind;
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};

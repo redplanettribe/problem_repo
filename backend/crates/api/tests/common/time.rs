@@ -275,10 +275,12 @@ pub async fn date_logged_statements(pool: &PgPool, ago: Duration) {
 
 // Comments.
 
-/// Lets `by` pass for every **Comment** still there, by moving when it was written. The record of
-/// a **Removed** one stays as it is.
+/// Lets `by` pass for every **Comment**, one still there and the record of a **Removed** one alike, by
+/// moving when it was written.
 pub async fn let_comments_age(pool: &PgPool, by: Duration) {
     execute(pool, "UPDATE comments SET written_at = written_at - $1", by).await;
+    let records = "UPDATE removed_comments SET written_at = written_at - $1";
+    execute(pool, records, by).await;
 }
 
 /// Sets when the **Comment** numbered `number` was last edited to `at`, as no use case edits one

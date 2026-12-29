@@ -10,7 +10,17 @@ use crate::reports::ReportReason;
 /// this when it is removed is recorded with no poster at all.
 pub const POSTER_KEPT_FOR: Duration = Duration::days(1);
 
-/// Who removes a post of either kind, a **Problem** or a **Solution**.
+/// `posted_by` while a record of a removal at `removed_at` may name them, for something posted at
+/// `posted_at`: within [`POSTER_KEPT_FOR`] of it.
+pub(crate) fn poster_while_counted(
+    posted_by: Option<MemberId>,
+    posted_at: OffsetDateTime,
+    removed_at: OffsetDateTime,
+) -> Option<MemberId> {
+    posted_by.filter(|_| removed_at - posted_at <= POSTER_KEPT_FOR)
+}
+
+/// Who removes a post of either kind, a **Problem** or a **Solution**, or a **Comment**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remover {
     /// The **Member** it is **posted by**, logged in. Nobody else's post, and none posted by
@@ -63,6 +73,15 @@ pub struct RecordedHide {
     pub hidden_at: OffsetDateTime,
     /// Why it was hidden.
     pub reason: ReportReason,
+}
+
+impl From<&Hiding> for RecordedHide {
+    fn from(hiding: &Hiding) -> Self {
+        Self {
+            hidden_at: hiding.hidden_at(),
+            reason: hiding.reason(),
+        }
+    }
 }
 
 /// What a **Removed** post leaves behind (ADR 0022): its kind and number, and none of its
@@ -142,18 +161,14 @@ impl RemovalRecord {
         removed_reason: Option<ReportReason>,
         removed_at: OffsetDateTime,
     ) -> Self {
-        let recent = removed_at - posted_at <= POSTER_KEPT_FOR;
         Self {
             kind,
             number,
             posted_at,
             removed_at,
-            posted_by: posted_by.filter(|_| recent),
+            posted_by: poster_while_counted(posted_by, posted_at, removed_at),
             removed_reason,
-            hide: hiding.map(|hiding| RecordedHide {
-                hidden_at: hiding.hidden_at(),
-                reason: hiding.reason(),
-            }),
+            hide: hiding.map(RecordedHide::from),
         }
     }
 

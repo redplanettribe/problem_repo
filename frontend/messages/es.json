@@ -522,6 +522,7 @@
   "CommentThread": {
     "title": "{count, plural, one {# comentario} other {# comentarios}}",
     "postedByNobody": "alguien que dejó el sitio",
+    "removed": "Comentario eliminado",
     "byThePoster": "{post, select, problem {Publicó este problema} other {Publicó esta solución}}",
     "editedOn": "editado el <time>{date}</time>"
   },

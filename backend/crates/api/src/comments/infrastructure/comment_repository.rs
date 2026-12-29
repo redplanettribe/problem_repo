@@ -1,20 +1,22 @@
 use domain::comments::application::{
-    CommentRepository, EarlierComment, NewComment, NotWritten, ReplyPlace, SentTo, WriteStored,
-    WrittenComment,
+    CommentRemoving, CommentRepository, EarlierComment, NewComment, NotWritten, RemovalReach,
+    ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use domain::comments::{AnsweredComment, CommentState, StoredComment};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
-use domain::problems::{CapsInForce, PostId, PostKind, PostNumber};
+use domain::problems::{CapsInForce, PostId, PostKind, PostNumber, Remover};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::erasure::{erase, lock_with_replies, removed_by};
+
 /// The **Comments** in Postgres, those under a **Problem** and those under a **Solution** in one
 /// table, for the writes a use case makes. It reads `problems` and `solutions` directly, not
 /// through `visible_problems!` and `visible_solutions!`, since a **Hidden** **Post** is one it
-/// must find to refuse it.
+/// must find, to refuse a **Comment** there and to let one there be removed.
 pub struct PgCommentRepository<'a> {
     pool: &'a PgPool,
 }
@@ -78,6 +80,62 @@ impl CommentRepository for PgCommentRepository<'_> {
         })
     }
 
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        reach: RemovalReach,
+        removed_at: OffsetDateTime,
+    ) -> Result<CommentRemoving, RepositoryError> {
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            // The locks of a write, in its order: the Member, the Post, then the Comments by
+            // ascending number.
+            if let Some(member_id) = remover.poster() {
+                if !lock_member(&mut transaction, member_id).await? {
+                    return Ok(CommentRemoving::NoMember);
+                }
+                if removed_by(&mut transaction, number, member_id).await? {
+                    return Ok(CommentRemoving::AlreadyRemoved);
+                }
+            } else {
+                lock_posters(&mut transaction, number, reach).await?;
+            }
+            let Some((post, above)) = place_of(&mut transaction, number).await? else {
+                return Ok(CommentRemoving::NoComment);
+            };
+            // Hidden or not: an erasure waits on nobody. The removal of the whole Post waits for
+            // this one, or this one finds nothing after it.
+            if lock_post(&mut transaction, post).await?.is_none() {
+                return Ok(CommentRemoving::NoComment);
+            }
+            let directly_under_the_post = above.unwrap_or(number);
+            let Some(rows) = lock_with_replies(&mut transaction, directly_under_the_post).await?
+            else {
+                return Ok(CommentRemoving::NoComment);
+            };
+            let removable = rows
+                .numbered(number)
+                .is_some_and(|comment| comment.is_removable_by(remover.poster()));
+            if !removable {
+                return Ok(CommentRemoving::NoComment);
+            }
+            let mut numbers = vec![number];
+            if reach == RemovalReach::WithReplies && above.is_none() {
+                numbers.extend(rows.reply_numbers());
+            }
+            let reason = remover.reason();
+            let removed =
+                erase(&mut transaction, post, &rows, &numbers, reason, removed_at).await?;
+            transaction.commit().await?;
+            Ok(CommentRemoving::Removed(removed))
+        };
+        remove.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot remove the Comment");
+            RepositoryError
+        })
+    }
+
     async fn counted_comments(
         &self,
         member_id: MemberId,
@@ -111,6 +169,35 @@ async fn lock_member(
     .fetch_optional(transaction)
     .await?;
     Ok(locked.is_some())
+}
+
+/// Locks the rows of the **Members** whom the records of a maintainer's removal of the **Comment**
+/// numbered `number` will name, until the transaction ends.
+///
+/// Storing a record that names a **Member** waits while they are leaving, which in turn waits for
+/// their **Comments**: locked first, the two never wait for each other. No stronger, so that they
+/// may write meanwhile. A **Reply** by somebody else, stored between this and the lock on the
+/// **Comment** above it, is the one whose **Member** is not locked here; should they be leaving at
+/// that very moment, the database refuses one of the two and nothing is half done.
+async fn lock_posters(
+    transaction: &mut PgConnection,
+    number: i64,
+    reach: RemovalReach,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT FROM members
+         WHERE id IN (
+             SELECT posted_by FROM comments
+             WHERE number = $1
+                OR ($2 AND replies_to = (SELECT id FROM comments WHERE number = $1))
+         )
+         ORDER BY id FOR KEY SHARE",
+        number,
+        reach == RemovalReach::WithReplies,
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
 }
 
 /// The `problem_id` and the `solution_id` of the row of a **Comment** under `post`: exactly one of
@@ -162,15 +249,14 @@ struct FoundPost {
     hidden: bool,
 }
 
-/// Locks `post` until the transaction ends and answers the place directly under it, if it is there
-/// and not **Hidden**.
-async fn lock_open_post(
+/// Locks `post` until the transaction ends, **Hidden** or not, and answers it if it is there.
+async fn lock_post(
     transaction: &mut PgConnection,
     post: PostNumber,
-) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
+) -> Result<Option<FoundPost>, sqlx::Error> {
     // Shared, so two Comments under one Post do not wait for each other, while a hide or a
     // removal of the Post waits for both.
-    let found = match post.kind {
+    match post.kind {
         PostKind::Problem => {
             sqlx::query_as!(
                 FoundPost,
@@ -179,7 +265,7 @@ async fn lock_open_post(
                 post.number,
             )
             .fetch_optional(transaction)
-            .await?
+            .await
         }
         PostKind::Solution => {
             sqlx::query_as!(
@@ -189,10 +275,18 @@ async fn lock_open_post(
                 post.number,
             )
             .fetch_optional(transaction)
-            .await?
+            .await
         }
-    };
-    Ok(match found {
+    }
+}
+
+/// Locks `post` as [`lock_post`] does and answers the place directly under it, if it is there and
+/// not **Hidden**.
+async fn lock_open_post(
+    transaction: &mut PgConnection,
+    post: PostNumber,
+) -> Result<Result<Destination, NotWritten>, sqlx::Error> {
+    Ok(match lock_post(transaction, post).await? {
         None => Err(NotWritten::NoPost),
         Some(FoundPost { hidden: true, .. }) => Err(NotWritten::HiddenPost),
         Some(FoundPost { id, .. }) => Ok(Destination {

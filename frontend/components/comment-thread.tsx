@@ -19,7 +19,8 @@ import { publicPagePath } from "@/lib/api/problems";
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, those of the page
- * oldest first, each with its Replies indented under it, and the page links. A Post with no
+ * oldest first, each with its Replies indented under it, and the page links. A removed Comment with
+ * a Reply in view is a line in its place, with no name, Avatar, date or action. A Post with no
  * Comments shows no thread at all.
  */
 export async function CommentThread({
@@ -42,12 +43,16 @@ export async function CommentThread({
         {t("title", { count: thread.commentCount })}
       </h2>
       <ol className="comments">
-        {thread.comments.map((comment) => (
-          <li key={comment.number} id={commentAnchor(comment.number)}>
-            <CommentBody post={post} page={page} comment={comment} />
-            {comment.replies.length > 0 && (
+        {thread.comments.map((place) => (
+          <li key={place.number} id={commentAnchor(place.number)}>
+            {place.kind === "removed" ? (
+              <p className="comment-removed">{t("removed")}</p>
+            ) : (
+              <CommentBody post={post} page={page} comment={place} />
+            )}
+            {place.replies.length > 0 && (
               <ol className="replies">
-                {comment.replies.map((reply) => (
+                {place.replies.map((reply) => (
                   <li key={reply.number} id={commentAnchor(reply.number)}>
                     <CommentBody post={post} page={page} comment={reply} />
                   </li>

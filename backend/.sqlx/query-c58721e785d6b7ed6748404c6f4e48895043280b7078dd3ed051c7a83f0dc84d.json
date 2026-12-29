@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT comments.id, comments.number, comments.replies_to,\n            (SELECT username FROM members WHERE members.id = comments.posted_by) AS \"posted_by?\",\n            (SELECT avatar_key FROM members WHERE members.id = comments.posted_by)\n                AS \"avatar_key?\",\n            comments.written_at AS \"written_at!\", comments.edited_at, comments.text AS \"text!\",\n            (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)\n                AS \"stored_replies!\" FROM comments LEFT JOIN comments AS above ON above.id = comments.replies_to\n                    WHERE comments.text IS NOT NULL AND comments.hidden_at IS NULL\n                      AND (above.id IS NULL\n                           OR (above.text IS NOT NULL AND above.hidden_at IS NULL)) AND (comments.id = ANY($1) OR comments.replies_to = ANY($1))\n         ORDER BY comments.number",
+  "query": "SELECT comments.id, comments.number, comments.replies_to,\n            (SELECT username FROM members WHERE members.id = comments.posted_by) AS \"posted_by?\",\n            (SELECT avatar_key FROM members WHERE members.id = comments.posted_by)\n                AS \"avatar_key?\",\n            comments.written_at, comments.edited_at, comments.text,\n            (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)\n                AS \"stored_replies!\" FROM comments LEFT JOIN comments AS above ON above.id = comments.replies_to\n                    WHERE comments.hidden_at IS NULL AND above.hidden_at IS NULL\n                      AND (comments.text IS NOT NULL\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND reply.hidden_at IS NULL)) AND (comments.id = ANY($1) OR comments.replies_to = ANY($1))\n         ORDER BY comments.number",
   "describe": {
     "columns": [
       {
@@ -50,7 +50,7 @@
       },
       {
         "ordinal": 5,
-        "name": "written_at!",
+        "name": "written_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -72,7 +72,7 @@
       },
       {
         "ordinal": 7,
-        "name": "text!",
+        "name": "text",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -105,5 +105,5 @@
       null
     ]
   },
-  "hash": "d667f376744538fe8b57fb9564ca6293a595278765acbad07450b73aebafde48"
+  "hash": "c58721e785d6b7ed6748404c6f4e48895043280b7078dd3ed051c7a83f0dc84d"
 }

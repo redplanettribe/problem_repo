@@ -26,6 +26,7 @@ pub use posting_cap::{
     CapReached, CapsInForce, FIRST_DAY, PostingCap, PostingCaps, StoredPosts, Wait,
 };
 pub use problem::{Problem, ProblemError, ProblemText};
+pub(crate) use removal::poster_while_counted;
 pub use removal::{ListedRemoval, POSTER_KEPT_FOR, RecordedHide, RemovalRecord, Remover};
 pub use repeat_window::REPEAT_WINDOW;
 pub use tag::{MAX_TAGS, Tag, TagError, Tags};

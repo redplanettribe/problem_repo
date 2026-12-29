@@ -18,8 +18,8 @@ use time::Duration;
 
 use common::{
     CommentRow, LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, block, count,
-    delete_comment_row, hide_problem, hide_solution, leave_a_placeholder, leave_by_command,
-    let_comments_age, logged_in_member, stored_comments, until_a_statement_waits, with_comment,
+    hide_problem, hide_solution, leave_by_command, let_comments_age, logged_in_member,
+    remove_comment_by_command, stored_comments, until_a_statement_waits, with_comment,
     with_problem, with_reply, write_comment_as, write_comment_hide, write_hide,
 };
 
@@ -232,7 +232,9 @@ async fn under_a_placeholder_a_reply_that_remains_is_answered_and_the_placeholde
     let ana = ana_and_two_posts(&pool).await;
     let removed = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let remains = with_reply(&pool, &ana, removed, "Dos").await;
-    leave_a_placeholder(&pool, removed).await;
+    remove_comment_by_command(&pool, removed).await.unwrap();
+    // Two are as many as a minute takes, the removed one counted.
+    let_comments_age(&pool, Duration::minutes(1)).await;
 
     let to_the_placeholder = write_comment_as(&pool, &ana, SentTo::Comment(removed), "Tres").await;
     let to_the_reply = write_comment_as(&pool, &ana, SentTo::Comment(remains), "Tres").await;
@@ -350,27 +352,4 @@ async fn a_reply_waits_for_a_hide_of_the_comment_above_and_is_refused(pool: PgPo
 
     assert_eq!(written, refused(NotWritten::HiddenComment));
     assert_eq!(count(&pool, "comments").await, 2);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_reply_to_the_last_one_under_a_placeholder_as_both_go_is_refused(pool: PgPool) {
-    let ana = ana_and_two_posts(&pool).await;
-    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
-    let last = with_reply(&pool, &ana, comment, "Dos").await;
-    leave_a_placeholder(&pool, comment).await;
-    let mut removal = pool.begin().await.unwrap();
-    delete_comment_row(&mut *removal, last).await;
-    delete_comment_row(&mut *removal, comment).await;
-
-    let commit_once_the_reply_waits = async {
-        until_a_statement_waits(&pool).await;
-        removal.commit().await.unwrap();
-    };
-    let (written, ()) = tokio::join!(
-        write_comment_as(&pool, &ana, SentTo::Comment(last), "Tres"),
-        commit_once_the_reply_waits,
-    );
-
-    assert_eq!(written, refused(NotWritten::NoComment));
-    assert_eq!(count(&pool, "comments").await, 0);
 }

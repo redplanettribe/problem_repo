@@ -11,8 +11,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, hide_problem, hide_solution,
-    leave_a_placeholder, logged_in_member, read_as, with_comment, with_comments_ago, with_reply,
+    LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, hide_problem, hide_solution, logged_in_member,
+    read_as, remove_comment_by_command, with_comment, with_comments_ago, with_reply,
     write_comment_hide,
 };
 
@@ -154,14 +154,44 @@ async fn what_the_thread_leaves_out_answers_404(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let hidden = with_comment(&pool, &ana, PROBLEM, "Oculto.").await;
     let under_the_hidden = with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
-    let removed = with_comment(&pool, &ana, PROBLEM, "Eliminado.").await;
-    let under_the_removed = with_reply(&pool, &ana, removed, "Bajo el eliminado.").await;
     write_comment_hide(&pool, hidden).await;
-    leave_a_placeholder(&pool, removed).await;
 
-    for number in [hidden, under_the_hidden, removed, under_the_removed] {
+    for number in [hidden, under_the_hidden] {
         for reader in [None, Some(&ana)] {
             assert_no_comment(&pool, &number.to_string(), reader).await;
         }
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_comment_answers_404_whether_or_not_it_left_a_placeholder(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    for post in [PROBLEM, SOLUTION] {
+        let with_none = with_comment(&pool, &ana, post, "Uno").await;
+        let with_a_reply = with_comment(&pool, &ana, post, "Dos").await;
+        let reply = with_reply(&pool, &ana, with_a_reply, "Tres").await;
+        for number in [with_none, with_a_reply] {
+            remove_comment_by_command(&pool, number).await.unwrap();
+
+            for reader in [None, Some(&ana)] {
+                assert_no_comment(&pool, &number.to_string(), reader).await;
+            }
+        }
+
+        // The Reply that stays keeps its own address.
+        assert_eq!(page_of(&pool, reply).await, 1);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_takes_a_place_before_a_comment_only_while_a_reply_is_in_view(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let comments = with_comments_ago(&pool, &ana, PROBLEM, 21, Duration::ZERO).await;
+    let reply = with_reply(&pool, &ana, comments[0], "Respuesta").await;
+
+    remove_comment_by_command(&pool, comments[0]).await.unwrap();
+    assert_eq!(page_of(&pool, comments[20]).await, 2);
+
+    write_comment_hide(&pool, reply).await;
+    assert_eq!(page_of(&pool, comments[20]).await, 1);
 }

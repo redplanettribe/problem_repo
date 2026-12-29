@@ -107,6 +107,20 @@ async fn post_id(pool: &PgPool, post: PostNumber) -> PostId {
     }
 }
 
+/// Stores a **Report** given as spam about the **Comment** numbered `number`: by hand, since no
+/// adapter stores one about a **Comment** yet.
+pub async fn with_comment_report(pool: &PgPool, number: i64) {
+    let stored = sqlx::query(
+        "INSERT INTO reports (comment_id, reason, text, received_at)
+         SELECT id, 'spam', '', now() FROM comments WHERE number = $1",
+    )
+    .bind(number)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1, "no Comment {number}");
+}
+
 /// Inserts the row of a **Report** about every **Problem** given for `reason`, whether or not it
 /// is one of the four, and answers what the database said: for the test of the schema's rule about
 /// reasons, which the entity holds before the database does.

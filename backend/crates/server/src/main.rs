@@ -22,7 +22,8 @@
 //! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide`,
 //! `unhide`, `remove`, `removals` and `reapply-removals` do for a **Solution** what the `problem`
 //! ones do, and `backend solution stop-addressing` deletes the statement that one addresses a
-//! **Problem** (spec #333).
+//! **Problem** (spec #333), and `backend comment remove` erases any **Comment**, with its
+//! **Replies** when asked (spec #480).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -31,17 +32,17 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AddressingToStop, AppState, BlockListKey, Config, HostsAdapter, ImageToRemove, JpegCleaner,
-    LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, PostKind,
-    PostToHide, ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter, TagToMerge,
-    allow_tag_by_name, block_by_username, check_schema, clean_up, hide_post_by_number,
+    AddressingToStop, AppState, BlockListKey, CommentToRemove, Config, HostsAdapter, ImageToRemove,
+    JpegCleaner, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock,
+    PostKind, PostToHide, ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter,
+    TagToMerge, allow_tag_by_name, block_by_username, check_schema, clean_up, hide_post_by_number,
     init_logging, leave_by_username, list_departures, list_removals, list_reports,
     list_solution_removals, merge_tag_by_name, post_number_given, problem_removals_since,
     reapply_leaves, reapply_removals, reapply_solution_removals, reconcile_images,
-    refuse_tag_by_name, remove_avatar_by_username, remove_image_by_key, remove_problem_by_number,
-    remove_solution_by_number, remove_votes_by_username, report_list_since, router,
-    send_operator_email_test, solution_removals_since, stop_addressing, tag_given,
-    unblock_by_username, unblock_login_by_email, unhide_post_by_number,
+    refuse_tag_by_name, remove_avatar_by_username, remove_comment_by_number, remove_image_by_key,
+    remove_problem_by_number, remove_solution_by_number, remove_votes_by_username,
+    report_list_since, router, send_operator_email_test, solution_removals_since, stop_addressing,
+    tag_given, unblock_by_username, unblock_login_by_email, unhide_post_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -61,6 +62,7 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |solution remove --number <n> --reason <category>\
     |solution removals --since <date>|solution reapply-removals\
     |solution stop-addressing --number <n> --problem <n>\
+    |comment remove --number <n> --reason <category> [--with-replies]\
     |image remove --key <key>|image reconcile\
     |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
 
@@ -150,6 +152,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             problem,
         ] => solution_stop_addressing(number, problem).await,
         ["solution", ..] => Err(anyhow!("unknown `solution` command; {USAGE}")),
+        ["comment", arguments @ ..] => comment(arguments).await,
         ["image", "remove", "--key", key] => image_remove(key).await,
         ["image", "reconcile"] => image_reconcile().await,
         ["image", ..] => Err(anyhow!("unknown `image` command; {USAGE}")),
@@ -454,6 +457,46 @@ async fn solution_stop_addressing(number: &str, problem: &str) -> anyhow::Result
     let stopped = stop_addressing(&pool, &addressing).await;
     pool.close().await;
     stopped?;
+    Ok(())
+}
+
+/// Runs the `backend comment` command that `arguments` name.
+async fn comment(arguments: &[&str]) -> anyhow::Result<()> {
+    match arguments {
+        [
+            "remove",
+            "--number",
+            number,
+            "--reason",
+            reason,
+            options @ ..,
+        ] => comment_remove(number, reason, options).await,
+        _ => Err(anyhow!("unknown `comment` command; {USAGE}")),
+    }
+}
+
+/// Erases a **Comment** or a **Reply**, **Hidden** or not, posted by a **Member** or by nobody, then
+/// exits: what a maintainer runs on a data request or plainly illegal content (spec #480). What it
+/// was given is read before it connects, and it asks for no confirmation, as `problem remove` does
+/// not.
+///
+/// With `--with-replies` it erases every **Reply** under it too; without, they stay under a
+/// placeholder.
+///
+/// The log line, written by `api::remove_comment_by_number`, is its output: the number, the reason,
+/// how many **Replies** and **Reports** went and whether a placeholder stays, never a text nor a
+/// name.
+async fn comment_remove(number: &str, reason: &str, options: &[&str]) -> anyhow::Result<()> {
+    let comment = CommentToRemove::read(number, reason)?;
+    let comment = match options {
+        [] => comment,
+        ["--with-replies"] => comment.with_replies(),
+        _ => return Err(anyhow!("unknown `comment remove` option; {USAGE}")),
+    };
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_comment_by_number(&pool, &comment).await;
+    pool.close().await;
+    removed?;
     Ok(())
 }
 

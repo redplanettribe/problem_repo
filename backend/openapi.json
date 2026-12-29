@@ -198,7 +198,7 @@
           "comments"
         ],
         "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread that holds it for the person asking, and its text split into plain text and\nlinks.",
-        "description": "A Reply's page is that of the Comment it hangs under. A Comment the thread leaves out answers\nthe same `404` as a number no Comment was ever given, and so does one under a Hidden Post, to\nanyone but the logged-in Member who posted the Post.",
+        "description": "A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers\n`404`, and the same `404` answers for a removed Comment, though its place may stand in the\nthread, for one the thread leaves out, and for one under a Hidden Post, to anyone but the\nlogged-in Member who posted the Post.",
         "operationId": "readComment",
         "parameters": [
           {
@@ -1788,7 +1788,7 @@
           "comments"
         ],
         "summary": "One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20\nComments directly under it, each with every one of its Replies, oldest first too, with how many\npages there are and how many Comments, Replies included.",
-        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they\nare who posted the Problem, when it was written and last edited, and its text split into plain\ntext and links. A Hidden Comment, what a removed one leaves behind and every Reply under\neither are left out and not counted.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. The thread of a Hidden Problem is read only by the logged-in Member who posted the\nProblem; to anyone else it answers the same `404` as a number no Problem has.",
+        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they\nare who posted the Problem, when it was written and last edited, and its text split into plain\ntext and links. A removed Comment with a Reply in view leaves a place that says so, and nothing\nelse of it: it takes one of the 20, and is not counted as a Comment. A Hidden Comment and every\nReply under one are left out and not counted.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. The thread of a Hidden Problem is read only by the logged-in Member who posted the\nProblem; to anyone else it answers the same `404` as a number no Problem has.",
         "operationId": "readProblemThread",
         "parameters": [
           {
@@ -6274,6 +6274,34 @@
           "unavailable"
         ]
       },
+      "RemovedComment": {
+        "type": "object",
+        "description": "What stands in the place of a removed **Comment**: nothing of what it said, of who posted it nor\nof when, with the **Replies** that stay.",
+        "required": [
+          "number",
+          "takesReplies",
+          "replies"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number the **Comment** had, which reads none any more.",
+            "minimum": 1
+          },
+          "replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "description": "Every one of its **Replies**, oldest first, at least one."
+          },
+          "takesReplies": {
+            "type": "boolean",
+            "description": "Whether one more **Reply** fits under it, sent to one of its **Replies**, as `ThreadComment`\nsays it."
+          }
+        }
+      },
       "ReportForm": {
         "type": "object",
         "description": "What the **Report** form at `/problemas/<number>-<slug>/reportar` or\n`/soluciones/<number>-<slug>/reportar` posts.",
@@ -7067,15 +7095,15 @@
           "commentCount": {
             "type": "integer",
             "format": "int64",
-            "description": "How many **Comments** the thread holds across every page, **Replies** included.",
+            "description": "How many **Comments** the thread holds across every page, **Replies** included and the\nplaces of removed ones not.",
             "minimum": 0
           },
           "comments": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ThreadComment"
+              "$ref": "#/components/schemas/ThreadPlace"
             },
-            "description": "The **Comments** directly under the **Post** that this page holds, at most 20, oldest\nfirst; empty when the thread is, and past its last page."
+            "description": "The **Comments** directly under the **Post** that this page holds, and what stands in the\nplace of a removed one, at most 20 in all, oldest first; empty when the thread is, and past\nits last page."
           },
           "page": {
             "type": "integer",
@@ -7090,6 +7118,57 @@
             "minimum": 1
           }
         }
+      },
+      "ThreadPlace": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ThreadComment",
+                "description": "A **Comment**."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "comment"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "A **Comment**."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RemovedComment",
+                "description": "The line that says a **Comment** was removed, while a **Reply** under it is in view."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "removed"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The line that says a **Comment** was removed, while a **Reply** under it is in view."
+          }
+        ],
+        "description": "One place on a page of a thread, directly under the **Post**, by what stands there."
       },
       "TypedLoginCodeForm": {
         "type": "object",

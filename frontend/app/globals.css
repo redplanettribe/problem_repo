@@ -1684,6 +1684,14 @@ a {
   border-radius: 1rem;
 }
 
+/* What stands in the place of a removed Comment, as quiet as a byline. */
+.comment-removed {
+  margin: 0;
+  font-size: 0.875rem;
+  font-style: italic;
+  color: var(--muted);
+}
+
 /* An address may be longer than a phone is wide. */
 .comment-text {
   overflow-wrap: anywhere;

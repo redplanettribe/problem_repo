@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use crate::comments::infrastructure::{
-    CommentReadModel, SingleCommentReadModel, ThreadCommentReadModel, ThreadCountReadModel,
+    CommentReadModel, SingleCommentReadModel, ThreadCountReadModel, ThreadPlaceReadModel,
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
@@ -17,9 +17,10 @@ use crate::http::posted_by::PostedByResponse;
 #[serde(rename_all = "camelCase")]
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
-    /// The **Comments** directly under the **Post** that this page holds, at most 20, oldest
-    /// first; empty when the thread is, and past its last page.
-    pub comments: Vec<ThreadCommentResponse>,
+    /// The **Comments** directly under the **Post** that this page holds, and what stands in the
+    /// place of a removed one, at most 20 in all, oldest first; empty when the thread is, and past
+    /// its last page.
+    pub comments: Vec<ThreadPlaceResponse>,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
     pub page: u32,
@@ -27,7 +28,8 @@ pub struct ThreadPageResponse {
     /// **Comments** has one, which is empty.
     #[schema(minimum = 1)]
     pub total_pages: i64,
-    /// How many **Comments** the thread holds across every page, **Replies** included.
+    /// How many **Comments** the thread holds across every page, **Replies** included and the
+    /// places of removed ones not.
     #[schema(minimum = 0)]
     pub comment_count: i64,
 }
@@ -36,19 +38,54 @@ impl ThreadPageResponse {
     /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted.
     pub fn new(
         request: PageRequest,
-        comments: Vec<ThreadCommentReadModel>,
+        places: Vec<ThreadPlaceReadModel>,
         count: &ThreadCountReadModel,
         post_posted_by: Option<&str>,
     ) -> Self {
         let per_page = request.limit();
         Self {
-            comments: comments
+            comments: places
                 .into_iter()
-                .map(|comment| ThreadCommentResponse::new(comment, post_posted_by))
+                .map(|place| ThreadPlaceResponse::new(place, post_posted_by))
                 .collect(),
             page: request.page,
-            total_pages: (count.directly_under_the_post.max(1) + per_page - 1) / per_page,
+            total_pages: (count.places.max(1) + per_page - 1) / per_page,
             comment_count: count.comment_count,
+        }
+    }
+}
+
+/// One place on a page of a thread, directly under the **Post**, by what stands there.
+// Named `ThreadPlace` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[schema(as = ThreadPlace)]
+pub enum ThreadPlaceResponse {
+    /// A **Comment**.
+    Comment(ThreadCommentResponse),
+    /// The line that says a **Comment** was removed, while a **Reply** under it is in view.
+    Removed(RemovedCommentResponse),
+}
+
+impl ThreadPlaceResponse {
+    fn new(place: ThreadPlaceReadModel, post_posted_by: Option<&str>) -> Self {
+        let takes_replies = takes_replies(&place);
+        let replies = place
+            .replies
+            .into_iter()
+            .map(|reply| CommentResponse::new(reply, post_posted_by))
+            .collect();
+        match place.comment {
+            Some(comment) => Self::Comment(ThreadCommentResponse {
+                comment: CommentResponse::new(comment, post_posted_by),
+                takes_replies,
+                replies,
+            }),
+            None => Self::Removed(RemovedCommentResponse {
+                number: place.number,
+                takes_replies,
+                replies,
+            }),
         }
     }
 }
@@ -69,32 +106,45 @@ pub struct ThreadCommentResponse {
     pub replies: Vec<CommentResponse>,
 }
 
-impl ThreadCommentResponse {
-    fn new(read: ThreadCommentReadModel, post_posted_by: Option<&str>) -> Self {
-        let ThreadCommentReadModel { comment, replies } = read;
-        Self {
-            takes_replies: takes_replies(&comment),
-            comment: CommentResponse::new(comment, post_posted_by),
-            replies: replies
-                .into_iter()
-                .map(|reply| CommentResponse::new(reply, post_posted_by))
-                .collect(),
-        }
-    }
+/// What stands in the place of a removed **Comment**: nothing of what it said, of who posted it nor
+/// of when, with the **Replies** that stay.
+// Named `RemovedComment` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = RemovedComment)]
+pub struct RemovedCommentResponse {
+    /// The number the **Comment** had, which reads none any more.
+    #[schema(minimum = 1)]
+    pub number: i64,
+    /// Whether one more **Reply** fits under it, sent to one of its **Replies**, as `ThreadComment`
+    /// says it.
+    pub takes_replies: bool,
+    /// Every one of its **Replies**, oldest first, at least one.
+    pub replies: Vec<CommentResponse>,
 }
 
-/// Whether `comment`, which a thread shows directly under its **Post**, takes one more **Reply**:
-/// the rule is the `domain` crate's, which judges one again when it is written.
-fn takes_replies(comment: &CommentReadModel) -> bool {
-    let answered = AnsweredComment {
-        comment: StoredComment {
-            number: comment.number,
-            state: CommentState::Shown,
+/// Whether one more **Reply** may hang at `place`: the rule is the `domain` crate's, which judges
+/// one again when it is written. Under a placeholder it is sent to a **Reply** that remains.
+fn takes_replies(place: &ThreadPlaceReadModel) -> bool {
+    let shown = |number| StoredComment {
+        number,
+        state: CommentState::Shown,
+    };
+    let answered = match (&place.comment, place.replies.first()) {
+        (None, Some(reply)) => AnsweredComment {
+            comment: shown(reply.number),
+            above: Some(StoredComment {
+                number: place.number,
+                state: CommentState::Placeholder,
+            }),
         },
-        above: None,
+        _ => AnsweredComment {
+            comment: shown(place.number),
+            above: None,
+        },
     };
     answered
-        .judge(usize::try_from(comment.stored_replies).unwrap_or(usize::MAX))
+        .judge(usize::try_from(place.stored_replies).unwrap_or(usize::MAX))
         .is_ok()
 }
 

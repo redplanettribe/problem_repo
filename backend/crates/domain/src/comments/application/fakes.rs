@@ -1,18 +1,25 @@
 //! A handwritten in-memory fake of the port, for the use cases' unit tests.
 
+#![allow(clippy::unwrap_used)]
+
 use std::cell::{Cell, RefCell};
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::ports::{
-    CommentRepository, EarlierComment, NewComment, NotWritten, ReplyPlace, SentTo, WriteStored,
-    WrittenComment,
+    CommentRemoving, CommentRepository, EarlierComment, NewComment, NotWritten, RemovalReach,
+    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
-use crate::comments::{AnsweredComment, CommentState, StoredComment};
-use crate::members::MemberId;
+use crate::comments::{
+    AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
+    CommentWithReplies, StoredComment,
+};
 use crate::members::application::RepositoryError;
+use crate::members::application::fakes::NOW;
+use crate::members::{Member, MemberId};
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapsInForce, PostNumber};
+use crate::problems::{CapsInForce, PostNumber, Remover};
 
 /// A row of the fake: a **Comment**, a **Reply** or a placeholder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +39,8 @@ pub struct InMemoryComments {
     /// Each **Post**, and whether it is **Hidden**.
     posts: Vec<(PostNumber, bool)>,
     comments: RefCell<Vec<KeptComment>>,
-    /// The records of **Removed** ones: who wrote each, and when.
-    records: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+    /// The records of **Removed** ones.
+    records: RefCell<Vec<CommentRemovalRecord>>,
     departed: Option<MemberId>,
     failing: Cell<bool>,
 }
@@ -61,6 +68,23 @@ impl InMemoryComments {
         self
     }
 
+    /// Stands a **Comment** `poster` wrote at [`NOW`], as [`Self::with_comment`] stands one.
+    pub fn with_comment_by(
+        self,
+        poster: &Member,
+        post: PostNumber,
+        hangs_under: Option<i64>,
+        state: CommentState,
+    ) -> Self {
+        let comment = NewComment {
+            id: Uuid::nil(),
+            text: CommentText::new("Hola").unwrap(),
+            written_at: NOW,
+        };
+        self.keep(post, hangs_under, state, Some((comment, poster.id())));
+        self
+    }
+
     /// Has the **Member** `member_id` leave the site before anything is written.
     pub const fn without_member(mut self, member_id: MemberId) -> Self {
         self.departed = Some(member_id);
@@ -76,19 +100,6 @@ impl InMemoryComments {
         }
     }
 
-    /// **Removes** the **Comment** numbered `number`, which was written and has no **Replies**: its
-    /// record is left and its row is not.
-    pub fn remove(&self, number: i64) {
-        self.comments.borrow_mut().retain(|kept| {
-            let removed = kept.number == number;
-            if let (true, Some((comment, posted_by))) = (removed, &kept.written) {
-                let record = (*posted_by, comment.written_at);
-                self.records.borrow_mut().push(record);
-            }
-            !removed
-        });
-    }
-
     /// Makes every call fail.
     pub fn fail(&self) {
         self.failing.set(true);
@@ -96,6 +107,49 @@ impl InMemoryComments {
 
     pub fn comments(&self) -> Vec<KeptComment> {
         self.comments.borrow().clone()
+    }
+
+    pub fn records(&self) -> Vec<CommentRemovalRecord> {
+        self.records.borrow().clone()
+    }
+
+    /// Whether a record still names `member_id` as who posted the **Comment** numbered `number`.
+    fn removed_by(&self, number: i64, member_id: MemberId) -> bool {
+        let records = self.records.borrow();
+        records
+            .iter()
+            .any(|record| record.number() == number && record.posted_by() == Some(member_id))
+    }
+
+    /// The **Comment** numbered `number` or the one above it, with its **Replies**.
+    fn with_its_replies(&self, kept: &KeptComment) -> Option<CommentWithReplies> {
+        let above = self.numbered(kept.hangs_under.unwrap_or(kept.number))?;
+        let comments = self.comments.borrow();
+        let replies = comments
+            .iter()
+            .filter(|reply| reply.hangs_under == Some(above.number));
+        Some(CommentWithReplies {
+            number: above.number,
+            placeholder: above.state == CommentState::Placeholder,
+            replies: replies.map(|reply| reply.number).collect(),
+        })
+    }
+
+    /// Records `number` as **Removed** by `remover` at `removed_at`.
+    fn record(&self, number: i64, remover: Remover, removed_at: OffsetDateTime) {
+        let Some(kept) = self.numbered(number) else {
+            return;
+        };
+        let written = kept.written.as_ref();
+        let comment = CommentToRecord {
+            number,
+            post: kept.post,
+            written_at: written.map_or(NOW, |(comment, _)| comment.written_at),
+            posted_by: written.map(|(_, posted_by)| *posted_by),
+            hiding: None,
+        };
+        let record = CommentRemovalRecord::new(&comment, remover.reason(), removed_at);
+        self.records.borrow_mut().push(record);
     }
 
     fn keep(
@@ -190,16 +244,20 @@ impl InMemoryComments {
             let (comment, posted_by) = kept.written.as_ref()?;
             Some((*posted_by, comment.written_at))
         });
+        let written = written.map(|(by, at)| (Some(by), at));
         let records = self.records.borrow();
+        let records = records
+            .iter()
+            .map(|record| (record.posted_by(), record.written_at()));
         let counted: Vec<_> = written
-            .chain(records.iter().copied())
+            .chain(records)
             .filter(|(_, at)| *at > after)
             .collect();
         CountedPosts {
             across_the_site: counted.iter().map(|(_, at)| *at).collect(),
             by_the_member: counted
                 .iter()
-                .filter(|(by, _)| *by == member_id)
+                .filter(|(by, _)| *by == Some(member_id))
                 .map(|(_, at)| *at)
                 .collect(),
         }
@@ -251,6 +309,58 @@ impl CommentRepository for InMemoryComments {
                 reply,
             },
             fills_site_cap,
+        }))
+    }
+
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        reach: RemovalReach,
+        removed_at: OffsetDateTime,
+    ) -> Result<CommentRemoving, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        if let Some(member_id) = remover.poster() {
+            if self.departed == Some(member_id) {
+                return Ok(CommentRemoving::NoMember);
+            }
+            if self.removed_by(number, member_id) {
+                return Ok(CommentRemoving::AlreadyRemoved);
+            }
+        }
+        let Some(kept) = self.numbered(number) else {
+            return Ok(CommentRemoving::NoComment);
+        };
+        let posted_by = kept.written.as_ref().map(|(_, posted_by)| *posted_by);
+        let theirs = remover.poster().is_none() || remover.poster() == posted_by;
+        if kept.state == CommentState::Placeholder || !theirs {
+            return Ok(CommentRemoving::NoComment);
+        }
+        let Some(rows) = self.with_its_replies(&kept) else {
+            return Ok(CommentRemoving::NoComment);
+        };
+        let mut removed = vec![number];
+        if reach == RemovalReach::WithReplies && kept.hangs_under.is_none() {
+            removed.extend(&rows.replies);
+        }
+        for number in &removed {
+            self.record(*number, remover, removed_at);
+        }
+        let left = rows.after_removing(&removed);
+        let mut comments = self.comments.borrow_mut();
+        comments.retain(|kept| !left.gone.contains(&kept.number));
+        for kept in comments.iter_mut() {
+            if left.placeholder == Some(kept.number) {
+                kept.written = None;
+                kept.state = CommentState::Placeholder;
+            }
+        }
+        Ok(CommentRemoving::Removed(RemovedComment {
+            replies: removed.len() as u64 - 1,
+            reports: 0,
+            leaves_placeholder: left.placeholder.is_some(),
         }))
     }
 

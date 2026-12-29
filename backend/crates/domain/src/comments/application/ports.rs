@@ -5,7 +5,7 @@ use crate::comments::{CommentText, NotAnswerable};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapReached, CapsInForce, PostNumber, PostingCap};
+use crate::problems::{CapReached, CapsInForce, PostNumber, PostingCap, Remover};
 
 /// What a **Comment** is sent to, which decides where it hangs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +104,40 @@ impl From<NotAnswerable> for NotWritten {
     }
 }
 
+/// How far a removal reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemovalReach {
+    /// The **Comment** alone: the **Replies** under it stay.
+    Alone,
+    /// The **Comment** and every **Reply** under it.
+    WithReplies,
+}
+
+/// What went with a **Comment** that was removed, and what stayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedComment {
+    /// How many **Replies** were removed with it.
+    pub replies: u64,
+    /// How many **Reports** went, about it and about those **Replies**.
+    pub reports: u64,
+    /// Whether a placeholder stays in its place, since it had **Replies** that stay.
+    pub leaves_placeholder: bool,
+}
+
+/// What became of a removal handed to [`CommentRepository::remove`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentRemoving {
+    /// The **Comment** was removed.
+    Removed(RemovedComment),
+    /// Nothing changed: the **Member** removing already removed it, and its record still names
+    /// them.
+    AlreadyRemoved,
+    /// Nothing changed: no **Comment** this remover may remove has the number.
+    NoComment,
+    /// Nothing changed: the **Member** left the site while removing.
+    NoMember,
+}
+
 /// Where **Comments** are kept, those under a **Problem** and those under a **Solution** alike.
 #[expect(
     async_fn_in_trait,
@@ -133,6 +167,28 @@ pub trait CommentRepository {
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Result<WriteStored, NotWritten>, RepositoryError>;
+
+    /// Removes the **Comment** numbered `number`, if `remover` may remove it, at `removed_at` and as
+    /// far as `reach` says, in one step that takes the locks of [`Self::write`] in their order.
+    /// The **Reports** about each one removed go, a record of each is stored, as
+    /// [`CommentRemovalRecord::new`](crate::comments::CommentRemovalRecord::new) builds it, and
+    /// [`CommentWithReplies::after_removing`](crate::comments::CommentWithReplies::after_removing)
+    /// says which rows go and which stays as a placeholder.
+    ///
+    /// A **Member** may remove only a **Comment** they posted, **Hidden** or not and whether or not
+    /// its **Post** is; a number whose record still names them answers
+    /// [`CommentRemoving::AlreadyRemoved`]. A maintainer may remove any, posted by a **Member** or by
+    /// nobody. A placeholder is no **Comment** to either.
+    ///
+    /// Under the locks, a **Reply** written at the same moment is either there, and stays with
+    /// something above it, or refused.
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        reach: RemovalReach,
+        removed_at: OffsetDateTime,
+    ) -> Result<CommentRemoving, RepositoryError>;
 
     /// When each **Comment** written after `after` was written, across the site and by the
     /// **Member** `member_id`: **Replies**, those under **Posts** of both kinds, **Hidden** ones and

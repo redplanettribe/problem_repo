@@ -3,7 +3,10 @@ import { api } from "./client";
 import { problemPath } from "./problems";
 import { solutionPath } from "./solutions";
 
-/** One page of the thread of a Post: the Comments directly under it, each with its Replies. */
+/**
+ * One page of the thread of a Post: the Comments directly under it and the places of removed ones,
+ * told apart by their `kind`, each with its Replies.
+ */
 export type ThreadPage = components["schemas"]["ThreadPage"];
 /** A Comment, a Reply or not, as anyone reads it. */
 export type Comment = components["schemas"]["Comment"];
@@ -56,7 +59,7 @@ export function commentPath(post: CommentedPost, number: number): string {
 }
 
 /**
- * Page `page` of the thread of `post`, 20 Comments oldest first, each with every one of its
+ * Page `page` of the thread of `post`, 20 Comments and places of removed ones oldest first, each with every one of its
  * Replies, or null when the person whose request is being rendered may see no such Post, the API
  * knowing who asks from the cookies the client forwards. A page past the last comes with no
  * Comments, and `totalPages` says which the last one is.

@@ -52,6 +52,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend solution unhide --number <n>` | Shows a **Hidden** **Solution** again |
 | `backend solution remove --number <n> --reason <reason>` | [Removes a **Solution**](#a-request-to-remove-a-solution), which erases it and cannot be taken back |
 | `backend solution stop-addressing --number <n> --problem <n>` | [Takes one **Solution** off one **Problem**](#a-report-about-a-solution-on-the-wrong-problem), whoever said that it addresses it |
+| `backend comment remove --number <n> --reason <reason> [--with-replies]` | [Removes a **Comment**](#a-request-to-remove-a-comment), and its **Replies** when asked; it cannot be taken back |
 | `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
 | `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** or its **Solution** as it was; it cannot be taken back |
@@ -119,6 +120,30 @@ To keep a **Repository** off the site, leave its **Solution** **Hidden** instead
 The log line holds the number, the reason and how many **Votes**, statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
+
+### A request to remove a Comment
+
+A **Comment**, a **Reply** included, is removed for the reasons [a **Problem**](#a-request-to-remove-a-problem) is, and it cannot be taken back either:
+
+```sh
+backend comment remove --number <n> --reason <reason> [--with-replies]
+```
+
+The number is the last one in the **Comment's** address, `/problemas/<address>/comentarios/<n>` or the same under `/soluciones/`; **Comments** have one numbering for the whole site, so it says nothing of the **Post's**.
+It removes any **Comment**, **Hidden** or shown, **posted by** a **Member** or by nobody, and under a **Hidden** **Post** too, with its text and its **Reports**, in one transaction.
+
+- **Without `--with-replies`** the **Replies** under it stay, since they are other **Members'** words.
+  While one of them is in view, the thread says "Comentario eliminado" in its place, with no name and no date, and that line goes when the last **Reply** is removed.
+- **With `--with-replies`** every **Reply** under it is removed too, for the same reason, and nothing stands in its place.
+  Read them first: each may be by somebody else.
+  It adds nothing for a **Reply**, which has none under it.
+
+What stays of each one removed is a record with no text: the number, its **Post**, when it was written, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide.
+The record names the **Member** it was posted by only when it was written less than 24 hours before, so that it still counts toward their caps on commenting.
+
+The log line holds the number, the reason, how many **Replies** and **Reports** went and whether the line stays in its place, never a text or a name.
+The command exits with a failure that says so when no **Comment** has the number or it is already **Removed**, even while the line stands in its place, and then changes nothing; to remove a **Reply** left under that line, give the **Reply's** own number.
+A number or a reason it cannot read is refused before it connects to the database.
 
 ### A Report about a Solution
 

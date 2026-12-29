@@ -15,7 +15,7 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at, hide_problem,
-    hide_solution, leave_a_placeholder, leave_by_command, logged_in_member, read_as,
+    hide_solution, leave_by_command, logged_in_member, read_as, remove_comment_by_command,
     with_avatar_the_store_lacks, with_comment, with_comments_ago, with_reply, write_comment_hide,
 };
 
@@ -115,6 +115,7 @@ async fn a_comment_carries_who_posted_it_when_and_its_text_in_pieces(pool: PgPoo
     assert_eq!(
         comment,
         json!({
+            "kind": "comment",
             "number": number,
             "postedBy": { "username": "José_Peña", "usernameFolded": "jose_pena" },
             "avatarKey": AVATAR,
@@ -253,18 +254,15 @@ async fn a_comment_with_100_replies_takes_no_more_hidden_ones_counted(pool: PgPo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_hidden_comment_a_placeholder_and_the_replies_under_either_are_left_out(pool: PgPool) {
+async fn a_hidden_comment_and_the_replies_under_it_are_left_out(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let hidden = with_comment(&pool, &ana, PROBLEM, "Oculto.").await;
     with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
-    let removed = with_comment(&pool, &ana, PROBLEM, "Eliminado.").await;
-    with_reply(&pool, &ana, removed, "Bajo el eliminado.").await;
     let shown = with_comment(&pool, &ana, PROBLEM, "A la vista.").await;
     let hidden_reply = with_reply(&pool, &ana, shown, "Respuesta oculta.").await;
     let shown_reply = with_reply(&pool, &ana, shown, "Respuesta a la vista.").await;
     write_comment_hide(&pool, hidden).await;
     write_comment_hide(&pool, hidden_reply).await;
-    leave_a_placeholder(&pool, removed).await;
 
     // Ana too, who posted every one of them.
     for reader in [None, Some(&ana)] {
@@ -273,6 +271,99 @@ async fn a_hidden_comment_a_placeholder_and_the_replies_under_either_are_left_ou
         assert_eq!(numbers_in(&thread), [(shown, vec![shown_reply])]);
         assert_eq!(counts_in(&thread), [1, 1, 2]);
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_comment_with_a_reply_leaves_a_place_that_says_nothing_else(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let removed = with_comment(&pool, &ana, post, "Uno").await;
+        let reply = with_reply(&pool, &beto, removed, "Dos").await;
+        let with_none = with_comment(&pool, &ana, post, "Tres").await;
+        let last = with_comment(&pool, &ana, post, "Cuatro").await;
+        for number in [removed, with_none] {
+            remove_comment_by_command(&pool, number).await.unwrap();
+        }
+
+        // Ana too, who wrote both, and Beto, whose Reply stays.
+        for reader in [None, Some(&ana), Some(&beto)] {
+            let thread = page_of(&pool, post, 1, reader).await;
+
+            assert_eq!(
+                numbers_in(&thread),
+                [(removed, vec![reply]), (last, vec![])]
+            );
+            let mut place = thread["comments"][0].clone();
+            assert_eq!(place["replies"].take()[0]["text"][0]["text"], "Dos");
+            assert_eq!(
+                place,
+                json!({
+                    "kind": "removed",
+                    "number": removed,
+                    "takesReplies": true,
+                    "replies": null,
+                })
+            );
+            // The Reply and the last one: the place is no Comment.
+            assert_eq!(counts_in(&thread), [1, 1, 2]);
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_takes_one_of_the_20_places_and_is_no_comment(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let comments = with_comments_ago(&pool, &ana, PROBLEM, 21, Duration::ZERO).await;
+    with_reply(&pool, &ana, comments[0], "Respuesta").await;
+
+    remove_comment_by_command(&pool, comments[0]).await.unwrap();
+
+    let first_page = thread_of(&pool, PROBLEM).await;
+    assert_eq!(numbers_of(&first_page["comments"]), comments[..20]);
+    assert_eq!(counts_in(&first_page), [1, 2, 21]);
+
+    // One that leaves no placeholder leaves its place to the next.
+    remove_comment_by_command(&pool, comments[1]).await.unwrap();
+
+    let only_page = thread_of(&pool, PROBLEM).await;
+    assert_eq!(numbers_of(&only_page["comments"]).last(), comments.last());
+    assert_eq!(counts_in(&only_page), [1, 1, 20]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_whose_replies_are_all_hidden_shows_nothing(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let removed = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let hidden = with_reply(&pool, &ana, removed, "Dos").await;
+    let in_view = with_reply(&pool, &ana, removed, "Tres").await;
+    remove_comment_by_command(&pool, removed).await.unwrap();
+    write_comment_hide(&pool, hidden).await;
+    assert_eq!(
+        numbers_in(&thread_of(&pool, PROBLEM).await),
+        [(removed, vec![in_view])]
+    );
+
+    write_comment_hide(&pool, in_view).await;
+
+    let thread = thread_of(&pool, PROBLEM).await;
+    assert_eq!(thread["comments"], json!([]));
+    assert_eq!(counts_in(&thread), [1, 1, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_with_100_replies_takes_no_more(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let full = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    for place in 1..=100 {
+        with_reply(&pool, &ana, full, &format!("Respuesta {place}")).await;
+    }
+
+    remove_comment_by_command(&pool, full).await.unwrap();
+
+    let place = thread_of(&pool, PROBLEM).await["comments"][0].clone();
+    assert_eq!(place["kind"], "removed");
+    assert_eq!(place["takesReplies"], false);
 }
 
 fn assert_not_found(response: &TestResponse, detail: &str) {

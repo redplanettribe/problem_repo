@@ -18,9 +18,8 @@ use time::Duration;
 
 use common::{
     LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, block, commenting_state_of, count,
-    leave_a_placeholder, let_comments_age, logged_in_member, post_problem_as,
-    remove_comment_leaving_its_record, with_comment, with_comments_ago, with_reply,
-    write_comment_as, write_comment_hide, write_comment_telling,
+    let_comments_age, logged_in_member, post_problem_as, remove_comment_as, with_comment,
+    with_comments_ago, with_reply, write_comment_as, write_comment_hide, write_comment_telling,
 };
 
 /// `member` as a request reads them two days after they consented, past their first day.
@@ -79,7 +78,10 @@ async fn the_eleventh_of_a_first_day_is_refused_with_every_kind_and_state_counte
     with_reply(&pool, &beto, under_the_problem[0], "Respuesta").await;
     let_comments_age(&pool, Duration::hours(1)).await;
     write_comment_hide(&pool, under_the_problem[1]).await;
-    remove_comment_leaving_its_record(&pool, under_the_problem[2]).await;
+    // The first leaves a placeholder, over the Reply, and the other no row.
+    for number in [under_the_problem[0], under_the_problem[2]] {
+        remove_comment_as(&pool, &beto, number).await.unwrap();
+    }
     // Somebody else's count for nothing here.
     with_comment(&pool, &ana, PROBLEM, "De Ana").await;
     assert_eq!(
@@ -166,7 +168,7 @@ async fn filling_a_cap_of_the_site_closes_commenting_alone_and_tells_the_operato
     let carla = logged_in_member(&pool, "Carla").await;
     let removed = with_comments_ago(&pool, &ana, PROBLEM, 199, Duration::minutes(30)).await[0];
     // A Removed one keeps counting for the site too.
-    remove_comment_leaving_its_record(&pool, removed).await;
+    remove_comment_as(&pool, &ana, removed).await.unwrap();
     let emails = RecordingSender::default();
     let post = SentTo::Post(SOLUTION);
 
@@ -286,8 +288,9 @@ async fn the_text_of_a_removed_comment_may_be_written_again(pool: PgPool) {
     let removed = with_comment(&pool, &ana, PROBLEM, "Uno").await;
     let with_a_reply = with_comment(&pool, &ana, SOLUTION, "Uno").await;
     with_reply(&pool, &ana, with_a_reply, "Dos").await;
-    remove_comment_leaving_its_record(&pool, removed).await;
-    leave_a_placeholder(&pool, with_a_reply).await;
+    for number in [removed, with_a_reply] {
+        remove_comment_as(&pool, &ana, number).await.unwrap();
+    }
     let_comments_age(&pool, Duration::minutes(1)).await;
 
     for post in [PROBLEM, SOLUTION] {
