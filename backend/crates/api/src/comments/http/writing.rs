@@ -176,11 +176,15 @@ async fn to_the_comment(
         None => CommentNoticeCode::Written,
         Some(_) => CommentNoticeCode::ReplyWritten,
     };
-    Ok(writing_outcome::written(&page, number, notice))
+    Ok(writing_outcome::at_the_comment(&page, number, notice))
 }
 
 /// The page of the thread that holds `seen` for `reader`.
-async fn page_that_holds(
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn page_that_holds(
     pool: &PgPool,
     reader: MemberId,
     seen: SeenComment,

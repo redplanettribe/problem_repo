@@ -43,8 +43,8 @@ export const COMMENT_ERRORS = {
   "limite-comentarios-diario": OPEN_AGAIN,
 } as const satisfies OutcomeCopy<CommentCode>;
 
-/** What a refusal brought back to a form of the thread. */
-type Refused = {
+/** What a refusal brought back to a form about a Comment. */
+export type Refused = {
   reason: ReactNode;
   /** Whether `reason` holds only while the form is open: what closes it says why by itself. */
   openAgain: boolean;
@@ -146,9 +146,9 @@ export async function NewCommentForm({
           action={writeCommentPath(post)}
         >
           <label htmlFor={fieldId}>{t("newLabel")}</label>
+          <PageOfTheForm page={page} />
           <TextAndSubmit
             fieldId={fieldId}
-            page={page}
             refused={refused}
             submit={t("submit")}
           />
@@ -193,10 +193,10 @@ export async function ReplyForm({
           name="post"
           value={`${post.kind}-${post.number}`}
         />
+        <PageOfTheForm page={page} />
         <TextAndSubmit
           fieldId={`respuesta-${number}`}
           label={t("replyLabel")}
-          page={page}
           refused={refused}
           submit={t("submitReply")}
         />
@@ -255,27 +255,35 @@ const reminder = cache(async () => {
   );
 });
 
-// What both forms hold: why the text was refused, the text, the reminder and the button. The browser
-// itself posts them to the Rust API, which answers 303 to the Comment written or back here with why.
-async function TextAndSubmit({
+// Which page of the thread a form stands on, where a refusal leads back.
+function PageOfTheForm({ page }: { page: number }) {
+  return <input type="hidden" name="page" value={page} />;
+}
+
+/**
+ * What every form about a Comment holds: why the text was refused, the text, the reminder and the
+ * button. The browser itself posts them to the Rust API, which answers 303 to the Comment or back to
+ * the form with why.
+ */
+export async function TextAndSubmit({
   fieldId,
   label,
-  page,
   refused,
+  text = refused?.text,
   submit,
 }: {
   fieldId: string;
   /** The field's name, when no visible label gives it. */
   label?: string;
-  page: number;
   refused: Refused | null;
+  /** What the field opens with, when it is not what came back. */
+  text?: string;
   submit: string;
 }) {
   const t = await getTranslations("CommentThread.form");
   const errorId = `${fieldId}-error`;
   return (
     <>
-      <input type="hidden" name="page" value={page} />
       <FieldError id={errorId} error={refused?.reason} />
       {refused?.textMissing && (
         <p className="form-notice form-notice-near">{t("textMissing")}</p>
@@ -288,7 +296,7 @@ async function TextAndSubmit({
         rows={4}
         required
         aria-label={label}
-        defaultValue={refused?.text}
+        defaultValue={text}
         aria-invalid={refused?.invalid || undefined}
         aria-describedby={describedBy(refused !== null && errorId) || undefined}
       />
@@ -298,17 +306,22 @@ async function TextAndSubmit({
   );
 }
 
-// In place of a form: why it is closed, and, to whoever was sent back to it, why what they wrote was
-// not published and the text itself, to copy.
-async function ClosedForm({
+/**
+ * In place of a form: why it is closed, and, to whoever was sent back to it, why what they wrote was
+ * not published and the text itself, to copy, under `textLabel` when it was sent for something else.
+ */
+export async function ClosedForm({
   sentence,
   refused,
+  textLabel,
 }: {
   sentence: ReactNode;
   refused: Refused | null;
+  textLabel?: string;
 }) {
   if (refused === null) return <p className="comment-closed">{sentence}</p>;
   const t = await getTranslations("CommentThread.form");
+  const label = textLabel ?? t("notPublished");
   return (
     <>
       {!refused.openAgain && (
@@ -324,11 +337,11 @@ async function ClosedForm({
       ) : (
         refused.text !== "" && (
           <div className="form comment-form">
-            <p className="form-hint">{t("notPublished")}</p>
+            <p className="form-hint">{label}</p>
             <textarea
               rows={4}
               readOnly
-              aria-label={t("notPublished")}
+              aria-label={label}
               defaultValue={refused.text}
             />
           </div>

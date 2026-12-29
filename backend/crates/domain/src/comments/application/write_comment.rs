@@ -275,6 +275,7 @@ mod tests {
                     post,
                     hangs_under: None,
                     written: Some((stored, ana().id())),
+                    edited_at: None,
                     state: Shown,
                     hide: None,
                 }]

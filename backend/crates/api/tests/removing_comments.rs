@@ -16,12 +16,12 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    CommentRow, PROBLEM, SOLUTION, ana_and_two_posts, block, comment_edited_at, comment_records,
+    CommentRow, PROBLEM, SOLUTION, ana_and_two_posts, block, comment_records,
     consent_to_the_older_notice, count, hide_comment_by_command, hide_problem, hide_solution,
     leave_by_command, let_comments_age, lock_comment, logged_in_member, remove_comment_as,
     remove_comment_by_command, remove_comment_with_replies_by_command, stored_comments,
-    until_a_statement_waits, until_statements_wait, with_comment, with_comment_report, with_reply,
-    write_comment_as,
+    until_a_statement_waits, until_statements_wait, with_comment, with_comment_edited_at,
+    with_comment_report, with_reply, write_comment_as,
 };
 
 /// What a removal answers when it took `reports` **Reports** and no **Reply** with it.
@@ -72,7 +72,14 @@ async fn a_comment_with_replies_leaves_a_placeholder_that_goes_with_the_last_one
     let ana = ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     let comment = with_comment(&pool, &beto, PROBLEM, "Uno").await;
-    comment_edited_at(&pool, comment, OffsetDateTime::now_utc()).await;
+    with_comment_edited_at(
+        &pool,
+        &beto,
+        comment,
+        "Uno y medio",
+        OffsetDateTime::now_utc(),
+    )
+    .await;
     let first = with_reply(&pool, &ana, comment, "Dos").await;
     let last = with_reply(&pool, &beto, comment, "Tres").await;
     hide_comment_by_command(&pool, comment).await.unwrap();

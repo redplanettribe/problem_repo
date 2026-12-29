@@ -13,6 +13,8 @@ pub struct CommentReadModel {
     pub posted_by: Option<String>,
     /// The key of that **Member's** **Avatar**; `None` when they have none or left the site.
     pub avatar_key: Option<String>,
+    /// Whether that **Member** is the reader.
+    pub posted_by_reader: bool,
     pub written_at: OffsetDateTime,
     /// When its **Member** last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,

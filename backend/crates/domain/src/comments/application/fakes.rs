@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
-    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
+    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use crate::comments::{
     AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
@@ -32,6 +32,7 @@ pub struct KeptComment {
     pub hangs_under: Option<i64>,
     /// What was written, and by whom; `None` for one a test only stands there.
     pub written: Option<(NewComment, MemberId)>,
+    pub edited_at: Option<OffsetDateTime>,
     pub state: CommentState,
     /// What was recorded when it was **Hidden**, if it is.
     pub hide: Option<KeptHide>,
@@ -218,6 +219,7 @@ impl InMemoryComments {
         for kept in comments.iter_mut() {
             if left.placeholder == Some(kept.number) {
                 kept.written = None;
+                kept.edited_at = None;
                 kept.hide = None;
                 kept.state = CommentState::Placeholder;
             }
@@ -260,6 +262,7 @@ impl InMemoryComments {
             post,
             hangs_under,
             written,
+            edited_at: None,
             state,
             hide: (state == CommentState::Hidden).then(|| KeptHide {
                 hiding: stood_hiding(),
@@ -418,6 +421,43 @@ impl CommentRepository for InMemoryComments {
             },
             fills_site_cap,
         }))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        if self.departed == Some(edited_by) {
+            return Ok(CommentEditing::NoMember);
+        }
+        let mut comments = self.comments.borrow_mut();
+        let Some(kept) = comments.iter_mut().find(|kept| kept.number == number) else {
+            return Ok(CommentEditing::NoComment);
+        };
+        let Some((written, _)) = kept.written.as_mut().filter(|(_, by)| *by == edited_by) else {
+            return Ok(CommentEditing::NoComment);
+        };
+        if self.judge_post(kept.post).is_err() {
+            return Ok(CommentEditing::HiddenPost);
+        }
+        if kept.state == CommentState::Hidden {
+            return Ok(CommentEditing::Hidden);
+        }
+        let Some(text) = text else {
+            return Ok(CommentEditing::Refused);
+        };
+        if written.text == *text {
+            return Ok(CommentEditing::Unchanged);
+        }
+        written.text = text.clone();
+        kept.edited_at = Some(edited_at);
+        Ok(CommentEditing::Edited)
     }
 
     async fn remove(

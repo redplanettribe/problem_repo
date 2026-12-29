@@ -3,8 +3,10 @@ import { cache } from "react";
 import {
   type Comment,
   type CommentedPost,
+  commentEditFormPath,
   commentInThreadPath,
   commentPath,
+  logInToReplyPath,
   readComment,
   readThread,
   type SingleComment,
@@ -12,6 +14,7 @@ import {
   threadPath,
 } from "@/lib/api/comments";
 import { commentReportFormPath } from "@/lib/api/reports";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { pageNumber } from "@/lib/page-number";
 import { postNumberIn, publicNumberIn } from "@/lib/post-number";
 import { problemAt } from "@/lib/problem-address";
@@ -109,21 +112,69 @@ async function postAt(
   return { title: name, hidden };
 }
 
-/** A Comment anyone may report, where it is read now, and the title or the name of its Post. */
-export type ReportableComment = {
+/** A Comment a page of its own is about, where it is read now, and its Post. */
+type CommentShown = {
   post: CommentedPost;
+  /** The title of its Problem or the name of its Solution. */
   postTitle: string;
+  postHidden: boolean;
   page: number;
   comment: Comment;
+  /** Whether the person asking may write, as the thread says it. */
+  commenting: ThreadPage["commenting"];
 };
 
 /**
- * The Comment a Report form is for, at the address `commentAt` reads followed by /reportar; read once
- * per request for the metadata and the page.
+ * The Comment that a page about it is for, at the address `commentAt` reads followed by what `pathOf`
+ * adds, as the thread shows it to the person asking. An outdated slug answers 308, as on the pages of
+ * a Post.
+ */
+async function commentShownAt(
+  kind: CommentedPost["kind"],
+  postSegment: string,
+  commentSegment: string,
+  pathOf: (post: CommentedPost, number: number) => string,
+): Promise<CommentShown> {
+  const { post, page, number } = await commentAt(
+    kind,
+    postSegment,
+    commentSegment,
+    pathOf,
+  );
+  const [{ hidden, title }, thread] = await Promise.all([
+    postAt(kind, postSegment, () => pathOf(post, number)),
+    // The read of one Comment has its text alone; its page has who wrote it and when.
+    readThread(post, page),
+  ]);
+  const comment = thread?.comments
+    .flatMap((place) =>
+      place.kind === "comment" ? [place, ...place.replies] : place.replies,
+    )
+    .find((shown) => shown.number === number);
+  if (!thread || !comment) notFound();
+  return {
+    post,
+    postTitle: title,
+    postHidden: hidden,
+    page,
+    comment,
+    commenting: thread.commenting,
+  };
+}
+
+/** A Comment anyone may report, where it is read now, and the title or the name of its Post. */
+export type ReportableComment = Pick<
+  CommentShown,
+  "post" | "postTitle" | "page" | "comment"
+>;
+
+/**
+ * The Comment a Report form is for, at its address followed by /reportar; read once per request for
+ * the metadata and the page.
  *
  * It is one anyone may see: a Hidden one, which its own Member reads, and one under a Hidden Post,
  * which whoever posted that reads, have no Report form, as the API takes no Report of either, so
- * they are the 404 page. An outdated slug answers 308, as on the form of a Post.
+ * they are the 404 page.
  */
 export const reportableCommentAt = cache(
   async (
@@ -131,24 +182,58 @@ export const reportableCommentAt = cache(
     postSegment: string,
     commentSegment: string,
   ): Promise<ReportableComment> => {
-    const { post, page, number } = await commentAt(
+    const { postHidden, ...reportable } = await commentShownAt(
       kind,
       postSegment,
       commentSegment,
       commentReportFormPath,
     );
-    const formPath = () => commentReportFormPath(post, number);
-    const [{ hidden, title }, thread] = await Promise.all([
-      postAt(kind, postSegment, formPath),
-      // The read of one Comment has its text alone; its page has who wrote it and when.
-      readThread(post, page),
+    if (postHidden || reportable.comment.hidden) notFound();
+    return reportable;
+  },
+);
+
+/** A Comment of the Member asking, and what closes its edit form, or null when it is open. */
+export type EditableComment = Pick<
+  CommentShown,
+  "post" | "page" | "comment"
+> & {
+  closed: "blocked" | "hiddenPost" | "hidden" | null;
+};
+
+// The first cause in the order the API judges an edit. No limit counts one, so none closes the form.
+function whatClosesTheEdit({
+  postHidden,
+  comment,
+  commenting,
+}: CommentShown): EditableComment["closed"] {
+  if (commenting?.refusal === "blocked") return "blocked";
+  if (postHidden) return "hiddenPost";
+  return comment.hidden ? "hidden" : null;
+}
+
+/**
+ * The Comment an edit page is for, at its address followed by /editar; read once per request for the
+ * metadata and the page.
+ *
+ * Only its own Member has one: anybody else's is the 404 page. Nobody logged in is sent to log in and
+ * come back to the Comment, which then shows "Editar" if it is theirs. A Hidden one, and one under a
+ * Hidden Post its Member still reads, have the page with no form, since a text sent before that comes
+ * back to it.
+ */
+export const editableCommentAt = cache(
+  async (
+    kind: CommentedPost["kind"],
+    postSegment: string,
+    commentSegment: string,
+  ): Promise<EditableComment> => {
+    const [shown, member] = await Promise.all([
+      commentShownAt(kind, postSegment, commentSegment, commentEditFormPath),
+      currentMemberWithCurrentConsent(),
     ]);
-    const comment = thread?.comments
-      .flatMap((place) =>
-        place.kind === "comment" ? [place, ...place.replies] : place.replies,
-      )
-      .find((shown) => shown.number === number);
-    if (hidden || !comment || comment.hidden) notFound();
-    return { post, postTitle: title, page, comment };
+    const { post, page, comment } = shown;
+    if (!member) redirect(logInToReplyPath(post, comment.number));
+    if (!comment.postedByMe) notFound();
+    return { post, page, comment, closed: whatClosesTheEdit(shown) };
   },
 );

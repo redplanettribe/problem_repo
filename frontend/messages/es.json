@@ -525,6 +525,7 @@
     "postedByNobody": "alguien que dejó el sitio",
     "removed": "Comentario eliminado",
     "unavailable": "Este comentario no está disponible",
+    "edit": "Editar",
     "report": "Reportar",
     "hidden": "Oculto",
     "hiddenNotice": "Este comentario fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
@@ -532,7 +533,8 @@
     "editedOn": "editado el <time>{date}</time>",
     "notices": {
       "written": "Tu comentario fue publicado.",
-      "replyWritten": "Tu respuesta fue publicada."
+      "replyWritten": "Tu respuesta fue publicada.",
+      "edited": "Tu comentario fue editado."
     },
     "errors": {
       "blank": "Escribe tu comentario.",
@@ -560,6 +562,20 @@
       "reminder": "Tu comentario es público. No incluyas datos personales, tampoco los tuyos. Lee las <rules>Normas para publicar</rules>.",
       "notPublished": "No se publicó. Esto es lo que escribiste, por si quieres copiarlo:",
       "textMissing": "Lo que escribiste era demasiado largo para traerlo de vuelta. Prueba a volver atrás en tu navegador: algunos lo recuperan."
+    }
+  },
+  "CommentEditPage": {
+    "title": "Editar tu comentario",
+    "label": "Tu comentario",
+    "submit": "Guardar cambios",
+    "cancel": "Cancelar",
+    "back": "Volver al comentario",
+    "notSaved": "No se guardó. Esto es lo que escribiste, por si quieres copiarlo:",
+    "openAgain": "Cuando lo enviaste no se podía guardar, pero ahora sí: vuelve a guardarlo.",
+    "closed": {
+      "blocked": "No puedes editar: tu acceso para publicar, comentar y editar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+      "hiddenPost": "Mientras esta publicación esté oculta no se puede editar el comentario.",
+      "hidden": "Mientras este comentario esté oculto no se puede editar."
     }
   },
   "PageLinks": {

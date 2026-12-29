@@ -19,10 +19,13 @@ export type SingleComment = components["schemas"]["SingleComment"];
 
 /**
  * The outcome codes about Comments, which the pages of a Problem and of a Solution both receive:
- * why one was not written, as `error`, and that one was, as `aviso`.
+ * why one was not written, as `error`, and that one was, or was edited, as `aviso`.
  */
 export type CommentCode = components["schemas"]["CommentCode"];
 export type CommentNoticeCode = components["schemas"]["CommentNoticeCode"];
+/** Why an edit of a Comment was refused, which its edit page receives as `error`. */
+export type CommentEditPageError =
+  components["schemas"]["CommentEditPageError"];
 /**
  * Whether the Member asking may write now, and why not: Blocked, or at a limit, with its wait. The
  * limit by the minute is judged only when a Comment is sent, so it is never said here.
@@ -52,6 +55,7 @@ const WRITE_COMMENT_PATHS = {
 } as const satisfies Record<CommentedPost["kind"], keyof paths>;
 const WRITE_REPLY_PATH =
   "/api/v1/comments/{number}/replies" satisfies keyof paths;
+const SAVE_EDIT_PATH = "/api/v1/comments/{number}/edit" satisfies keyof paths;
 
 /** Where the form at the end of the thread of `post` posts. */
 export function writeCommentPath({ kind, number }: CommentedPost): string {
@@ -61,6 +65,11 @@ export function writeCommentPath({ kind, number }: CommentedPost): string {
 /** Where the form that answers the Comment with the public `number`, a Reply or not, posts. */
 export function writeReplyPath(number: number): string {
   return WRITE_REPLY_PATH.replace("{number}", String(number));
+}
+
+/** Where the edit form of the Comment with the public `number`, a Reply or not, posts. */
+export function saveCommentEditPath(number: number): string {
+  return SAVE_EDIT_PATH.replace("{number}", String(number));
 }
 
 // The destinations of a thread are written after that of its Post.
@@ -120,6 +129,14 @@ export function commentInThreadPath(
  */
 export function commentPath(post: CommentedPost, number: number): string {
   return `${postPath(post)}/comentarios/${number}`;
+}
+
+/** The address of the edit page of the Comment with the public `number`, which the API names too. */
+export function commentEditFormPath(
+  post: CommentedPost,
+  number: number,
+): string {
+  return `${commentPath(post, number)}/editar`;
 }
 
 /**

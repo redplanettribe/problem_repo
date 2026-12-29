@@ -6,10 +6,13 @@ use domain::comments::application::{self, CommentingState, SentTo};
 use domain::members::Member;
 use domain::problems::{PostId, PostNumber};
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::requests::{CommentForm, ReplyForm, ThreadPageParams};
+use super::editing;
+use super::outcome_codes::CommentEditPageError;
+use super::requests::{CommentEditForm, CommentForm, ReplyForm, ThreadPageParams};
 use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
 use super::seen_comment::comment_seen_by;
 use super::writing::{self, SentForm};
@@ -25,6 +28,13 @@ use crate::solutions;
 /// one of its **Replies** (spec #480, "The thread").
 pub(super) const COMMENTS_PER_PAGE: u32 = 20;
 
+/// The outcome codes the feature's own page can receive, which no route returns: they travel in a
+/// `Location`, and the site types its copy with them (ADR 0028). The groups that a **Post's** page
+/// nests come with its sets.
+#[derive(OpenApi)]
+#[openapi(components(schemas(CommentEditPageError)))]
+struct OutcomeCodes;
+
 /// The routes of the thread of a **Problem**, which read it and write in it, relative to where `app`
 /// nests the Problems' routes, with its OpenAPI path: a **Comment** hangs from the **Post** it is
 /// under.
@@ -38,12 +48,13 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The routes of one **Comment**, which read it and answer it, relative to where `app` nests the
+/// The routes of one **Comment**, which read it, answer it and edit it, relative to where `app` nests the
 /// Comments' own routes: its number is unique across the site, so it names no **Post** (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(read_comment))
         .routes(routes!(write_reply))
+        .routes(routes!(edit_comment))
 }
 
 /// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
@@ -464,6 +475,91 @@ async fn write_reply(
     };
     let Form(form) = form?;
     writing::write(&state, &member, &SentForm::under(number, &form)).await
+}
+
+/// The logged-in Member edits the text of a Comment they posted, a Reply or not, however old it is,
+/// then the browser is sent back to it.
+///
+/// The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site
+/// request, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The
+/// edit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes
+/// nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
+/// Member's other Comments.
+///
+/// Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
+/// `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
+/// kind of its Post.
+///
+/// The checks run in this order, and the first that fails answers; nothing is written on any refusal.
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is
+/// Blocked: the edit page. No Comment this Member posted has the number, a removed one whose place
+/// stands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit
+/// page: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.
+///
+/// The edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under
+/// `/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left
+/// out for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as
+/// under a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.
+#[utoipa::path(
+    post,
+    path = "/{number}/edit",
+    tag = "comments",
+    operation_id = "editComment",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentEditForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The edit was saved, or changed nothing, and `Location` is the \
+                           Comment's place in the thread with an `aviso`; or it was refused and \
+                           `Location` is the login page, the page that asks to accept the \
+                           Privacy notice, the edit page with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn edit_comment(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentEditForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    editing::edit(&state, &member, number, &form).await
 }
 
 /// What the forms at the end of the thread of a **Post** of either kind share.

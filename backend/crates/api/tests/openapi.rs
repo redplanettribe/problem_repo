@@ -55,6 +55,7 @@ fn the_document_describes_every_endpoint() {
             "/api/health/ready",
             "/api/v1/avatars/{file}",
             "/api/v1/comments/{number}",
+            "/api/v1/comments/{number}/edit",
             "/api/v1/comments/{number}/replies",
             "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
@@ -114,7 +115,7 @@ fn the_document_describes_every_endpoint() {
 }
 
 #[test]
-fn writing_a_comment_and_a_reply_takes_a_form_and_answers_303() {
+fn writing_a_comment_and_a_reply_and_editing_one_takes_a_form_and_answers_303() {
     let document = document();
     let form = "application/x-www-form-urlencoded";
 
@@ -134,6 +135,11 @@ fn writing_a_comment_and_a_reply_takes_a_form_and_answers_303() {
             "writeReply",
             "ReplyForm",
         ),
+        (
+            "/api/v1/comments/{number}/edit",
+            "editComment",
+            "CommentEditForm",
+        ),
     ] {
         let write = &document["paths"][path]["post"];
         assert_eq!(write["operationId"], operation);
@@ -152,6 +158,7 @@ fn writing_a_comment_and_a_reply_takes_a_form_and_answers_303() {
         names
     };
     assert_eq!(fields("CommentForm"), ["page", "text"]);
+    assert_eq!(fields("CommentEditForm"), ["text"]);
     assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
 }
 
@@ -1742,6 +1749,7 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             "postedBy",
             "avatarKey",
             "byThePoster",
+            "postedByMe",
             "writtenAt",
             "editedAt",
             "hidden",
@@ -2030,7 +2038,31 @@ const COMMENT_ERRORS: [&str; 11] = [
     "limite-comentarios-primer-dia",
     "limite-comentarios-diario",
 ];
-const COMMENT_NOTICES: [&str; 2] = ["comentario-publicado", "respuesta-publicada"];
+const COMMENT_NOTICES: [&str; 3] = [
+    "comentario-publicado",
+    "respuesta-publicada",
+    "comentario-editado",
+];
+
+#[test]
+fn the_edit_page_of_a_comment_has_a_set_of_its_own() {
+    let sets = page_sets(&document());
+    let (_, codes) = sets
+        .iter()
+        .find(|(set, _)| set == "CommentEditPageError")
+        .unwrap();
+
+    assert_eq!(
+        *codes,
+        [
+            "comentario-bloqueado",
+            "comentario-publicacion-oculta",
+            "comentario-oculto",
+            "comentario-vacio",
+            "comentario-largo"
+        ]
+    );
+}
 
 #[test]
 fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {

@@ -8,6 +8,12 @@ pub fn comment_path(post_page: &str, number: i64) -> String {
     format!("{post_page}/comentarios/{number}")
 }
 
+/// The path of the edit page of the **Comment** numbered `number`, under the **Post** whose page is at
+/// `post_page`.
+pub fn comment_edit_path(post_page: &str, number: i64) -> String {
+    format!("{}/editar", comment_path(post_page, number))
+}
+
 /// The path of the page `page` of the thread of the **Post** whose page is at `post_page`: the bare
 /// path for the first. [`comment_fragment`] follows it, after whatever else goes in the query string.
 pub fn thread_page_path(post_page: &str, page: i64) -> String {

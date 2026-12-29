@@ -1,11 +1,14 @@
-//! The outcome codes about **Comments**, one group for each kind (ADR 0028): the sets of the pages of
-//! a **Problem** and of a **Solution**, where a thread is read, nest both, each in its own feature.
+//! The outcome codes about **Comments** (ADR 0028): one group for each kind, both nested by the sets of
+//! the pages of a **Problem** and of a **Solution**, where a thread is read, each in its own feature;
+//! and the set of the feature's own page, where a **Comment** is edited.
 //! When a code is sent is said on its variant.
 
 use domain::comments::CommentTextError;
 use domain::problems::CapReached;
 use serde::Serialize;
 use utoipa::ToSchema;
+
+use crate::http::redirect::{OutcomeCode, OutcomeKind};
 
 /// Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
 /// sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
@@ -72,6 +75,41 @@ impl From<CapReached> for CommentCode {
     }
 }
 
+/// Why an edit sent from the edit page of a **Comment**, a **Reply** or not, was refused, in the order
+/// of the checks. The page comes back with the text typed.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum CommentEditPageError {
+    /// The **Member** is **Blocked**. Judged before the **Comment** is looked for.
+    #[serde(rename = "comentario-bloqueado")]
+    Blocked,
+    /// The **Post** it is under is **Hidden**. Sent only when the **Member** posted that too: anyone
+    /// else sees no **Comment** there, and is led to the `404` page.
+    #[serde(rename = "comentario-publicacion-oculta")]
+    HiddenPost,
+    /// The **Comment** is **Hidden**: a maintainer is reviewing it.
+    #[serde(rename = "comentario-oculto")]
+    Hidden,
+    /// The text is blank.
+    #[serde(rename = "comentario-vacio")]
+    Blank,
+    /// The text has over 2,000 characters, once cleaned.
+    #[serde(rename = "comentario-largo")]
+    TooLong,
+}
+
+impl OutcomeCode for CommentEditPageError {
+    const KIND: OutcomeKind = OutcomeKind::Error;
+}
+
+impl From<CommentTextError> for CommentEditPageError {
+    fn from(error: CommentTextError) -> Self {
+        match error {
+            CommentTextError::Blank => Self::Blank,
+            CommentTextError::TooLong => Self::TooLong,
+        }
+    }
+}
+
 /// What was done to a **Comment** just before the browser was sent to it.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum CommentNoticeCode {
@@ -82,4 +120,7 @@ pub enum CommentNoticeCode {
     /// The same, of a **Reply**.
     #[serde(rename = "respuesta-publicada")]
     ReplyWritten,
+    /// The **Member** saved its edit form, whether or not it changed anything; a **Reply** too.
+    #[serde(rename = "comentario-editado")]
+    Edited,
 }

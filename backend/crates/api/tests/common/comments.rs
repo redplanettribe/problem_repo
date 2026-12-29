@@ -9,7 +9,7 @@ use api::{
 };
 use domain::comments::CommentText;
 use domain::comments::application::{
-    CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
+    CommentEditing, CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
     RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
     remove_comment, write_comment,
 };
@@ -182,6 +182,38 @@ async fn store(
         .unwrap_or_else(|refused| panic!("{text:?} was not written: {refused}"))
         .comment
         .number
+}
+
+/// Where the edit form of the **Comment** numbered `number` posts.
+pub fn comment_edit_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/edit")
+}
+
+/// `member` saves the edit form of the **Comment** numbered `number`, with the fields of `body`.
+pub async fn send_comment_edit_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &comment_edit_uri(number), body, Some(&member.cookie)).await
+}
+
+/// Stores `text` over that of the **Comment** numbered `number`, which `poster` posted, edited at
+/// `at`: the adapter production uses, for a test that names the date.
+pub async fn with_comment_edited_at(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    number: i64,
+    text: &str,
+    at: OffsetDateTime,
+) {
+    let text = CommentText::new(text).unwrap();
+    let edited = PgCommentRepository::new(pool)
+        .edit(number, poster.member.id(), Some(&text), at)
+        .await
+        .unwrap();
+    assert_eq!(edited, CommentEditing::Edited, "the Comment {number}");
 }
 
 /// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, now: the use case, over the

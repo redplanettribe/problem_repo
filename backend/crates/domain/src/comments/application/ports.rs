@@ -106,6 +106,25 @@ impl From<NotAnswerable> for NotWritten {
     }
 }
 
+/// What became of an edit handed to [`CommentRepository::edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentEditing {
+    /// The text was written over the one stored, and the **Comment** marked edited.
+    Edited,
+    /// Nothing was written: the text is exactly the one stored.
+    Unchanged,
+    /// Nothing was written: what was typed breaks a rule, which the caller knows.
+    Refused,
+    /// Nothing was written: the **Comment** is **Hidden**.
+    Hidden,
+    /// Nothing was written: the **Post** it is under is **Hidden**.
+    HiddenPost,
+    /// Nothing was written: no **Comment** the **Member** posted has the number.
+    NoComment,
+    /// Nothing was written: the **Member** left the site while editing.
+    NoMember,
+}
+
 /// What went with a **Comment** that was removed, and what stayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovedComment {
@@ -172,6 +191,23 @@ pub trait CommentRepository {
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Result<WriteStored, NotWritten>, RepositoryError>;
+
+    /// Writes `text` over that of the **Comment** numbered `number`, and marks it edited at
+    /// `edited_at`, in one step that takes the locks of [`Self::write`] in their order. No earlier
+    /// version is kept (ADR 0022).
+    ///
+    /// `text` is `None` when what was typed breaks a rule. The checks run in this order, and the
+    /// first that fails answers, with nothing written: the **Member** `edited_by` posted it; its
+    /// **Post** is not **Hidden**; it is not **Hidden** itself, whether or not the one above it is;
+    /// there is a `text`; and it is not the one stored. No cap counts it, and no other **Comment**
+    /// is compared with it.
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError>;
 
     /// Removes the **Comment** numbered `number`, if `remover` may remove it, at `removed_at` and as
     /// far as `reach` says, in one step that takes the locks of [`Self::write`] in their order.

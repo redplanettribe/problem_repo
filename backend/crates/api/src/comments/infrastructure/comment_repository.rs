@@ -1,9 +1,9 @@
 use domain::comments::application::{
-    CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment, NewComment, NotWritten,
-    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
+    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use domain::comments::{
-    AnsweredComment, CommentState, NotHideable, NotShowable, Reach, StoredComment,
+    AnsweredComment, CommentState, CommentText, NotHideable, NotShowable, Reach, StoredComment,
 };
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
@@ -90,6 +90,68 @@ impl CommentRepository for PgCommentRepository<'_> {
         };
         write.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot write the Comment");
+            RepositoryError
+        })
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&CommentText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<CommentEditing, RepositoryError> {
+        let edit = async {
+            let mut transaction = self.pool.begin().await?;
+            // The locks of a write, in its order. Only the row edited is locked among the Comments:
+            // nothing above it or under it is judged.
+            if !lock_member(&mut transaction, edited_by).await? {
+                return Ok(CommentEditing::NoMember);
+            }
+            let Some((post, _)) = place_of(&mut transaction, number).await? else {
+                return Ok(CommentEditing::NoComment);
+            };
+            let Some(post) = lock_post(&mut transaction, post).await? else {
+                return Ok(CommentEditing::NoComment);
+            };
+            // Someone else's is answered as no Comment, whoever can see it, and a placeholder is
+            // posted by nobody.
+            let stored = sqlx::query!(
+                r#"SELECT text, hidden_at IS NOT NULL AS "hidden!" FROM comments
+                   WHERE number = $1 AND posted_by = $2 FOR UPDATE"#,
+                number,
+                edited_by.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(stored) = stored else {
+                return Ok(CommentEditing::NoComment);
+            };
+            if post.hidden {
+                return Ok(CommentEditing::HiddenPost);
+            }
+            if stored.hidden {
+                return Ok(CommentEditing::Hidden);
+            }
+            let Some(text) = text else {
+                return Ok(CommentEditing::Refused);
+            };
+            if stored.text.as_deref() == Some(text.as_str()) {
+                return Ok(CommentEditing::Unchanged);
+            }
+            sqlx::query!(
+                "UPDATE comments SET text = $2, edited_at = $3 WHERE number = $1",
+                number,
+                text.as_str(),
+                edited_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(CommentEditing::Edited)
+        };
+        edit.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot edit the Comment");
             RepositoryError
         })
     }

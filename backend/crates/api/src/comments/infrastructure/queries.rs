@@ -57,6 +57,7 @@ struct ThreadRow {
     replies_to: Option<Uuid>,
     posted_by: Option<String>,
     avatar_key: Option<String>,
+    posted_by_reader: bool,
     written_at: Option<OffsetDateTime>,
     edited_at: Option<OffsetDateTime>,
     text: Option<String>,
@@ -81,6 +82,7 @@ impl ThreadRow {
             number: self.number,
             posted_by: self.posted_by,
             avatar_key: self.avatar_key,
+            posted_by_reader: self.posted_by_reader,
             written_at: self.written_at?,
             edited_at: self.edited_at,
             text: self.text?,
@@ -121,6 +123,7 @@ pub async fn thread_page(
               WHERE members.id = comments.posted_by AND seen.readable) AS "posted_by?",
             (SELECT avatar_key FROM members
               WHERE members.id = comments.posted_by AND seen.readable) AS "avatar_key?",
+            COALESCE(comments.posted_by = $1, false) AS "posted_by_reader!",
             CASE WHEN seen.readable THEN comments.written_at END AS written_at,
             CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,
             CASE WHEN seen.readable THEN comments.text END AS text,

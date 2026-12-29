@@ -90,6 +90,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member edits the text of a Comment they posted, a Reply or not, however old it is,
+         *     then the browser is sent back to it.
+         * @description The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site
+         *     request, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The
+         *     edit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes
+         *     nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
+         *     Member's other Comments.
+         *
+         *     Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
+         *     `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
+         *     kind of its Post.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is written on any refusal.
+         *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+         *     it. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is
+         *     Blocked: the edit page. No Comment this Member posted has the number, a removed one whose place
+         *     stands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit
+         *     page: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.
+         *
+         *     The edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under
+         *     `/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left
+         *     out for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as
+         *     under a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.
+         */
+        post: operations["editComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{number}/replies": {
         parameters: {
             query?: never;
@@ -1983,6 +2024,11 @@ export interface components {
             number: number;
             postedBy: components["schemas"]["PostedBy"] | null;
             /**
+             * @description Whether the person asking is that **Member**; false when nobody is logged in. Only its own
+             *     **Member** edits it, while neither it nor its **Post** is **Hidden**.
+             */
+            postedByMe: boolean;
+            /**
              * @description Its text split into pieces, in order: put together they are the text exactly, its line
              *     breaks included.
              */
@@ -2000,6 +2046,17 @@ export interface components {
          * @enum {string}
          */
         CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario";
+        /** @description What the edit form of a **Comment** posts, a **Reply** or not. */
+        CommentEditForm: {
+            /** @description The text that replaces the one stored, by the rules of `CommentForm`. */
+            text?: string;
+        };
+        /**
+         * @description Why an edit sent from the edit page of a **Comment**, a **Reply** or not, was refused, in the order
+         *     of the checks. The page comes back with the text typed.
+         * @enum {string}
+         */
+        CommentEditPageError: "comentario-bloqueado" | "comentario-publicacion-oculta" | "comentario-oculto" | "comentario-vacio" | "comentario-largo";
         /** @description What the form at the end of a thread posts, to write a **Comment** directly under its **Post**. */
         CommentForm: {
             /**
@@ -2014,7 +2071,7 @@ export interface components {
          * @description What was done to a **Comment** just before the browser was sent to it.
          * @enum {string}
          */
-        CommentNoticeCode: "comentario-publicado" | "respuesta-publicada";
+        CommentNoticeCode: "comentario-publicado" | "respuesta-publicada" | "comentario-editado";
         /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
         CommentedPost: {
             kind: components["schemas"]["PostKind"];
@@ -3684,6 +3741,69 @@ export interface operations {
                 };
             };
             /** @description No Comment the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    editComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentEditForm"];
+            };
+        };
+        responses: {
+            /** @description The edit was saved, or changed nothing, and `Location` is the Comment's place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, or the `404` page. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
             404: {
                 headers: {
                     [name: string]: unknown;

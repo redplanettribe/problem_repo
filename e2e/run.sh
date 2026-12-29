@@ -79,7 +79,7 @@
 # its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on
 # their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
 # `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
-# on the Problem the run posts, before they are Blocked, and those are removed with `backend comment
+# on the Problem the run posts, and edits two, before they are Blocked, and those are removed with `backend comment
 # remove` within the same checks.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
@@ -1503,6 +1503,25 @@ expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
 [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows a form"
 expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+pass
+
+check "the edit page of a Comment is its own Member's, says why a Hidden one takes no edit, and is the 404 page for anybody else"
+open_page "${COMMENTED_SOLUTION}"
+expect_page "<a href=\"${COMMENTED_SOLUTION}/comentarios/16/editar\">Editar</a>" '"Editar" of the Comment 16, of vecina'
+open_page "${COMMENTED_PROBLEM}"
+[[ "${E2E_BODY}" != *"/comentarios/7/editar\""* ]] || fail "${E2E_PAGE} offers to edit 7, which is Hidden"
+expect_redirect "/soluciones/2/comentarios/16/editar" 308 "${COMMENTED_SOLUTION}/comentarios/16/editar"
+open_page "${COMMENTED_SOLUTION}/comentarios/16/editar"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+open_page "${COMMENTED_PROBLEM}/comentarios/7/editar?error=comentario-oculto&text=Hola"
+expect_page '<p class="comment-closed" role="alert">Mientras este comentario esté oculto no se puede editar.</p>' 'sentence that it is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
+# The place of a removed one, that of somebody else's Hidden one, and none.
+for page in "${COMMENTED_PROBLEM}/comentarios/10" "${COMMENTED_SOLUTION}/comentarios/19" "${COMMENTED_PROBLEM}/comentarios/999999999"; do
+    request GET "${page}/editar"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}/editar answered ${E2E_STATUS}, not 404"
+done
 pass
 
 check "a Hidden Solution's thread shows its poster no form, but the text of a Comment refused for it"
@@ -4746,6 +4765,82 @@ look_within "<li id=\"comentario-${comment}\">" '</ol>' "Replies to the Comment 
 expect_page "<li id=\"comentario-${E2E_COMMENT}\">" 'Reply to the Reply, under the same Comment'
 pass
 
+# Narrows the edit page fetched last to its form.
+look_within_edit_form() {
+    look_within '<form class="form comment-form"' '</form>' 'edit form of the Comment'
+}
+
+check "a Member edits a Comment from its thread, refused first when it is blank or too long, with its text kept, and it shows \"editado\""
+open_page "${problem}"
+comment_edit_page="${problem}/comentarios/${comment}/editar"
+expect_page "<a href=\"${comment_edit_page}\">Editar</a>" "\"Editar\" of the Comment ${comment}"
+look_within_comment "${comment}"
+[[ "${E2E_BODY}" != *'editado el'* ]] || fail "the Comment ${comment} shows \"editado\" before any edit"
+open_page "${comment_edit_page}"
+expect_page '<h1>Editar tu comentario</h1>' 'heading'
+expect_page "<a href=\"${problem}#comentario-${comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
+look_within_edit_form
+expect_page "${REMINDER}" 'reminder under the form'
+expect_text $'A mí también me pasa, @vecina.\n\nPrueba '"${run}"
+fill text $' \r\n '
+press
+expect_location "^${comment_edit_page}\\?error=comentario-vacio&text=[^#]+\$"
+follow
+look_within_edit_form
+expect_reason "Escribe tu comentario."
+expect_text $' \r\n '
+fill text "${LONG_TEXT}"
+press
+expect_location "^${comment_edit_page}\\?error=comentario-largo&text=[^#]+\$"
+follow
+look_within_edit_form
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_text "${LONG_TEXT}"
+fill text "Ya no me pasa. Prueba ${run}"
+press
+expect_location "^${problem}\\?aviso=comentario-editado#comentario-${comment}\$"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue editado.</p>' 'notice at the head of the thread'
+look_within_comment "${comment}"
+expect_page 'editado el <time' '"editado" with its date'
+expect_page "<div class=\"comment-text\"><p>Ya no me pasa. Prueba ${run}</p>" 'text as edited'
+pass
+
+check "a Reply saved with the text it had shows no \"editado\", and with another it does"
+open_page "${problem}/comentarios/${reply}/editar"
+look_within_edit_form
+expect_text "Una respuesta de la prueba ${run}"
+press
+expect_location "^${problem}\\?aviso=comentario-editado#comentario-${reply}\$"
+follow
+look_within_comment "${reply}"
+[[ "${E2E_BODY}" != *'editado el'* ]] || fail "the Reply ${reply} shows \"editado\" though nothing changed"
+for text in "Una respuesta corregida ${run}" "Una respuesta de la prueba ${run}"; do
+    open_page "${problem}/comentarios/${reply}/editar"
+    look_within_edit_form
+    read_form text
+    fill text "${text}"
+    press
+    follow
+    look_within_comment "${reply}"
+    expect_page 'editado el <time' '"editado" with its date'
+    expect_page "<p>${text}</p>" 'text as edited'
+done
+pass
+
+check "the edit page says that a refusal that no longer holds can be sent again, fills in the stored text when none came back, and shows an unknown refusal at the top"
+open_page "${comment_edit_page}?error=comentario-bloqueado&text=Hola"
+look_within_edit_form
+expect_reason "Cuando lo enviaste no se podía guardar, pero ahora sí: vuelve a guardarlo."
+expect_text "Hola"
+open_page "${comment_edit_page}?error=comentario-largo&incompleto=1"
+look_within_edit_form
+expect_reason "El comentario tiene más de 2000 caracteres."
+expect_page 'Lo que escribiste era demasiado largo para traerlo de vuelta.' 'line on a text left out'
+expect_text "Ya no me pasa. Prueba ${run}"
+expect_unknown_refusal "${comment_edit_page}?error=no-existe"
+pass
+
 check "the text of a Comment already there comes back with a link to it"
 open_page "${problem}"
 look_within_reply_form "${comment}" folded
@@ -4943,6 +5038,17 @@ pass
 check "a Blocked Member reads that they may not comment in place of the form of a thread and of every \"Responder\""
 open_page "${COMMENTED_PROBLEM}"
 expect_commenting_closed "No puedes comentar: tu acceso para publicar y comentar está bloqueado. Escríbenos a <a href=\"mailto:"
+pass
+
+check "a Blocked Member reads that they may not edit in place of the form of their Comment, over the text refused"
+blocked_comment="$(run_sql "INSERT INTO comments (id, problem_id, text, posted_by, written_at)
+    SELECT gen_random_uuid(), problems.id, 'De antes', members.id, now() FROM problems, members
+    WHERE problems.number = 1 AND username = '${username}' RETURNING number" "writing a Comment of the run's Member")"
+open_page "${COMMENTED_PROBLEM}/comentarios/${blocked_comment}/editar?error=comentario-bloqueado&text=Hola"
+run_sql "DELETE FROM comments WHERE number = ${blocked_comment}" "deleting the Comment of the run's Member"
+expect_page 'role="alert">No puedes editar: tu acceso para publicar, comentar y editar está bloqueado. Escríbenos a <a href="mailto:' 'sentence of the block'
+expect_page '>Hola</textarea>' 'text refused'
+[[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
 pass
 
 check "a Blocked Member reads the same sentence at /publicar/solucion, in place of the field"

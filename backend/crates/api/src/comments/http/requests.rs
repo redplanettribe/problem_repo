@@ -65,6 +65,14 @@ impl ReplyForm {
     }
 }
 
+/// What the edit form of a **Comment** posts, a **Reply** or not.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CommentEditForm {
+    /// The text that replaces the one stored, by the rules of `CommentForm`.
+    #[serde(default)]
+    pub text: String,
+}
+
 /// The page of a thread that `field` names, or the first when it names none.
 fn page_named(field: &str) -> i64 {
     post_number(field).unwrap_or(1)

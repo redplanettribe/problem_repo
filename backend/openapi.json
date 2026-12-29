@@ -252,6 +252,97 @@
         ]
       }
     },
+    "/api/v1/comments/{number}/edit": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "The logged-in Member edits the text of a Comment they posted, a Reply or not, however old it is,\nthen the browser is sent back to it.",
+        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site\nrequest, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The\nedit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes\nnothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the\nMember's other Comments.\n\nSaved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at\n`#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the\nkind of its Post.\n\nThe checks run in this order, and the first that fails answers; nothing is written on any refusal.\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is\nBlocked: the edit page. No Comment this Member posted has the number, a removed one whose place\nstands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit\npage: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.\n\nThe edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under\n`/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left\nout for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as\nunder a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.",
+        "operationId": "editComment",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentEditForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The edit was saved, or changed nothing, and `Location` is the Comment's place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, or the `404` page.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/comments/{number}/replies": {
       "post": {
         "tags": [
@@ -4888,6 +4979,7 @@
           "postedBy",
           "avatarKey",
           "byThePoster",
+          "postedByMe",
           "writtenAt",
           "editedAt",
           "hidden",
@@ -4934,6 +5026,10 @@
               }
             ]
           },
+          "postedByMe": {
+            "type": "boolean",
+            "description": "Whether the person asking is that **Member**; false when nobody is logged in. Only its own\n**Member** edits it, while neither it nor its **Post** is **Hidden**."
+          },
           "text": {
             "type": "array",
             "items": {
@@ -4965,6 +5061,27 @@
           "limite-comentarios-diario"
         ]
       },
+      "CommentEditForm": {
+        "type": "object",
+        "description": "What the edit form of a **Comment** posts, a **Reply** or not.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text that replaces the one stored, by the rules of `CommentForm`."
+          }
+        }
+      },
+      "CommentEditPageError": {
+        "type": "string",
+        "description": "Why an edit sent from the edit page of a **Comment**, a **Reply** or not, was refused, in the order\nof the checks. The page comes back with the text typed.",
+        "enum": [
+          "comentario-bloqueado",
+          "comentario-publicacion-oculta",
+          "comentario-oculto",
+          "comentario-vacio",
+          "comentario-largo"
+        ]
+      },
       "CommentForm": {
         "type": "object",
         "description": "What the form at the end of a thread posts, to write a **Comment** directly under its **Post**.",
@@ -4984,7 +5101,8 @@
         "description": "What was done to a **Comment** just before the browser was sent to it.",
         "enum": [
           "comentario-publicado",
-          "respuesta-publicada"
+          "respuesta-publicada",
+          "comentario-editado"
         ]
       },
       "CommentedPost": {

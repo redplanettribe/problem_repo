@@ -262,6 +262,9 @@ pub struct CommentResponse {
     /// Whether that **Member** is the one the **Post** was **posted by**; false once they left
     /// the site.
     pub by_the_poster: bool,
+    /// Whether the person asking is that **Member**; false when nobody is logged in. Only its own
+    /// **Member** edits it, while neither it nor its **Post** is **Hidden**.
+    pub posted_by_me: bool,
     /// When it was written. RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub written_at: OffsetDateTime,
@@ -286,6 +289,7 @@ impl CommentResponse {
                 && comment.posted_by.as_deref() == post_posted_by,
             posted_by: comment.posted_by.map(PostedByResponse::from),
             avatar_key: comment.avatar_key,
+            posted_by_me: comment.posted_by_reader,
             written_at: comment.written_at,
             edited_at: comment.edited_at,
             hidden: comment.hidden,

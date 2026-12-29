@@ -87,8 +87,12 @@ impl From<CapReached> for Refusal {
     }
 }
 
-/// To the **Comment** numbered `number`, on `page`, which says it was published.
-pub fn written(page: &ThreadPageAddress, number: i64, notice: CommentNoticeCode) -> Response {
+/// To the **Comment** numbered `number`, on `page`, which says what was done to it.
+pub fn at_the_comment(
+    page: &ThreadPageAddress,
+    number: i64,
+    notice: CommentNoticeCode,
+) -> Response {
     let path = page.path();
     let address = match page.post.kind {
         PostKind::Problem => with_code(&path, ProblemPageNotice::Comment(notice)),
