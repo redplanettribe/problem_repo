@@ -353,7 +353,7 @@ mod tests {
 
     use super::*;
     use domain::problems::PostId;
-    use domain::reports::{Report, TypedReport};
+    use domain::reports::{Report, Reported, ReportedPost, TypedReport};
     use uuid::Uuid;
 
     use crate::members::{SenderAdapter, send_operator_email_test};
@@ -524,17 +524,16 @@ mod tests {
             reply_address: "Ana@Correo.com",
         };
         let now = datetime!(2026-12-12 14:03 UTC);
-        let report = Report::new(
-            PostId::problem(Uuid::nil()),
-            typed,
-            "203.0.113.7".to_owned(),
-            now,
-        )
-        .unwrap();
+        let reported = Reported::Post(ReportedPost {
+            id: PostId::problem(Uuid::nil()),
+            number: 12,
+            address: "https://problemas.example.test/problemas/12".to_owned(),
+        });
+        let client = "203.0.113.7".to_owned();
+        let report = Report::new(reported.subject(), typed, client, now).unwrap();
         let email = OperatorEmail::Report {
             report,
-            post_number: 12,
-            post_address: "https://problemas.example.test/problemas/12".to_owned(),
+            reported,
             fills_site_cap: None,
         };
 

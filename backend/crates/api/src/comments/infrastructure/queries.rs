@@ -168,7 +168,7 @@ pub async fn single_comment(
 ) -> Result<Option<SingleCommentReadModel>, sqlx::Error> {
     let reader = reader.map(|reader| reader.as_uuid());
     let found = visible_comments!(to reader, query!(
-        r#"SELECT comments.text AS "text!",
+        r#"SELECT comments.id, comments.text AS "text!",
             COALESCE((SELECT above.number FROM comments AS above
                        WHERE above.id = comments.replies_to), comments.number)
                 AS "directly_under_the_post!",
@@ -181,6 +181,7 @@ pub async fn single_comment(
     .await?;
     Ok(found.and_then(|row| {
         Some(SingleCommentReadModel {
+            id: row.id,
             post: post_numbered(row.problem, row.solution)?,
             directly_under_the_post: row.directly_under_the_post,
             text: row.text,

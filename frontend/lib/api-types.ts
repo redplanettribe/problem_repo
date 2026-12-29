@@ -90,6 +90,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tells the Operator that a Comment, a Reply or not, should not be on the site, by storing a Report
+         *     and emailing it to them, then sends the browser back to the Comment.
+         * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
+         *     Reports about posts of both kinds and about Comments are counted together. The email says which
+         *     Comment it is, by its number and its address, and never what the Comment says. Every answer but a
+         *     malformed or cross-site request, or a number that is not one, is a `303`, logged in or not, and
+         *     nothing stored identifies who sent it. A Report the site received is answered to the page of the
+         *     thread that holds the Comment for the person asking, at the Comment, with an `aviso` of
+         *     `ProblemPageNotice` or of `SolutionPageNotice`, by the kind of its post; that page is the one thing
+         *     the session is read for. So is one that fills the honeypot, which is discarded, and a second one
+         *     of the same Comment from the same client within 24 hours, which is not stored twice.
+         *
+         *     The checks run in the order of a Report about a Problem. No Comment that anyone may see has the
+         *     number, since it was never given, or the Comment was removed, or it or its post is Hidden: `303`
+         *     to `/comentarios/<number>`, which renders the `404` page whichever it was. A refusal is answered
+         *     to the form, `/problemas/<number>-<slug>/comentarios/<number>/reportar` or the same under
+         *     `/soluciones/`, with an `error` of `ReportPageError`.
+         */
+        post: operations["sendCommentReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images/{key}/1600.jpg": {
         parameters: {
             query?: never;
@@ -868,7 +903,7 @@ export interface paths {
          *     with an `aviso` of `ProblemPageNotice`, and so is one that fills the honeypot, which is
          *     discarded, and a second
          *     one of the same Problem from the same client within 24 hours, which is not stored twice.
-         *     Reports about Solutions count toward the same caps.
+         *     Reports about Solutions and about Comments count toward the same caps.
          *
          *     The checks run in this order, and the first that fails answers; nothing is stored on any
          *     refusal. No visible Problem has the number: `303` to `/problemas/<number>`, which renders the
@@ -1678,7 +1713,7 @@ export interface paths {
          * Tells the Operator that a Solution should not be on the site, by storing a Report and
          *     emailing it to them, then sends the browser back to the Solution's page.
          * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
-         *     Reports about both kinds are counted together: 3 in an hour and 10 in a day from one client,
+         *     Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in a day from one client,
          *     and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
          *     emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
          *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
@@ -2793,8 +2828,9 @@ export interface components {
             takesReplies: boolean;
         };
         /**
-         * @description What the **Report** form at `/problemas/<number>-<slug>/reportar` or
-         *     `/soluciones/<number>-<slug>/reportar` posts.
+         * @description What the **Report** form at `/problemas/<number>-<slug>/reportar`,
+         *     `/soluciones/<number>-<slug>/reportar`, or either followed by `/comentarios/<number>/reportar`
+         *     for a **Comment**, posts.
          */
         ReportForm: {
             /**
@@ -2815,8 +2851,8 @@ export interface components {
             website?: string;
         };
         /**
-         * @description Why a **Report** sent from its form was refused. The form about a **Problem** and the one about
-         *     a **Solution** are one page over two kinds of post, so they have one set.
+         * @description Why a **Report** sent from its form was refused. The forms about a **Problem**, about a
+         *     **Solution** and about a **Comment** are one page over what is reported, so they have one set.
          * @enum {string}
          */
         ReportPageError: "motivo" | "largo" | "correo" | "limite";
@@ -3497,6 +3533,69 @@ export interface operations {
                 };
             };
             /** @description No Comment the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendCommentReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ReportForm"];
+            };
+        };
+        responses: {
+            /** @description The Report was received and `Location` is the Comment in its thread, with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Comment has the number and `Location` is `/comentarios/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
             404: {
                 headers: {
                     [name: string]: unknown;

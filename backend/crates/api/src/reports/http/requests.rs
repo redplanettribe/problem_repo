@@ -1,8 +1,9 @@
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-/// What the **Report** form at `/problemas/<number>-<slug>/reportar` or
-/// `/soluciones/<number>-<slug>/reportar` posts.
+/// What the **Report** form at `/problemas/<number>-<slug>/reportar`,
+/// `/soluciones/<number>-<slug>/reportar`, or either followed by `/comentarios/<number>/reportar`
+/// for a **Comment**, posts.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ReportForm {
     /// The reason picked: `personal-data`, `spam`, `offensive-or-illegal` or `other`. A form

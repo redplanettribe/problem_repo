@@ -2,13 +2,14 @@ use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use domain::members::MemberId;
-use domain::problems::{PostId, PostKind, PostNumber};
+use domain::problems::PostId;
 use sqlx::PgPool;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::requests::ThreadPageParams;
 use super::responses::{CommentedPostResponse, SingleCommentResponse, ThreadPageResponse};
+use super::seen_comment::comment_seen_by;
 use crate::app::AppState;
 use crate::comments::infrastructure;
 use crate::http::error::{AppError, ProblemDetails};
@@ -19,7 +20,7 @@ use crate::solutions;
 
 /// How many **Comments** directly under a **Post** a page of its thread holds, each with every
 /// one of its **Replies** (spec #480, "The thread").
-const COMMENTS_PER_PAGE: u32 = 20;
+pub(super) const COMMENTS_PER_PAGE: u32 = 20;
 
 /// The route of the thread of a **Problem**, relative to where `app` nests the Problems' routes,
 /// with its OpenAPI path: a **Comment** hangs from the **Post** it is under.
@@ -220,40 +221,12 @@ async fn read_comment(
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoComment)?;
     let reader = member.map(|CurrentMember(member)| member.id());
-    let comment = infrastructure::single_comment(&state.pool, number, reader)
+    let seen = comment_seen_by(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoComment)?;
-    let (post, commented) = post_seen_by(&state.pool, comment.post, reader)
-        .await?
-        .ok_or(AppError::NoComment)?;
-    let holds_it = comment.directly_under_the_post;
-    let before = infrastructure::count_before(&state.pool, post, holds_it, reader).await?;
-    let page = before / i64::from(COMMENTS_PER_PAGE) + 1;
-    Ok(Json(SingleCommentResponse::new(&comment, commented, page)))
-}
-
-/// The id of `post` and what names it in the answer, or `None` when `reader` does not see it.
-async fn post_seen_by(
-    pool: &PgPool,
-    post: PostNumber,
-    reader: Option<MemberId>,
-) -> Result<Option<(PostId, CommentedPostResponse)>, sqlx::Error> {
-    Ok(match post.kind {
-        PostKind::Problem => problems::by_number(pool, post.number, reader)
-            .await?
-            .map(|problem| {
-                let named = CommentedPostResponse::new(post, &problem.title);
-                (PostId::problem(problem.id), named)
-            }),
-        PostKind::Solution => {
-            solutions::by_number(pool, post.number, reader)
-                .await?
-                .map(|solution| {
-                    let named = CommentedPostResponse::new(post, &solution.name);
-                    (PostId::solution(solution.id), named)
-                })
-        }
-    })
+    let page = seen.page_for(&state.pool, reader).await?;
+    let post = CommentedPostResponse::new(seen.comment.post, &seen.post_title);
+    Ok(Json(SingleCommentResponse::new(&seen.comment, post, page)))
 }
 
 fn page_asked_for(

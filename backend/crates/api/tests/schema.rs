@@ -3234,13 +3234,15 @@ async fn the_record_of_a_removed_comment_holds_known_reasons_and_a_whole_hide(po
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_list_of_reports_skips_those_about_a_comment(pool: PgPool) {
-    // The code's own list, not a copied statement. That of the release at d937ebc does not skip
-    // them: it reads a number no post gives and fails, so the release that skips them must be
-    // deployed before one that stores a Report about a Comment.
+async fn the_list_of_reports_skips_those_about_what_only_a_newer_release_knows(pool: PgPool) {
+    // The code's own list, not a copied statement: after a rollback it meets a Report about
+    // something it has no column for, which a wider check than today's let in.
     a_problem_and_a_solution_with_comments(&pool).await;
-    add_report(&pool, Some(PROBLEM), None).await.unwrap();
-    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+    sqlx::query("ALTER TABLE reports DROP CONSTRAINT reports_about_one_subject")
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_report_about(&pool, None, None, None).await.unwrap();
 
     let since = api::report_list_since("2026-12-01").unwrap();
     let list = api::list_reports(&pool, since).await.unwrap();

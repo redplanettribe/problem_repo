@@ -71,7 +71,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 A hide, a removal and a block each take a reason, one of the four a **Report** gives: `personal-data`, `spam`, `offensive-or-illegal` and `other`.
 It is never a **Problem's** **Category**, which only its poster chooses and no command changes.
 
-A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** or the **Solution** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
+A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem**, the **Solution** or the **Comment** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
@@ -171,6 +171,15 @@ So a **Report** that a **Solution** is not open source is checked by hand:
 3. If its makers add a licence later, show it again with `backend solution unhide`.
    The licence the site shows stays the one stored when it was posted: nothing updates it, and the **Repository** cannot be edited.
    To correct it, the **Solution** has to be removed and posted again.
+
+### A Report about a Comment
+
+Anyone reports a **Comment**, a **Reply** included, as they report a **Post**, and the caps count the **Reports** about both together.
+The email, "Reporte del comentario <n>", gives the **Comment's** number, its address, the **Post** it is under and the command that hides it, `backend comment hide`, with the number and the reason of the **Report** already in it.
+It does not quote the **Comment**: open the address to read it, and check the reason before you run the command, since it is the one the person picked.
+
+Then [hide it](#hiding-a-comment), or [remove it](#a-request-to-remove-a-comment), as the **Report** asks for.
+Removing it deletes its **Reports**, so read them first when they are still needed.
 
 ### A Report about a Solution on the wrong Problem
 
@@ -329,10 +338,10 @@ To read the ones received since a date, run this in the production container:
 backend report list --since <YYYY-MM-DD>
 ```
 
-It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem** or a **Solution** and that post's number, the path of its page on the site, such as `/soluciones/<n>-<slug>`, the reason, the reply address and the text.
+It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem**, a **Solution** or a **Comment** and its number, its path on the site, such as `/soluciones/<n>-<slug>` or `/soluciones/<n>-<slug>/comentarios/<n>`, the reason, the reply address and the text.
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
-The **Reports** about a **Removed** **Problem** or **Solution** are deleted with it.
+The **Reports** about a **Removed** **Problem**, **Solution** or **Comment** are deleted with it.
 
 ### When the site closes posting
 

@@ -18,7 +18,11 @@ mod http;
 mod infrastructure;
 mod operator;
 
-pub use http::{comment_routes, routes, solution_routes};
+// The addresses and the read of one are for a Report about a Comment.
+pub use http::{
+    comment_fragment, comment_number_path, comment_path, comment_routes, comment_seen_by, routes,
+    solution_routes, thread_page_path,
+};
 pub use infrastructure::PgCommentRepository;
 pub use operator::{
     CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide, UnreadableCommentCommand,

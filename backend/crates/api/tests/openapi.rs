@@ -55,6 +55,7 @@ fn the_document_describes_every_endpoint() {
             "/api/health/ready",
             "/api/v1/avatars/{file}",
             "/api/v1/comments/{number}",
+            "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
@@ -230,6 +231,21 @@ fn sending_a_report_takes_a_form_with_no_cookie_and_answers_with_a_redirect() {
         assert!(send["responses"]["303"].is_object(), "{path}");
         assert!(send["responses"]["404"].is_object(), "{path}");
     }
+}
+
+#[test]
+fn sending_a_report_about_a_comment_takes_the_same_form_and_needs_no_session() {
+    let document = document();
+    let send = &document["paths"]["/api/v1/comments/{number}/reports"]["post"];
+
+    assert_eq!(
+        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/ReportForm"
+    );
+    // Read only for the page of the thread that holds the Comment for its Member.
+    assert_eq!(send["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(send["responses"]["303"].is_object());
+    assert!(send["responses"]["404"].is_object());
 }
 
 #[test]

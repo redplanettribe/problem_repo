@@ -1,5 +1,6 @@
 use domain::problems::PostNumber;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// A **Comment** as a read query returns it, a **Reply** or not: the columns of its row, with no
 /// rule checked.
@@ -48,6 +49,7 @@ pub enum HeldInPlace {
 /// One **Comment**, a **Reply** or not, read by its number, with what finds its page.
 #[derive(Debug)]
 pub struct SingleCommentReadModel {
+    pub id: Uuid,
     /// The **Post** it is under.
     pub post: PostNumber,
     /// The number of the **Comment** whose place decides the page: itself, or the one a
