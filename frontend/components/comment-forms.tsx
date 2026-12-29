@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { cache, type ReactNode } from "react";
 import { describedBy, FieldError } from "@/components/field-error";
 import { waitInWords } from "@/components/posting-limits";
 import {
@@ -61,18 +61,21 @@ export type RefusedInThread = Refused & { answered: number | null };
 /**
  * The refusal of a Comment or a Reply that `query` tells, or null when it tells none. One about the
  * form of a Comment that is not in `answerable`, the Comments of the page that have a place for one,
- * is about the form at the end instead, so its text always has where to show.
+ * comes back in the form at the end, which says that the Comment is gone: sent from there, the text
+ * would no longer answer it.
  */
 export async function refusedInThread(
   query: Query,
   post: CommentedPost,
   answerable: ReadonlySet<number>,
 ): Promise<RefusedInThread | null> {
-  const { copy } = readOutcome(COMMENT_ERRORS, query.error);
-  if (copy === null) return null;
+  const { copy: sent } = readOutcome(COMMENT_ERRORS, query.error);
+  if (sent === null) return null;
   const t = await getTranslations("CommentThread");
   const earlier = earlierCommentIn(query);
   const answered = answeredCommentIn(query);
+  const gone = answered !== null && !answerable.has(answered);
+  const copy = gone ? COMMENT_ERRORS["comentario-no-disponible"] : sent;
   return {
     openAgain: copy === OPEN_AGAIN,
     invalid: copy === "errors.blank" || copy === "errors.tooLong",
@@ -87,7 +90,7 @@ export async function refusedInThread(
     }),
     text: fieldIn(query, "text"),
     textMissing: isTextMissing(query),
-    answered: answered !== null && answerable.has(answered) ? answered : null,
+    answered: gone ? null : answered,
   };
 }
 
@@ -128,29 +131,26 @@ export async function NewCommentForm({
   refused,
 }: FormProps) {
   const t = await getTranslations("CommentThread.form");
-  if (closed !== null) {
-    return (
-      <div id={COMMENT_FORM_ANCHOR} className="new-comment">
-        <ClosedForm sentence={closed} refused={refused} />
-      </div>
-    );
-  }
   const fieldId = "nuevo-comentario";
   return (
     <div id={COMMENT_FORM_ANCHOR} className="new-comment">
-      <form
-        className="form comment-form"
-        method="post"
-        action={writeCommentPath(post)}
-      >
-        <label htmlFor={fieldId}>{t("newLabel")}</label>
-        <TextAndSubmit
-          fieldId={fieldId}
-          page={page}
-          refused={refused}
-          submit={t("submit")}
-        />
-      </form>
+      {closed !== null ? (
+        <ClosedForm sentence={closed} refused={refused} />
+      ) : (
+        <form
+          className="form comment-form"
+          method="post"
+          action={writeCommentPath(post)}
+        >
+          <label htmlFor={fieldId}>{t("newLabel")}</label>
+          <TextAndSubmit
+            fieldId={fieldId}
+            page={page}
+            refused={refused}
+            submit={t("submit")}
+          />
+        </form>
+      )}
     </div>
   );
 }
@@ -202,6 +202,24 @@ export async function ReplyForm({
   );
 }
 
+// The reminder under every form. One element for the whole page, not one for each form, so that what
+// React sends the browser beside the HTML holds it once.
+const reminder = cache(async () => {
+  const t = await getTranslations("CommentThread.form");
+  return (
+    <p className="form-hint">
+      {t.rich("reminder", {
+        // In a new tab, so reading the rules does not lose what was typed.
+        rules: (chunks: ReactNode) => (
+          <a href="/normas" target="_blank">
+            {chunks}
+          </a>
+        ),
+      })}
+    </p>
+  );
+});
+
 // What both forms hold: why the text was refused, the text, the reminder and the button. The browser
 // itself posts them to the Rust API, which answers 303 to the Comment written or back here with why.
 async function TextAndSubmit({
@@ -239,17 +257,7 @@ async function TextAndSubmit({
         aria-invalid={refused?.invalid || undefined}
         aria-describedby={describedBy(refused !== null && errorId) || undefined}
       />
-      <p className="form-hint">
-        {t.rich("reminder", {
-          // In a new tab, so reading the rules does not lose what was typed; and a plain link,
-          // which a page can hold 2,000 of.
-          rules: (chunks: ReactNode) => (
-            <a href="/normas" target="_blank">
-              {chunks}
-            </a>
-          ),
-        })}
-      </p>
+      {await reminder()}
       <button type="submit">{submit}</button>
     </>
   );

@@ -1,4 +1,4 @@
-import type { components } from "../api-types";
+import type { components, paths } from "../api-types";
 import { api } from "./client";
 import { problemPath } from "./problems";
 import { solutionPath } from "./solutions";
@@ -45,14 +45,22 @@ export function replyFormAnchor(number: number): string {
   return `responder-${number}`;
 }
 
+// Where the forms of a thread post, typed as those of a Report are (reports.ts).
+const WRITE_COMMENT_PATHS = {
+  problem: "/api/v1/problems/{number}/comments",
+  solution: "/api/v1/solutions/{number}/comments",
+} as const satisfies Record<CommentedPost["kind"], keyof paths>;
+const WRITE_REPLY_PATH =
+  "/api/v1/comments/{number}/replies" satisfies keyof paths;
+
 /** Where the form at the end of the thread of `post` posts. */
 export function writeCommentPath({ kind, number }: CommentedPost): string {
-  return `/api/v1/${kind}s/${number}/comments`;
+  return WRITE_COMMENT_PATHS[kind].replace("{number}", String(number));
 }
 
 /** Where the form that answers the Comment with the public `number`, a Reply or not, posts. */
 export function writeReplyPath(number: number): string {
-  return `/api/v1/comments/${number}/replies`;
+  return WRITE_REPLY_PATH.replace("{number}", String(number));
 }
 
 function postPath(post: CommentedPost): string {

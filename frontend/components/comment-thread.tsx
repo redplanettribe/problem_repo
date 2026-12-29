@@ -35,14 +35,13 @@ type ThreadPost = CommentedPost & { hidden: boolean };
 
 type ThreadPlace = ThreadPage["comments"][number];
 
-// Why no Reply can be sent to a Comment in `place`, "full" with 100 of them; null when one can; or
-// "none" where nothing offers it, whoever asks: the line in the place of a Hidden Comment, and that
-// Comment to its own Member, with every Reply under it. Under the line of a removed one, its Replies
-// take more.
-function closedPlace(place: ThreadPlace): "none" | "full" | null {
+// What becomes of a Reply sent to a Comment in `place`, or to one of its Replies: "open" to one more;
+// "full", with 100; or "none", offered to nobody, under the line in the place of a Hidden Comment, or
+// under that Comment as its own Member reads it.
+function repliesTakenAt(place: ThreadPlace): "open" | "full" | "none" {
   if (place.kind === "unavailable") return "none";
   if (place.kind === "comment" && place.hidden) return "none";
-  return place.takesReplies ? null : "full";
+  return place.takesReplies ? "open" : "full";
 }
 
 // The numbers of the Comments and the Replies of the page that are answered from a place of their
@@ -50,7 +49,7 @@ function closedPlace(place: ThreadPlace): "none" | "full" | null {
 function answerableIn(comments: ThreadPlace[]): Set<number> {
   return new Set(
     comments
-      .filter((place) => closedPlace(place) !== "none")
+      .filter((place) => repliesTakenAt(place) !== "none")
       .flatMap((place) => [
         ...(place.kind === "comment" ? [place.number] : []),
         ...place.replies.filter((reply) => !reply.hidden).map(numberOf),
@@ -62,15 +61,17 @@ function numberOf({ number }: Comment): number {
   return number;
 }
 
-// What closes a form, the first in the order the API judges a Comment: a block, the Comment
-// answered being full, and the limits. Null when nothing does.
-function closedBecause(
+// What closes a form, the first in the order the API judges a Comment: a block, the Post being Hidden,
+// the Comment in `place` being full, and the limits. Null when nothing does. The form at the end is
+// in no place.
+function whatCloses(
   { hidden }: ThreadPost,
   { refusal }: CommentingState,
-  full: boolean,
+  place: ThreadPlace | null,
 ): ClosedBecause | null {
+  if (refusal === "blocked") return refusal;
   if (hidden) return "hiddenPost";
-  if (full && refusal !== "blocked") return "full";
+  if (place !== null && repliesTakenAt(place) === "full") return "full";
   return refusal;
 }
 
@@ -103,11 +104,11 @@ export async function CommentThread({
 
   // What a form is told, or null when it has no place: to nobody logged in, and under a Hidden Post,
   // where only a text sent before it was Hidden, and refused for it, still has to come back.
-  const formAt = async (answered: number | null, full: boolean) => {
+  const formAt = async (answered: number | null, place: ThreadPlace | null) => {
     if (commenting === null) return null;
     const cameBack = refused?.answered === answered ? refused : null;
     if (post.hidden && cameBack === null) return null;
-    const closed = closedBecause(post, commenting, full);
+    const closed = whatCloses(post, commenting, place);
     return {
       post,
       page,
@@ -117,10 +118,10 @@ export async function CommentThread({
   };
   const replyForm = async (number: number, place: ThreadPlace) => {
     if (!answerable.has(number)) return null;
-    const form = await formAt(number, closedPlace(place) === "full");
+    const form = await formAt(number, place);
     return form && <ReplyForm number={number} {...form} />;
   };
-  const newCommentForm = await formAt(null, false);
+  const newCommentForm = await formAt(null, null);
 
   return (
     <section
@@ -192,7 +193,7 @@ async function CommentInThread({
   comment: Comment;
   replyForm: Promise<ReactNode>;
 }) {
-  const [t, answer] = await Promise.all([
+  const [t, form] = await Promise.all([
     getTranslations("CommentThread"),
     replyForm,
   ]);
@@ -200,9 +201,9 @@ async function CommentInThread({
   return (
     <>
       <CommentBody post={post} page={page} comment={comment} />
-      {(answer !== null || reportable) && (
+      {(form !== null || reportable) && (
         <div className="comment-actions">
-          {answer}
+          {form}
           {reportable && (
             // Not fetched ahead: a page may hold hundreds, and few are ever followed.
             <Link

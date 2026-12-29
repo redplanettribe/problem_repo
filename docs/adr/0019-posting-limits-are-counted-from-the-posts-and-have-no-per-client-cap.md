@@ -93,6 +93,7 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   - The same text by the same **Member** in the same place, directly under one **Post** or under one **Comment**, is refused with a link to the one there; within 10 minutes it is a repeat, answered as a success that leads to it.
     The same text in another place is not refused: "Gracias" to two people is legitimate, and pasting across **Posts** is for the caps and **Reports**.
   - The page of a **Post** checks the daily, first-day and site-wide caps when it is requested, and shows the message in place of the form at its end, with no "Responder".
+    Amended 2026-12-29, by [issue #501](https://github.com/redplanettribe/problem_repo/issues/501): the message stands in the place of each "Responder" too, as [spec #480](https://github.com/redplanettribe/problem_repo/issues/480) says, so a **Member** reads why where they meant to answer.
     The cap of 2 a minute is judged only on the `POST`: a **Member** who has just written two **Comments** would otherwise land on a page that tells them to wait and keeps saying so until it is reloaded.
   - Links are not limited, for a new **Member** or any other: most spam needs only one, refusing them all would stop a newcomer who points to a useful **Solution**, and every link already carries `nofollow ugc`.
   - The site shows, in Spanish, with the wait rounded up as above:

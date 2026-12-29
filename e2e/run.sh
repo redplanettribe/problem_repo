@@ -1372,8 +1372,19 @@ open_page "${COMMENTED_SOLUTION}"
 [[ "${hidden_post_status}" == 404 ]] || fail "the Report form of a Comment under a Hidden Solution answered ${hidden_post_status}, not 404"
 expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
 [[ "${E2E_BODY}" != *'/reportar"'* ]] || fail "${E2E_PAGE}, Hidden, offers a Report"
+[[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows a form"
 expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
+pass
+
+check "a Hidden Solution's thread shows its poster no form, but the text of a Comment refused for it"
+open_page "${HIDDEN_SOLUTION}"
+expect_page '>0 comentarios</h2>' 'count of no Comments'
+[[ "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows the form or its place"
+open_page "${HIDDEN_SOLUTION}?error=comentario-publicacion-oculta&text=Hola"
+look_within '<div id="comentar"' '</textarea>' 'place of the form'
+expect_page 'role="alert">Mientras esta publicación esté oculta no se puede comentar.</p>' 'sentence that the Solution is Hidden'
+expect_page '>Hola</textarea>' 'text refused'
 pass
 
 check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
@@ -4628,9 +4639,9 @@ expect_page 'Lo que escribiste era demasiado largo para traerlo de vuelta.' 'lin
 expect_unknown_refusal "${problem}?error=no-existe&responder=${comment}&text=Hola"
 expect_open_forms 0
 # The form it names is not on the page, so the text shows at the end.
-open_page "${problem}?error=comentario-vacio&responder=1&text=Hola"
+open_page "${problem}?error=respuestas-completas&responder=1&text=Hola"
 look_within_new_comment
-expect_reason "Escribe tu comentario."
+expect_reason "El comentario al que respondías ya no está disponible."
 expect_text "Hola"
 pass
 
@@ -4664,6 +4675,29 @@ open_page "${full_thread}?error=respuestas-completas&responder=${full_comment}&t
 look_within "<div id=\"responder-${full_comment}\"" '</textarea>' 'place of the form'
 expect_reason "${FULL}"
 expect_page '>Hola</textarea>' 'text refused'
+pass
+
+check "a Member writes a Comment under a Solution, refused first when it is blank, and lands on it"
+open_page /soluciones/3
+commented_solution="${E2E_PAGE}"
+look_within_new_comment
+expect_text ""
+press
+expect_location "^${commented_solution}\\?error=comentario-vacio#comentar\$"
+follow
+look_within_new_comment
+expect_reason "Escribe tu comentario."
+read_form text
+fill text "Prueba bajo una Solución ${run}"
+press
+expect_location "^${commented_solution}\\?aviso=comentario-publicado#comentario-([1-9][0-9]*)\$"
+solution_comment="${BASH_REMATCH[1]}"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue publicado.</p>' 'notice at the head of the thread'
+look_within_comment "${solution_comment}"
+expect_page "Prueba bajo una Solución ${run}" 'text of the Comment'
+"${E2E_COMPOSE[@]}" exec -T prod backend comment remove --number "${solution_comment}" --reason spam >/dev/null ||
+    fail "'backend comment remove' failed in the prod container"
 pass
 
 # Said in place of the form at the end and of each "Responder" of the seed's Problem 1.
@@ -4890,13 +4924,12 @@ count_pills
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
 pass
 
-check "a Hidden Problem's thread shows its poster no form, but the text of a Comment refused for it"
+check "a Hidden Problem's thread shows its Blocked poster no form, but the block over the text of a Comment refused for it"
 open_page "${problem}"
-expect_page '>0 comentarios</h2>' 'count of no Comments'
 [[ "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${problem}, Hidden, shows the form or its place"
-open_page "${problem}?error=comentario-publicacion-oculta&text=Hola"
+open_page "${problem}?error=comentario-bloqueado&text=Hola"
 look_within '<div id="comentar"' '</textarea>' 'place of the form'
-expect_reason "Mientras esta publicación esté oculta no se puede comentar."
+expect_page 'role="alert">No puedes comentar: tu acceso para publicar y comentar está bloqueado.' 'sentence of the block'
 expect_page '>Hola</textarea>' 'text refused'
 pass
 
