@@ -24,8 +24,8 @@ use super::read_models::{
 ///
 /// It splices `FROM comments ... WHERE <visible>` between the query's two literals, so the second
 /// one opens with `AND`. A macro, because sqlx checks a query at compile time only when it is written
-/// as literals. Whether the reader may see the **Post** is asked before, of the feature that owns
-/// it.
+/// as literals. Whether the reader may see the **Post** is asked apart, of the feature that owns
+/// it: before a thread is read, and after a **Member's** own **Comments** are, which they read under any.
 macro_rules! visible_comments {
     (to $reader:expr, $query:ident!($($out:path,)? $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::$query!(
@@ -252,6 +252,10 @@ pub async fn count_before(
 /// after skipping `offset`, newest first by number.
 ///
 /// Whether they still see the **Post** of each is to be asked of the feature that owns it.
+///
+/// # Errors
+///
+/// The database's error.
 pub async fn posted_by_member(
     pool: &PgPool,
     member: MemberId,
@@ -263,6 +267,10 @@ pub async fn posted_by_member(
 
 /// The **Comment** numbered `number` as [`posted_by_member`] reads it, or `None` when `member` posted
 /// none with it.
+///
+/// # Errors
+///
+/// The database's error.
 pub async fn own_comment(
     pool: &PgPool,
     member: MemberId,
@@ -273,6 +281,10 @@ pub async fn own_comment(
 }
 
 /// How many **Comments** `member` wrote, across every page of [`posted_by_member`].
+///
+/// # Errors
+///
+/// The database's error.
 pub async fn count_posted_by_member(pool: &PgPool, member: MemberId) -> Result<i64, sqlx::Error> {
     visible_comments!(to Some(member.as_uuid()), query_scalar!(
         r#"SELECT count(*) AS "total!""#,

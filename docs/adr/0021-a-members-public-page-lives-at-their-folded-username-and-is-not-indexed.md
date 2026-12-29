@@ -28,3 +28,4 @@ The design is resolved in [issue #163](https://github.com/redplanettribe/problem
 - A Username shown on a Problem or a Solution links to the Public page everywhere; "alguien que dejó el sitio" is plain text.
 - Amended 2026-12-28, by [issue #465](https://github.com/redplanettribe/problem_repo/issues/465): the Public page lists no **Comments**, since a public list of one person's **Comments** enlarges the grouping this record keeps out of search engines.
   A Member finds their own on a private list at `/perfil/comentarios`, `noindex` and seen only by them, which is how they remove what they want gone before leaving the site; a **Comment** under a **Hidden** post is listed with its own text and no title or link to the post.
+  Amended 2026-12-29, by [issue #480](https://github.com/redplanettribe/problem_repo/issues/480): the title and the link stay for the Member who posted that post, since they still see it.

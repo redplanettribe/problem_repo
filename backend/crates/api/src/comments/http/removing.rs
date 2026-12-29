@@ -58,11 +58,10 @@ pub async fn remove(
     if let Some(page) = thread_to_return_to(pool, member, form).await? {
         return Ok(removal_outcome::removed_from(&page));
     }
-    // The page a form that names a thread is on is one of that thread.
-    let page = if form.post().is_some() {
-        1
-    } else {
-        form.page()
+    let page = match form.post() {
+        // The page beside it is one of its thread, not of the list.
+        Some(_) => 1,
+        None => form.page(),
     };
     let last = last_page_of_the_list(pool, member_id).await?;
     Ok(removal_outcome::removed_from_the_list(page.min(last)))

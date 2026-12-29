@@ -289,6 +289,10 @@ pub async fn count_posted_by_member(
 
 /// The titles of the **Solutions** with the ids in `ids` that `reader` sees, in no order: one they do not see
 /// is left out.
+///
+/// # Errors
+///
+/// The database's error.
 pub async fn titles_of(
     pool: &PgPool,
     ids: &[Uuid],
