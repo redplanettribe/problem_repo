@@ -150,6 +150,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "votes": 0,
             "votedByMe": false,
             "solutionCount": 0,
+            "commentCount": 0,
             "categories": [],
         })
     );

@@ -1242,6 +1242,39 @@ look_within_problem_card 4
 expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 4, whose only Solution is Hidden'
 pass
 
+# The card of the Problem 1, on the list at $1, says it has $2, a link to its thread.
+expect_comments_on_problem_1() {
+    open_page "$1"
+    look_within_problem_card 1
+    expect_page "Soluciones</a> · <a href=\"${COMMENTED_PROBLEM}#comentarios\">$2</a>" "\"$2\" on the card of Problem 1"
+}
+
+check "a card of either kind counts the Comments its thread shows, 0 included, the same on the lists, the home page, in the results of a search and on a Public page"
+open_page "${COMMENTED_PROBLEM}"
+expect_page '>9 comentarios</h2>' 'count of 9 Comments in the thread of Problem 1'
+for page in "/problemas?categoria=movilidad" "/buscar?q=horarios" "${VECINA}" /; do
+    expect_comments_on_problem_1 "${page}" "9 comentarios"
+done
+open_page "${COMMENTED_SOLUTION}"
+expect_page '>6 comentarios</h2>' 'count of 6 Comments in the thread of Solution 2'
+for page in /soluciones "/buscar?q=buses&tipo=soluciones" "${VECINA}/soluciones" /; do
+    open_page "${page}"
+    look_within 'id="solucion-2"' '</article>' "card of Solution 2"
+    expect_page "</time> · <a href=\"${COMMENTED_SOLUTION}#comentarios\">6 comentarios</a>" '"6 comentarios" on the card of Solution 2'
+done
+open_page /soluciones
+look_within_solution_card /soluciones/3-paradas-de-quito "Paradas de Quito"
+expect_page '#comentarios">0 comentarios</a>' '"0 comentarios" on the card of Solution 3'
+open_page "/buscar?q=cuidado"
+look_within_problem_card 5
+expect_page '#comentarios">0 comentarios</a>' '"0 comentarios" on the card of Problem 5'
+"${E2E_COMPOSE[@]}" exec -T prod backend comment hide --number 1 --reason spam >/dev/null ||
+    fail "'backend comment hide' failed in the prod container"
+expect_comments_on_problem_1 "/problemas?categoria=movilidad" "8 comentarios"
+"${E2E_COMPOSE[@]}" exec -T prod backend comment unhide --number 1 >/dev/null ||
+    fail "'backend comment unhide' failed in the prod container"
+pass
+
 check "a card says \"y 2 más\" of a third Problem, names the next Problem once the first is Hidden, and a Problem's drops a Solution once it is Hidden"
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
@@ -1614,10 +1647,10 @@ pass
 check "a card of the list and a row of the search results link the Problem's Solutions, counted, and its Categories on the meta line"
 open_page /problemas
 look_within "${CARD[@]}"
-expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · <a href=\"${problem}#comentarios\">0 comentarios</a> · ${CATEGORY_LINKS}</p>" "counts of Solutions and Comments and Categories as links after the posting date"
 open_page "/buscar?q=${run}"
 look_within "${CARD[@]}"
-expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · <a href=\"${problem}#comentarios\">0 comentarios</a> · ${CATEGORY_LINKS}</p>" "counts of Solutions and Comments and Categories as links after the posting date"
 pass
 
 # The seed's Problem 16 is filed under nothing and carries no Tag, as one from before
@@ -4541,7 +4574,7 @@ expect_written() {
 
 LONG_TEXT="$(printf 'La acción número «%d» & \"más\".\r\n' {1..90})"
 
-check "a Member writes a Comment from the form at the end of a thread with none, refused first when it is blank or too long, with its text kept"
+check "a Member writes a Comment from the form at the end of a thread with none, refused first when it is blank or too long, with its text kept, and the Problem's card counts it"
 open_page "${problem}"
 expect_page '>0 comentarios</h2>' 'count of no Comments'
 look_within_new_comment
@@ -4568,6 +4601,9 @@ expect_written comentario-publicado "Tu comentario fue publicado."
 comment="${E2E_COMMENT}"
 look_within_comment "${comment}"
 expect_page '<div class="comment-text"><p>A mí también me pasa, @vecina.</p><p>Prueba '"${run}"'</p>' 'text of the Comment'
+open_page "/buscar?q=${run}"
+look_within "${CARD[@]}"
+expect_page "<a href=\"${problem}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Problem's card"
 pass
 
 check "a Member answers the Comment from the form folded under it, which a refusal opens with the text in it"
@@ -4677,7 +4713,7 @@ expect_reason "${FULL}"
 expect_page '>Hola</textarea>' 'text refused'
 pass
 
-check "a Member writes a Comment under a Solution, refused first when it is blank, and lands on it"
+check "a Member writes a Comment under a Solution, refused first when it is blank, and lands on it, and the Solution's card counts it"
 open_page /soluciones/3
 commented_solution="${E2E_PAGE}"
 look_within_new_comment
@@ -4696,6 +4732,9 @@ follow
 expect_page '<p class="form-status" role="status">Tu comentario fue publicado.</p>' 'notice at the head of the thread'
 look_within_comment "${solution_comment}"
 expect_page "Prueba bajo una Solución ${run}" 'text of the Comment'
+open_page /soluciones
+look_within 'id="solucion-3"' '</article>' "card of Solution 3"
+expect_page "<a href=\"${commented_solution}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Solution's card"
 "${E2E_COMPOSE[@]}" exec -T prod backend comment remove --number "${solution_comment}" --reason spam >/dev/null ||
     fail "'backend comment remove' failed in the prod container"
 pass

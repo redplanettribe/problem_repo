@@ -856,6 +856,19 @@ fn every_read_of_a_post_counts_those_of_the_other_kind() {
 }
 
 #[test]
+fn every_card_of_a_post_counts_its_comments() {
+    let document = document();
+    for schema in ["ProblemSummary", "SolutionSummary"] {
+        let schema = &document["components"]["schemas"][schema];
+        let count = &schema["properties"]["commentCount"];
+        assert_eq!(count["type"], "integer");
+        assert_eq!(count["minimum"], 0);
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!("commentCount")));
+    }
+}
+
+#[test]
 fn every_read_of_a_solution_names_the_first_problem_it_addresses_or_null() {
     let document = document();
     let schemas = &document["components"]["schemas"];
@@ -1626,6 +1639,7 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "votedByMe",
             "problemCount",
             "firstProblem",
+            "commentCount",
             "categories",
             "tags",
             "createdAt",

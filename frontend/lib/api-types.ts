@@ -540,8 +540,8 @@ export interface paths {
         /**
          * One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
          *     whole description, its count of **Votes**, whether the logged-in Member asking holds one, how
-         *     many **Solutions** anyone can see address it, and the **Categories** it is filed under, but not
-         *     its **Tags**.
+         *     many **Solutions** anyone can see address it, how many **Comments** everyone sees under it, and
+         *     the **Categories** it is filed under, but not its **Tags**.
          * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
          *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
          *     by its display form. A Problem filed under no Category is in no list narrowed by one. A
@@ -1293,9 +1293,9 @@ export interface paths {
         /**
          * One page of the list of every Solution anyone can see, newest first or by **Votes**, each
          *     as a **Public page** shows it, whether or not it still addresses a Problem: with how many
-         *     Problems anyone can see it addresses, the one of them it was said to address first, its own
-         *     **Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking
-         *     holds one.
+         *     Problems anyone can see it addresses, the one of them it was said to address first, how many
+         *     **Comments** everyone sees under it, its own **Categories** and **Tags**, its count of **Votes**
+         *     and whether the logged-in Member asking holds one.
          * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
          *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
          *     by its display form. Both are the Solutions' own, whatever the Problems they address are filed
@@ -2342,6 +2342,11 @@ export interface components {
                  */
                 categories: components["schemas"]["Category"][];
                 /**
+                 * Format: int64
+                 * @description How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.
+                 */
+                commentCount: number;
+                /**
                  * Format: date-time
                  * @description RFC 3339.
                  */
@@ -2722,6 +2727,12 @@ export interface components {
          *     its own page carries.
          */
         ProblemSummary: {
+            /**
+             * Format: int64
+             * @description How many **Comments** its thread shows everyone, **Replies** included, from 0: neither a
+             *     **Hidden** one, to its own **Member** either, nor the line in the place of one.
+             */
+            commentCount: number;
             /**
              * Format: date-time
              * @description RFC 3339.
@@ -3230,6 +3241,11 @@ export interface components {
              *     until its poster edits it.
              */
             categories: components["schemas"]["Category"][];
+            /**
+             * Format: int64
+             * @description How many **Comments** its thread shows everyone, as `ProblemSummary` counts them, from 0.
+             */
+            commentCount: number;
             /**
              * Format: date-time
              * @description RFC 3339.

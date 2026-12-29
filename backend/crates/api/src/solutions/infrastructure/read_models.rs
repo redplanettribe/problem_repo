@@ -84,6 +84,8 @@ pub struct SolutionCardsReadModel {
     pub filed: HashMap<Uuid, SolutionFilingReadModel>,
     /// The **Votes** on each. One that holds none is not a key.
     pub voted: HashMap<Uuid, SolutionVotesReadModel>,
+    /// How many **Comments** everyone sees under each. One with none is not a key.
+    pub commented: HashMap<Uuid, i64>,
 }
 
 /// A **Solution** as the sitemap needs it: what its address is built from and when it last

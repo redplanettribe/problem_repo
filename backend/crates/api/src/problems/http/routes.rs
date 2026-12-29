@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -29,12 +27,14 @@ use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
 use super::responses::{
-    CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemListResponse,
-    ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
-    ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
+    CategoryResponse, PostingStateResponse, ProblemCounts, ProblemListItemResponse,
+    ProblemListResponse, ProblemResponse, ProblemSearchResultsResponse,
+    ProblemSitemapEntryResponse, ProblemSitemapResponse, PublicPageProblemResponse,
+    PublicPageResponse,
 };
 use super::voting::{PillPressed, VoteAction};
 use crate::app::AppState;
+use crate::comments;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::http::site_pages;
@@ -159,8 +159,8 @@ async fn public_page(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let solutions = solutions::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let solution_counts = solution_counts(&state.pool, &problems).await?;
-    let items = PublicPageProblemResponse::each(problems, &solution_counts);
+    let counts = card_counts(&state.pool, &problems).await?;
+    let items = PublicPageProblemResponse::each(problems, &counts);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageResponse::new(
         &owner.username,
@@ -176,8 +176,8 @@ async fn public_page(
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
 /// whole description, its count of **Votes**, whether the logged-in Member asking holds one, how
-/// many **Solutions** anyone can see address it, and the **Categories** it is filed under, but not
-/// its **Tags**.
+/// many **Solutions** anyone can see address it, how many **Comments** everyone sees under it, and
+/// the **Categories** it is filed under, but not its **Tags**.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -248,8 +248,8 @@ async fn list(
     .await?;
     let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
     let categories = infrastructure::categories_of(&state.pool, &problems).await?;
-    let solution_counts = solution_counts(&state.pool, &problems).await?;
-    let items = ProblemListItemResponse::each(problems, categories, &solution_counts);
+    let counts = card_counts(&state.pool, &problems).await?;
+    let items = ProblemListItemResponse::each(problems, categories, &counts);
     Ok(Json(ProblemListResponse {
         page: Page::new(page, items, total),
         tag: narrowed.tag_display(),
@@ -257,14 +257,16 @@ async fn list(
     }))
 }
 
-/// How many **Solutions** anyone can see address each of `problems`, by the Problem's id; one with
-/// none is not a key.
-async fn solution_counts(
+/// What the cards of `problems` count, each count read once for all of them.
+async fn card_counts(
     pool: &PgPool,
     problems: &[ProblemReadModel],
-) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+) -> Result<ProblemCounts, sqlx::Error> {
     let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
-    solutions::count_of_each_problem(pool, &ids).await
+    Ok(ProblemCounts {
+        solutions: solutions::count_of_each_problem(pool, &ids).await?,
+        comments: comments::count_of_each_post(pool, PostKind::Problem, &ids).await?,
+    })
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or
@@ -335,13 +337,9 @@ async fn search(
         "a search ran"
     );
     let categories = infrastructure::categories_of(&state.pool, found.problems()).await?;
-    let solution_counts = solution_counts(&state.pool, found.problems()).await?;
+    let counts = card_counts(&state.pool, found.problems()).await?;
     Ok(Json(ProblemSearchResultsResponse::new(
-        found,
-        page,
-        query,
-        categories,
-        &solution_counts,
+        found, page, query, categories, &counts,
     )))
 }
 
@@ -407,7 +405,7 @@ async fn read(
         }
         None => None,
     };
-    let solution_count = solution_counts(&state.pool, std::slice::from_ref(&problem))
+    let solution_count = solutions::count_of_each_problem(&state.pool, &[problem.id])
         .await?
         .remove(&problem.id)
         .unwrap_or(0);

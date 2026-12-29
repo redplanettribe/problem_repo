@@ -12,7 +12,8 @@
 //! Blocking a **Member** with `--hide-posts` hides all of theirs, in the transaction of the Members
 //! feature, through what is re-exported here. So does what else reaches many at once: leaving the
 //! site, in that feature too, after which they are posted by nobody, and removing a **Post**, in the
-//! feature of its kind, which erases every one under it.
+//! feature of its kind, which erases every one under it. The features of both kinds also take from here
+//! how many **Comments** each **Post** of a list has, for its card.
 //!
 //! A **Member** writes one from a form of the thread, through the use case of the `domain` crate and
 //! the adapter of its `CommentRepository` port. Removing their own has its use case and that adapter,
@@ -34,7 +35,7 @@ pub use http::{
 };
 pub use infrastructure::PgCommentRepository;
 pub(crate) use infrastructure::{
-    erase_comments_under, forget_who_commented, hide_comments_of, lock_member,
+    count_of_each_post, erase_comments_under, forget_who_commented, hide_comments_of, lock_member,
     lock_members_recorded_with, lock_posts_of,
 };
 pub use operator::{

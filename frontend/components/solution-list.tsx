@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CommentCount } from "@/components/comment-count";
 import { PostedBy } from "@/components/posted-by";
 import { RepositoryLink } from "@/components/repository-link";
 import { SolutionFiling } from "@/components/solution-filing";
@@ -17,7 +18,8 @@ import type { VotedFrom } from "@/lib/api/votes";
 // Solutions as cards of the shape of a Problem's, for any list of them. Only a Public page sends
 // `hidden`, and `true` only to its own Member: such a card says "Oculto" beside its name. A card
 // names the Problem the Solution was said to address first and how many more it does, and shows no
-// such line once they are all gone; and it links the Solution's own Categories and Tags.
+// such line once they are all gone; it links the Solution's own Categories and Tags; and it says how
+// many Comments the Solution has, 0 included, as a Problem's card does.
 //
 // `heading` is the level of a card's title, as on a Problem's card.
 //
@@ -86,6 +88,15 @@ export async function SolutionList({
                 post="Solution"
                 postedBy={solution.postedBy}
                 createdAt={solution.createdAt}
+              />
+              {" · "}
+              <CommentCount
+                post={{
+                  kind: "solution",
+                  number: solution.number,
+                  slug: solution.slug,
+                }}
+                count={solution.commentCount}
               />
             </p>
           </article>

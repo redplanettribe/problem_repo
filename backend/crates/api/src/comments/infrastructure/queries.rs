@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use domain::members::MemberId;
-use domain::problems::PostId;
+use domain::problems::{PostId, PostKind};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -156,6 +156,35 @@ pub async fn count_thread(
     ))
     .fetch_one(pool)
     .await
+}
+
+/// How many **Comments** the thread of each **Post** of `kind` shows everyone, by the Post's id: what
+/// [`count_thread`] counts, for a page of cards at once. One with none is not a key.
+pub async fn count_of_each_post(
+    pool: &PgPool,
+    kind: PostKind,
+    post_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    let (problem_ids, solution_ids): (&[Uuid], &[Uuid]) = match kind {
+        PostKind::Problem => (post_ids, &[]),
+        PostKind::Solution => (&[], post_ids),
+    };
+    // Read as nobody, to whom no Hidden one is readable.
+    let counted = visible_comments!(to None::<Uuid>, query!(
+        r#"SELECT COALESCE(comments.problem_id, comments.solution_id) AS "post_id!",
+            count(*) AS "comments!""#,
+        "AND seen.readable
+         AND (comments.problem_id = ANY($2) OR comments.solution_id = ANY($3))
+         GROUP BY comments.problem_id, comments.solution_id",
+        problem_ids,
+        solution_ids,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(counted
+        .into_iter()
+        .map(|post| (post.post_id, post.comments))
+        .collect())
 }
 
 /// The **Comment** numbered `number`, or `None` when `reader` may not read it: a **Hidden** one that

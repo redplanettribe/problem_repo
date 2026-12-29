@@ -16,7 +16,7 @@ mod read_models;
 pub use by_member::{forget_who_commented, hide_comments_of, lock_posts_of};
 pub use comment_repository::{PgCommentRepository, lock_member};
 pub use erasure::{erase_comments_under, lock_members_recorded_with, removals_since, removed};
-pub use queries::{count_before, count_thread, single_comment, thread_page};
+pub use queries::{count_before, count_of_each_post, count_thread, single_comment, thread_page};
 pub use read_models::{
     CommentReadModel, HeldInPlace, SingleCommentReadModel, ThreadCountReadModel,
     ThreadPlaceReadModel,
