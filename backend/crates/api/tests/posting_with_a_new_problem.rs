@@ -641,9 +641,17 @@ async fn of_two_members_posting_one_repository_at_once_only_one_posts_a_problem(
     let mut locations =
         [&one, &other].map(|response| response.headers["location"].to_str().unwrap());
     locations.sort_unstable();
-    assert_eq!(
-        locations,
-        ["/soluciones/1-mapa-de-la-basura#otro-problema", POSTED]
+    // Each takes a number before the database decides, so the one who wins may hold either.
+    let both_to = |number: i64| {
+        let page = format!("/soluciones/{number}-mapa-de-la-basura");
+        [
+            format!("{page}#otro-problema"),
+            format!("{page}?aviso=solucion-y-problema-publicados"),
+        ]
+    };
+    assert!(
+        locations == both_to(1) || locations == both_to(2),
+        "{locations:?}"
     );
     assert_eq!(stored(&pool).await, BOTH);
 }
