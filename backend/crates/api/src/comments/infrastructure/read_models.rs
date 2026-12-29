@@ -68,3 +68,10 @@ pub struct ThreadCountReadModel {
     /// **Hidden** one, to its own **Member** either, nor a placeholder.
     pub comment_count: i64,
 }
+
+impl ThreadCountReadModel {
+    /// How many pages of `per_page` places the thread has. One with no places has one, which is empty.
+    pub fn pages_of(&self, per_page: i64) -> i64 {
+        (self.places.max(1) + per_page - 1) / per_page
+    }
+}

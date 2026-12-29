@@ -1,0 +1,85 @@
+//! The outcome codes about **Comments**, one group for each kind (ADR 0028): the sets of the pages of
+//! a **Problem** and of a **Solution**, where a thread is read, nest both, each in its own feature.
+//! When a code is sent is said on its variant.
+
+use domain::comments::CommentTextError;
+use domain::problems::CapReached;
+use serde::Serialize;
+use utoipa::ToSchema;
+
+/// Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
+/// sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
+/// of the **Comment** whose form that is.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum CommentCode {
+    /// The **Member** is **Blocked**. Judged before the text.
+    #[serde(rename = "comentario-bloqueado")]
+    Blocked,
+    /// The text is blank.
+    #[serde(rename = "comentario-vacio")]
+    Blank,
+    /// The text has over 2,000 characters, once cleaned.
+    #[serde(rename = "comentario-largo")]
+    TooLong,
+    /// The **Post** is **Hidden**. Sent only to the **Member** who posted it: anyone else is led to
+    /// the `404` page.
+    #[serde(rename = "comentario-publicacion-oculta")]
+    HiddenPost,
+    /// The **Comment** answered was removed, or it or the one above it is **Hidden**. The **Reply**
+    /// comes back in the form at the end of the thread, with no `responder`.
+    #[serde(rename = "comentario-no-disponible")]
+    AnsweredUnavailable,
+    /// The **Member** wrote the same text in the same place more than 10 minutes ago, and it is still
+    /// there, a **Hidden** one included. The number of that one travels with the code, as
+    /// `comentario`. One of the last 10 minutes is answered as a success instead.
+    #[serde(rename = "comentario-repetido")]
+    AlreadyWritten,
+    /// The **Comment** already has the 100 **Replies** it takes.
+    #[serde(rename = "respuestas-completas")]
+    Full,
+    /// The whole site took 200 **Comments** in the last hour or 600 in the last day, which closes
+    /// commenting for everyone. The wait until one more fits travels with it, as with each cap.
+    #[serde(rename = "limite-comentarios-sitio")]
+    SiteWide,
+    /// The **Member** wrote 2 in the last minute.
+    #[serde(rename = "limite-comentarios-minuto")]
+    PerMinute,
+    /// The **Member** consented within the last 24 hours, and wrote 10 in the last day.
+    #[serde(rename = "limite-comentarios-primer-dia")]
+    FirstDay,
+    /// The **Member** wrote 50 in the last day.
+    #[serde(rename = "limite-comentarios-diario")]
+    PerDay,
+}
+
+impl From<CommentTextError> for CommentCode {
+    fn from(error: CommentTextError) -> Self {
+        match error {
+            CommentTextError::Blank => Self::Blank,
+            CommentTextError::TooLong => Self::TooLong,
+        }
+    }
+}
+
+impl From<CapReached> for CommentCode {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWide,
+            CapReached::PerMinute(_) => Self::PerMinute,
+            CapReached::FirstDay(_) => Self::FirstDay,
+            CapReached::PerDay(_) => Self::PerDay,
+        }
+    }
+}
+
+/// What was done to a **Comment** just before the browser was sent to it.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum CommentNoticeCode {
+    /// The **Member** wrote it directly under the **Post**, or the same one within the last 10
+    /// minutes.
+    #[serde(rename = "comentario-publicado")]
+    Written,
+    /// The same, of a **Reply**.
+    #[serde(rename = "respuesta-publicada")]
+    ReplyWritten,
+}

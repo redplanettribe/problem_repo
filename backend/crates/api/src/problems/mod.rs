@@ -50,10 +50,10 @@ pub use cleanup::clean_up;
 pub use http::{
     CategoriesCode, CategoryResponse, HiddenPostCode, HomePageNotice, ListOrderParams, Narrowed,
     PillPressed, PostingCapCode, PostingStateResponse, ProblemEditPageError, ProblemFormCode,
-    ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction, VoteCode, VoteForm,
-    duplicate_in_query, log_posting_cap, log_problem_posted, post_number, post_number_path,
-    post_path, problem_number_path, problem_path, public_page_routes, routes, tag_in_query,
-    tag_wait_in_query,
+    ProblemNoticeCode, ProblemPageError, ProblemPageNotice, SearchParams, TagsCode, VoteAction,
+    VoteCode, VoteForm, duplicate_in_query, log_posting_cap, log_problem_posted, post_number,
+    post_number_path, post_path, problem_number_path, problem_path, public_page_routes, routes,
+    tag_in_query, tag_wait_in_query,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,

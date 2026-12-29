@@ -1,5 +1,6 @@
+use domain::comments::application::CommentingState;
 use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
-use domain::problems::{PostKind, PostNumber};
+use domain::problems::{CapReached, PostKind, PostNumber};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -11,6 +12,7 @@ use crate::comments::infrastructure::{
 };
 use crate::http::pagination::PageRequest;
 use crate::http::posted_by::PostedByResponse;
+use crate::http::wait::WaitResponse;
 
 /// One page of the thread of a **Post**: the **Comments** under it, oldest first.
 // Named `ThreadPage` in the API contract.
@@ -34,25 +36,90 @@ pub struct ThreadPageResponse {
     /// one.
     #[schema(minimum = 0)]
     pub comment_count: i64,
+    /// Whether the **Member** asking may write a **Comment** or a **Reply** now; null when nobody is
+    /// logged in. It says nothing of the **Post**: under a **Hidden** one nobody writes.
+    #[schema(required = true)]
+    pub commenting: Option<CommentingStateResponse>,
+}
+
+/// Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
+/// write. Both fields are null when they may. The cap by the minute is judged only when one is sent,
+/// so it is never said here.
+// Named `CommentingState` in the API contract, as the use case's answer is named in the domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CommentingState)]
+pub struct CommentingStateResponse {
+    /// Why one would be refused now, or null when it would not.
+    #[schema(required = true)]
+    pub refusal: Option<CommentingRefusalResponse>,
+    /// How long until one more fits, for a cap; null otherwise.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl From<CommentingState> for CommentingStateResponse {
+    fn from(state: CommentingState) -> Self {
+        let (refusal, wait) = match state {
+            // The use case never answers the cap by the minute, which closes no form.
+            CommentingState::Open | CommentingState::CapReached(CapReached::PerMinute(_)) => {
+                (None, None)
+            }
+            CommentingState::Blocked => (Some(CommentingRefusalResponse::Blocked), None),
+            CommentingState::CapReached(CapReached::SiteWide(wait)) => {
+                (Some(CommentingRefusalResponse::SiteWide), Some(wait))
+            }
+            CommentingState::CapReached(CapReached::FirstDay(wait)) => {
+                (Some(CommentingRefusalResponse::FirstDay), Some(wait))
+            }
+            CommentingState::CapReached(CapReached::PerDay(wait)) => {
+                (Some(CommentingRefusalResponse::PerDay), Some(wait))
+            }
+        };
+        Self {
+            refusal,
+            wait: wait.map(WaitResponse::from),
+        }
+    }
+}
+
+/// Why a **Comment** would be refused now, whatever it says and wherever it goes: a block before any
+/// cap, and a cap of the whole site before the **Member's**.
+// Named `CommentingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CommentingRefusal)]
+pub enum CommentingRefusalResponse {
+    /// The **Member** is **Blocked**, and may write to the **Operator** if they think it a mistake.
+    Blocked,
+    /// The whole site took 200 in the last hour or 600 in the last day: commenting is closed for
+    /// everyone.
+    SiteWide,
+    /// The **Member**, within 24 hours of consenting, wrote 10 in the last day.
+    FirstDay,
+    /// The **Member** wrote 50 in the last day.
+    PerDay,
 }
 
 impl ThreadPageResponse {
-    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted.
+    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted, to a
+    /// reader who may write as `commenting` says, or who is nobody.
     pub fn new(
         request: PageRequest,
         places: Vec<ThreadPlaceReadModel>,
         count: &ThreadCountReadModel,
         post_posted_by: Option<&str>,
+        commenting: Option<CommentingState>,
     ) -> Self {
-        let per_page = request.limit();
         Self {
             comments: places
                 .into_iter()
                 .map(|place| ThreadPlaceResponse::new(place, post_posted_by))
                 .collect(),
             page: request.page,
-            total_pages: (count.places.max(1) + per_page - 1) / per_page,
+            total_pages: count.pages_of(request.limit()),
             comment_count: count.comment_count,
+            commenting: commenting.map(CommentingStateResponse::from),
         }
     }
 }

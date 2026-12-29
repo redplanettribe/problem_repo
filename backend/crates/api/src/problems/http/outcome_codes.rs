@@ -6,6 +6,7 @@ use domain::problems::{CapReached, CategoryError, ProblemError, TagError};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::comments::{CommentCode, CommentNoticeCode};
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
 use crate::solutions::{ProposingCode, WithdrawalCode};
 
@@ -62,16 +63,32 @@ pub enum ProblemPageError {
     Withdrawal(WithdrawalCode),
     /// What its poster sent would change a **Hidden** **Problem**.
     Edit(HiddenPostCode),
+    /// A **Comment** was not written, which the form it was sent from says.
+    Comment(CommentCode),
 }
 
 impl OutcomeCode for ProblemPageError {
     const KIND: OutcomeKind = OutcomeKind::Error;
 }
 
-/// What was done just before the browser was sent to the page of a **Problem**. The Images, the
-/// Reports and the Solutions features send theirs too.
+/// What was done just before the browser was sent to the page of a **Problem**.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
 pub enum ProblemPageNotice {
+    /// Something about the **Problem** itself.
+    Post(ProblemNoticeCode),
+    /// A **Comment** was written in its thread.
+    Comment(CommentNoticeCode),
+}
+
+impl OutcomeCode for ProblemPageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// What was done about a **Problem**, which its page says. The Images, the Reports and the Solutions
+/// features send theirs too.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum ProblemNoticeCode {
     /// The **Member** posted the **Problem**, or the same one within the last 10 minutes.
     #[serde(rename = "publicado")]
     Posted,
@@ -99,10 +116,6 @@ pub enum ProblemPageNotice {
     /// more.
     #[serde(rename = "solucion-desenlazada")]
     SolutionWithdrawn,
-}
-
-impl OutcomeCode for ProblemPageNotice {
-    const KIND: OutcomeKind = OutcomeKind::Notice;
 }
 
 /// Why a **Hidden** post was left as it was: a maintainer is reviewing it.

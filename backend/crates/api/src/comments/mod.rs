@@ -3,7 +3,7 @@
 //! write a **Comment** and not one for each kind.
 //!
 //! Anyone reads a page of a **Post's** thread, and one **Comment** by its number: read queries
-//! with their read models, and no use case.
+//! with their read models, and no use case but the one that says whether a **Member** may write.
 //!
 //! A maintainer hides one, shows it again and removes one with the `backend comment` commands of
 //! `operator`, which also list the removals and apply them again around the restore of a database
@@ -14,11 +14,10 @@
 //! site, in that feature too, after which they are posted by nobody, and removing a **Post**, in the
 //! feature of its kind, which erases every one under it.
 //!
-//! Writing one is the adapter of the `domain` crate's `CommentRepository` port. No route calls
-//! it yet: writing opens to **Members** once the **Privacy notice** they consent to covers
-//! **Comments** (spec #480, "The two pull requests"), and so does the removal by its **Member**,
-//! whose use case and adapter are here already. Until then `PgCommentRepository` is re-exported for
-//! the tests that write and remove one.
+//! A **Member** writes one from a form of the thread, through the use case of the `domain` crate and
+//! the adapter of its `CommentRepository` port. Removing their own has its use case and that adapter,
+//! and no route yet (spec #480), so `PgCommentRepository` is re-exported for the tests that remove
+//! one, and for those that arrange one.
 
 mod cleanup;
 mod http;
@@ -27,10 +26,11 @@ mod operator;
 
 pub use cleanup::clean_up;
 // The addresses and the read of one are for a Report about a Comment, and two of the addresses for
-// a login that returns to the form or to a Comment.
+// a login that returns to the form or to a Comment. The outcome codes are for the sets of the pages
+// of a Problem and of a Solution, which nest them.
 pub use http::{
-    comment_form_path, comment_fragment, comment_number_path, comment_path, comment_routes,
-    comment_seen_by, routes, solution_routes, thread_page_path,
+    CommentCode, CommentNoticeCode, comment_form_path, comment_fragment, comment_number_path,
+    comment_path, comment_routes, comment_seen_by, routes, solution_routes, thread_page_path,
 };
 pub use infrastructure::PgCommentRepository;
 pub(crate) use infrastructure::{

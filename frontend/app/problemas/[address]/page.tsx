@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { CommentThread } from "@/components/comment-thread";
+import { COMMENT_ERRORS, CommentThread } from "@/components/comment-thread";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { PostDescription } from "@/components/post-description";
@@ -31,6 +31,7 @@ import {
   problemPath,
   removalFormPath,
 } from "@/lib/api/problems";
+import type { CommentNoticeCode } from "@/lib/api/comments";
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { readProblemSolutions, type WithdrawalCode } from "@/lib/api/solutions";
@@ -52,8 +53,8 @@ const POSTED = "publicado" satisfies ProblemPageNotice;
 const EDITED = "editado" satisfies ProblemPageNotice;
 const SOLUTION_POSTED = "solucion-publicada" satisfies ProblemPageNotice;
 
-// The line the page says each notice with. The one of a Problem just posted depends on whether its
-// poster may add Images.
+// The line the page says each notice with, but those of its thread (COMMENT_NOTICES). The one of a
+// Problem just posted depends on whether its poster may add Images.
 const NOTICES = {
   [POSTED]: "posted",
   [EDITED]: "edited",
@@ -63,7 +64,7 @@ const NOTICES = {
   [SOLUTION_POSTED]: "solutionPosted",
   "solucion-enlazada": "solutionAddresses",
   "solucion-desenlazada": "solutionWithdrawn",
-} as const satisfies OutcomeCopy<ProblemPageNotice>;
+} as const satisfies OutcomeCopy<Exclude<ProblemPageNotice, CommentNoticeCode>>;
 
 // Why "Quitar de este Problema" was refused, on a page left open since: the button is beside no
 // Solution the Member may not take off.
@@ -84,6 +85,7 @@ const ERRORS = {
   ...VOTE_ERRORS,
   ...WITHDRAWAL_ERRORS,
   ...HIDDEN_ERRORS,
+  ...COMMENT_ERRORS,
 } as const satisfies OutcomeCopy<ProblemPageError>;
 
 export async function generateMetadata({

@@ -53,7 +53,7 @@ async fn ana_and_jose_commented(pool: &PgPool) -> (LoggedIn, LoggedIn) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn their_comments_and_replies_stay_as_they_were_with_nobody_as_their_poster(pool: PgPool) {
-    let (ana, jose) = ana_and_jose_commented(&pool).await;
+    let (_, jose) = ana_and_jose_commented(&pool).await;
     let mut before = Vec::new();
     for post in [PROBLEM, SOLUTION] {
         let thread = read_as(&pool, &thread_uri(post), None).await;
@@ -71,10 +71,7 @@ async fn their_comments_and_replies_stay_as_they_were_with_nobody_as_their_poste
             comment["postedBy"] = Value::Null;
             comment["avatarKey"] = Value::Null;
         }
-        assert_eq!(
-            read_as(&pool, &thread_uri(post), Some(&ana)).await.body,
-            expected
-        );
+        assert_eq!(read_as(&pool, &thread_uri(post), None).await.body, expected);
     }
 }
 

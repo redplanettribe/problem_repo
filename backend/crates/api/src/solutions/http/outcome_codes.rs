@@ -10,6 +10,7 @@ use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::comments::{CommentCode, CommentNoticeCode};
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
 use crate::problems::{CategoriesCode, HiddenPostCode, PostingCapCode, TagsCode, VoteCode};
 
@@ -25,16 +26,32 @@ pub enum SolutionPageError {
     Vote(VoteCode),
     /// What its poster sent would change a **Hidden** **Solution**.
     Edit(HiddenPostCode),
+    /// A **Comment** was not written, which the form it was sent from says.
+    Comment(CommentCode),
 }
 
 impl OutcomeCode for SolutionPageError {
     const KIND: OutcomeKind = OutcomeKind::Error;
 }
 
-/// What was done just before the browser was sent to the page of a **Solution**. The Images and the
-/// Reports features send theirs too.
+/// What was done just before the browser was sent to the page of a **Solution**.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(untagged)]
 pub enum SolutionPageNotice {
+    /// Something about the **Solution** itself.
+    Post(SolutionNoticeCode),
+    /// A **Comment** was written in its thread.
+    Comment(CommentNoticeCode),
+}
+
+impl OutcomeCode for SolutionPageNotice {
+    const KIND: OutcomeKind = OutcomeKind::Notice;
+}
+
+/// What was done about a **Solution**, which its page says. The Images and the Reports
+/// features send theirs too.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub enum SolutionNoticeCode {
     /// The site received a **Report** about it or about a **Comment** under it, stored or not, so
     /// that a script cannot tell which.
     #[serde(rename = "reporte")]
@@ -59,10 +76,6 @@ pub enum SolutionPageNotice {
     /// the last 10 minutes.
     #[serde(rename = "solucion-enlazada")]
     AddressesAnother,
-}
-
-impl OutcomeCode for SolutionPageNotice {
-    const KIND: OutcomeKind = OutcomeKind::Notice;
 }
 
 /// Why the second step of proposing a **Solution** from a **Problem's** page sent the form back.

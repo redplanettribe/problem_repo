@@ -55,6 +55,7 @@ fn the_document_describes_every_endpoint() {
             "/api/health/ready",
             "/api/v1/avatars/{file}",
             "/api/v1/comments/{number}",
+            "/api/v1/comments/{number}/replies",
             "/api/v1/comments/{number}/reports",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
@@ -112,31 +113,46 @@ fn the_document_describes_every_endpoint() {
     );
 }
 
-/// Until the **Privacy notice** covers **Comments**, whoever sent one would have agreed to nothing
-/// about it, so no route may take one, however it is called (spec #480, "The two pull requests").
 #[test]
-fn no_route_writes_edits_or_removes_a_comment() {
+fn writing_a_comment_and_a_reply_takes_a_form_and_answers_303() {
     let document = document();
-    let paths = document["paths"].as_object().unwrap().iter();
-    let operations = paths.flat_map(|(path, item)| {
-        let methods = item.as_object().unwrap().iter();
-        methods.map(move |(method, operation)| (path.as_str(), method.as_str(), operation))
-    });
+    let form = "application/x-www-form-urlencoded";
 
-    let about_comments: Vec<_> = operations
-        .filter(|(path, method, operation)| {
-            let form = &operation["requestBody"]["content"];
-            let searched = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
-            let mut words = ["comment", "reply", "replies"].iter();
-            *method != "get" && words.any(|word| searched.contains(word))
-        })
-        .map(|(path, method, _)| (method, path))
-        .collect();
-
-    assert_eq!(
-        about_comments,
-        [("post", "/api/v1/comments/{number}/reports")]
-    );
+    for (path, operation, schema) in [
+        (
+            "/api/v1/problems/{number}/comments",
+            "writeProblemComment",
+            "CommentForm",
+        ),
+        (
+            "/api/v1/solutions/{number}/comments",
+            "writeSolutionComment",
+            "CommentForm",
+        ),
+        (
+            "/api/v1/comments/{number}/replies",
+            "writeReply",
+            "ReplyForm",
+        ),
+    ] {
+        let write = &document["paths"][path]["post"];
+        assert_eq!(write["operationId"], operation);
+        assert_eq!(write["security"], json!([{}, { "sessionCookie": [] }]));
+        assert_eq!(
+            write["requestBody"]["content"][form]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        let answers: Vec<_> = write["responses"].as_object().unwrap().keys().collect();
+        assert_eq!(answers, ["303", "400", "403", "404", "500"]);
+    }
+    let fields = |schema: &str| {
+        let properties = &document["components"]["schemas"][schema]["properties"];
+        let mut names: Vec<_> = properties.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    };
+    assert_eq!(fields("CommentForm"), ["page", "text"]);
+    assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
 }
 
 #[test]
@@ -1688,7 +1704,22 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
     }
     assert_eq!(
         schemas["ThreadPage"]["required"],
-        json!(["comments", "page", "totalPages", "commentCount"])
+        json!([
+            "comments",
+            "page",
+            "totalPages",
+            "commentCount",
+            "commenting"
+        ])
+    );
+    assert_eq!(
+        schemas["CommentingState"]["required"],
+        json!(["refusal", "wait"])
+    );
+    // Not the cap by the minute, which only sending one meets.
+    assert_eq!(
+        schemas["CommentingRefusal"]["enum"],
+        json!(["blocked", "siteWide", "firstDay", "perDay"])
     );
     assert_eq!(
         schemas["Comment"]["required"],
@@ -1971,6 +2002,22 @@ fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
     );
 }
 
+/// The group of codes about **Comments**, which the sets of the pages of both kinds nest.
+const COMMENT_ERRORS: [&str; 11] = [
+    "comentario-bloqueado",
+    "comentario-vacio",
+    "comentario-largo",
+    "comentario-publicacion-oculta",
+    "comentario-no-disponible",
+    "comentario-repetido",
+    "respuestas-completas",
+    "limite-comentarios-sitio",
+    "limite-comentarios-minuto",
+    "limite-comentarios-primer-dia",
+    "limite-comentarios-diario",
+];
+const COMMENT_NOTICES: [&str; 2] = ["comentario-publicado", "respuesta-publicada"];
+
 #[test]
 fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_another() {
     let sets = page_sets(&document());
@@ -2005,20 +2052,21 @@ fn a_problems_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_ano
     ];
     assert_eq!(
         set("ProblemPageError"),
-        [proposing.as_slice(), &other_blocks].concat()
+        [proposing.as_slice(), &other_blocks, &COMMENT_ERRORS].concat()
     );
+    let of_the_problem = [
+        "publicado",
+        "editado",
+        "reporte",
+        "foto-agregada",
+        "foto-eliminada",
+        "solucion-publicada",
+        "solucion-enlazada",
+        "solucion-desenlazada",
+    ];
     assert_eq!(
         set("ProblemPageNotice"),
-        [
-            "publicado",
-            "editado",
-            "reporte",
-            "foto-agregada",
-            "foto-eliminada",
-            "solucion-publicada",
-            "solucion-enlazada",
-            "solucion-desenlazada"
-        ]
+        [of_the_problem.as_slice(), &COMMENT_NOTICES].concat()
     );
 }
 
@@ -2030,31 +2078,33 @@ fn a_solutions_page_is_told_of_every_block_in_one_set_and_of_what_was_done_in_an
         codes.clone()
     };
 
+    let other_blocks = [
+        "problema",
+        "problema-no-disponible",
+        "bloqueado",
+        "ya-atiende",
+        "limite-enlazar-minuto",
+        "limite-enlazar-primer-dia",
+        "limite-enlazar-diario",
+        "voto-bloqueado",
+        "edicion-oculto",
+    ];
     assert_eq!(
         set("SolutionPageError"),
-        [
-            "problema",
-            "problema-no-disponible",
-            "bloqueado",
-            "ya-atiende",
-            "limite-enlazar-minuto",
-            "limite-enlazar-primer-dia",
-            "limite-enlazar-diario",
-            "voto-bloqueado",
-            "edicion-oculto",
-        ]
+        [other_blocks.as_slice(), &COMMENT_ERRORS].concat()
     );
+    let of_the_solution = [
+        "reporte",
+        "editado",
+        "solucion-publicada",
+        "solucion-y-problema-publicados",
+        "imagen-agregada",
+        "imagen-eliminada",
+        "solucion-enlazada",
+    ];
     assert_eq!(
         set("SolutionPageNotice"),
-        [
-            "reporte",
-            "editado",
-            "solucion-publicada",
-            "solucion-y-problema-publicados",
-            "imagen-agregada",
-            "imagen-eliminada",
-            "solucion-enlazada"
-        ]
+        [of_the_solution.as_slice(), &COMMENT_NOTICES].concat()
     );
 }
 

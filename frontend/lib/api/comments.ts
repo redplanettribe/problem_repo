@@ -17,6 +17,13 @@ export type CommentedPost = components["schemas"]["CommentedPost"];
 /** One Comment read by its number: its Post, the page of the thread that holds it, its text. */
 export type SingleComment = components["schemas"]["SingleComment"];
 
+/**
+ * The outcome codes about Comments, which the pages of a Problem and of a Solution both receive:
+ * why one was not written, as `error`, and that one was, as `aviso`.
+ */
+export type CommentCode = components["schemas"]["CommentCode"];
+export type CommentNoticeCode = components["schemas"]["CommentNoticeCode"];
+
 /** The id of the thread on its Post's page, which an address names as its fragment. */
 export const THREAD_ANCHOR = "comentarios";
 

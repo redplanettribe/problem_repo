@@ -90,6 +90,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member answers a Comment, or a Reply, with a Reply, which appears on the site at once,
+         *     then the browser is sent to it.
+         * @description The form under each Comment and each Reply posts here. The Reply is written on the Post of the
+         *     Comment answered and hangs under it, or under the one above it when that is a Reply itself. The
+         *     form, its rules, its caps and its answers are those of a Comment under a Problem, with the page of
+         *     the Post of either kind. The same text is a repeat when the Member wrote it under the same Comment.
+         *
+         *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentario-<number>`, or the
+         *     same with `solucion-`, or `/entrar` alone when nobody sees such a Comment. A refusal leads to the
+         *     page of the thread that holds the Comment answered now, at the form under it,
+         *     `#responder-<number>`, with that number as `responder` before what else travels with the code. One
+         *     more than a Comment under a Problem has: 100 Replies hang there already, judged after the repeat and
+         *     before the caps.
+         *
+         *     The Comment answered, or the one above it, was removed or is Hidden, judged after the Post: the
+         *     Reply cannot go back to that form, so `Location` is the form at the end of the thread of the Post
+         *     that `post` names, on the page that `page` names, `#comentar`, with no `responder`. A number never
+         *     given answers the same, so that nothing tells it from a Hidden one. Without a `post`, it is
+         *     `/comentarios/<number>`, which renders the `404` page.
+         */
+        post: operations["writeReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{number}/reports": {
         parameters: {
             query?: never;
@@ -724,12 +761,38 @@ export interface paths {
          *     place of a removed one.
          *
          *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
-         *     one is. The thread of a Hidden Problem is read only by the logged-in Member who posted the
+         *     one is. `commenting` says whether the Member asking may write now, and is null when nobody is
+         *     logged in: a block, then a cap of the whole site or the Member's daily one, with the wait. The cap
+         *     by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only by the logged-in Member who posted the
          *     Problem; to anyone else it answers the same `404` as a number no Problem has.
          */
         get: operations["readProblemThread"];
         put?: never;
-        post?: never;
+        /**
+         * A logged-in Member writes a Comment directly under a Problem, which appears on the site at once,
+         *     then the browser is sent to it.
+         * @description The form at the end of the thread posts here, as a plain HTML form, so every answer but a
+         *     malformed or cross-site request, or a number that is not one, is a `303`. The text is stored
+         *     trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
+         *     does not count.
+         *
+         *     Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
+         *     with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
+         *     under this Problem in the last 10 minutes, as a form sent twice does: it leads to the first one,
+         *     and nothing is stored. The one that fills a site-wide cap is also emailed to the Operator.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on any refusal.
+         *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentar`. The Member's
+         *     consent is to an older Privacy notice: `/privacidad/aceptar`. The rest lead back to the form, the
+         *     page of the thread that `page` names at `#comentar`, with an `error` of `ProblemPageError`, a code
+         *     of `CommentCode`, and with the text sent after it as `text`: the Member is Blocked; the text is
+         *     blank or over 2,000 characters; the Problem is Hidden and the Member posted it; they wrote the same
+         *     text directly under it before, whose number is `comentario`; or a cap is reached, the site-wide ones
+         *     first, with the wait as `minutos` or `horas`. When the address would pass 28 KiB, the text is left
+         *     out and it ends with `incompleto=1`. No Problem the Member sees has the number: whatever else is
+         *     wrong with the form, `Location` is `/problemas/<number>`, which renders the `404` page.
+         */
+        post: operations["writeProblemComment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1555,7 +1618,16 @@ export interface paths {
          */
         get: operations["readSolutionThread"];
         put?: never;
-        post?: never;
+        /**
+         * A logged-in Member writes a Comment directly under a Solution, which appears on the site at once,
+         *     then the browser is sent to it.
+         * @description The form, its rules, its caps and its answers are those of a Comment under a Problem, and the
+         *     Comments under both kinds, Replies included, are counted together. The pages are the Solution's:
+         *     `/soluciones/<number>-<slug>`, with an `aviso` of `SolutionPageNotice` or an `error` of
+         *     `SolutionPageError`, `/entrar?destino=solucion-<number>-comentar` when nobody is logged in, and
+         *     `/soluciones/<number>` when no Solution the Member sees has the number.
+         */
+        post: operations["writeSolutionComment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1919,6 +1991,28 @@ export interface components {
              */
             writtenAt: string;
         };
+        /**
+         * @description Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
+         *     sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
+         *     of the **Comment** whose form that is.
+         * @enum {string}
+         */
+        CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario";
+        /** @description What the form at the end of a thread posts, to write a **Comment** directly under its **Post**. */
+        CommentForm: {
+            /**
+             * @description The page of the thread the form is on, which a refusal leads back to. Anything but a number
+             *     from 1 is the first, and one past the last is the last.
+             */
+            page?: string;
+            /** @description The **Comment**: 1 to 2,000 characters once cleaned. */
+            text?: string;
+        };
+        /**
+         * @description What was done to a **Comment** just before the browser was sent to it.
+         * @enum {string}
+         */
+        CommentNoticeCode: "comentario-publicado" | "respuesta-publicada";
         /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
         CommentedPost: {
             kind: components["schemas"]["PostKind"];
@@ -1929,6 +2023,21 @@ export interface components {
             number: number;
             /** @description The decorative part of its address, as `Problem` and `Solution` carry it. */
             slug: string;
+        };
+        /**
+         * @description Why a **Comment** would be refused now, whatever it says and wherever it goes: a block before any
+         *     cap, and a cap of the whole site before the **Member's**.
+         * @enum {string}
+         */
+        CommentingRefusal: "blocked" | "siteWide" | "firstDay" | "perDay";
+        /**
+         * @description Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
+         *     write. Both fields are null when they may. The cap by the minute is judged only when one is sent,
+         *     so it is never said here.
+         */
+        CommentingState: {
+            refusal: components["schemas"]["CommentingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
         };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
@@ -2523,16 +2632,18 @@ export interface components {
             categories: components["schemas"]["Category"][];
         };
         /**
+         * @description What was done about a **Problem**, which its page says. The Images, the Reports and the Solutions
+         *     features send theirs too.
+         * @enum {string}
+         */
+        ProblemNoticeCode: "publicado" | "editado" | "reporte" | "foto-agregada" | "foto-eliminada" | "solucion-publicada" | "solucion-enlazada" | "solucion-desenlazada";
+        /**
          * @description Why a form that leads to the page of a **Problem** was refused. The browser does not send the
          *     fragment, so every block of the page reads the same `error`: each has an enum of its own here.
          */
-        ProblemPageError: components["schemas"]["ProposingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["WithdrawalCode"] | components["schemas"]["HiddenPostCode"];
-        /**
-         * @description What was done just before the browser was sent to the page of a **Problem**. The Images, the
-         *     Reports and the Solutions features send theirs too.
-         * @enum {string}
-         */
-        ProblemPageNotice: "publicado" | "editado" | "reporte" | "foto-agregada" | "foto-eliminada" | "solucion-publicada" | "solucion-enlazada" | "solucion-desenlazada";
+        ProblemPageError: components["schemas"]["ProposingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["WithdrawalCode"] | components["schemas"]["HiddenPostCode"] | components["schemas"]["CommentCode"];
+        /** @description What was done just before the browser was sent to the page of a **Problem**. */
+        ProblemPageNotice: components["schemas"]["ProblemNoticeCode"] | components["schemas"]["CommentNoticeCode"];
         /**
          * @description What a search found: one page of Problems as the list shows them, best match first, with the
          *     words searched.
@@ -2833,6 +2944,19 @@ export interface components {
              */
             takesReplies: boolean;
         };
+        /** @description What the form under a **Comment** or a **Reply** posts, to write a **Reply**. */
+        ReplyForm: {
+            /** @description The page of that thread the form is on, for the same case, read as that of `CommentForm`. */
+            page?: string;
+            /**
+             * @description The **Post** whose thread the form is in, `problem-<number>` or `solution-<number>`, for a
+             *     refusal to lead back to that thread once the **Comment** answered is gone. The **Reply** is
+             *     written on the **Post** of that **Comment** whatever this says.
+             */
+            post?: string;
+            /** @description The **Reply**, by the rules of a **Comment**. */
+            text?: string;
+        };
         /**
          * @description What the **Report** form at `/problemas/<number>-<slug>/reportar`,
          *     `/soluciones/<number>-<slug>/reportar`, or either followed by `/comentarios/<number>/reportar`
@@ -3012,16 +3136,18 @@ export interface components {
             tag: string | null;
         };
         /**
+         * @description What was done about a **Solution**, which its page says. The Images and the Reports
+         *     features send theirs too.
+         * @enum {string}
+         */
+        SolutionNoticeCode: "reporte" | "editado" | "solucion-publicada" | "solucion-y-problema-publicados" | "imagen-agregada" | "imagen-eliminada" | "solucion-enlazada";
+        /**
          * @description Why a form that leads to the page of a **Solution** was refused. The browser does not send the
          *     fragment, so every block of the page reads the same `error`: each has an enum of its own here.
          */
-        SolutionPageError: components["schemas"]["AddressingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["HiddenPostCode"];
-        /**
-         * @description What was done just before the browser was sent to the page of a **Solution**. The Images and the
-         *     Reports features send theirs too.
-         * @enum {string}
-         */
-        SolutionPageNotice: "reporte" | "editado" | "solucion-publicada" | "solucion-y-problema-publicados" | "imagen-agregada" | "imagen-eliminada" | "solucion-enlazada";
+        SolutionPageError: components["schemas"]["AddressingCode"] | components["schemas"]["VoteCode"] | components["schemas"]["HiddenPostCode"] | components["schemas"]["CommentCode"];
+        /** @description What was done just before the browser was sent to the page of a **Solution**. */
+        SolutionPageNotice: components["schemas"]["SolutionNoticeCode"] | components["schemas"]["CommentNoticeCode"];
         /**
          * @description Why the form that posts a **Solution** from its **Repository** was sent back. One that no change to
          *     the form answers leads to the first step instead, with a [`SolutionPostingPageError`].
@@ -3273,6 +3399,7 @@ export interface components {
              *     one.
              */
             commentCount: number;
+            commenting: components["schemas"]["CommentingState"] | null;
             /**
              * @description The **Comments** directly under the **Post** that this page holds, and the lines in the
              *     place of one the person asking does not read, at most 20 in all, oldest first; empty when the thread is, and past
@@ -3539,6 +3666,69 @@ export interface operations {
                 };
             };
             /** @description No Comment the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    writeReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The public number of the Comment answered, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ReplyForm"];
+            };
+        };
+        responses: {
+            /** @description The Reply was written, or the same one was moments before, and `Location` is its place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`; or the page of the site with the number, which is the `404` one. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4702,6 +4892,69 @@ export interface operations {
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    writeProblemComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentForm"];
+            };
+        };
+        responses: {
+            /** @description The Comment was written, or the same one was moments before, and `Location` is its place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`; or the page of the site with the number, which is the `404` one. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6018,6 +6271,69 @@ export interface operations {
                 };
             };
             /** @description No Solution the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    writeSolutionComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentForm"];
+            };
+        };
+        responses: {
+            /** @description The Comment was written, or the same one was moments before, and `Location` is its place in the thread with an `aviso`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`; or the page of the site with the number, which is the `404` one. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
             404: {
                 headers: {
                     [name: string]: unknown;

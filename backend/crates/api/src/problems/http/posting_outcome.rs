@@ -12,7 +12,9 @@ use domain::problems::application::PostedProblem;
 use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError, Wait};
 
 use super::address::problem_path;
-use super::outcome_codes::{PostingPageError, ProblemFormCode, ProblemPageNotice, TagsCode};
+use super::outcome_codes::{
+    PostingPageError, ProblemFormCode, ProblemNoticeCode, ProblemPageNotice, TagsCode,
+};
 use crate::http::redirect::{
     percent_encoded, see_other, see_other_with_code, with_code, with_parameter,
 };
@@ -26,7 +28,7 @@ const POSTING_PAGE: &str = "/publicar";
 /// stored, or the one the Member posted moments before.
 pub fn posted(problem: &PostedProblem) -> Response {
     let page = problem_path(problem.number, &problem.title);
-    see_other_with_code(&page, ProblemPageNotice::Posted)
+    see_other_with_code(&page, ProblemPageNotice::Post(ProblemNoticeCode::Posted))
 }
 
 /// To the login page, which then leads back to the form: nobody is logged in.

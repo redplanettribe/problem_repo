@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { CommentThread } from "@/components/comment-thread";
+import { COMMENT_ERRORS, CommentThread } from "@/components/comment-thread";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { OutsideLink } from "@/components/outside-link";
 import { PostDescription } from "@/components/post-description";
@@ -23,6 +23,7 @@ import {
   solutionImageDeletionPath,
   solutionImageFormPath,
 } from "@/lib/api/images";
+import type { CommentNoticeCode } from "@/lib/api/comments";
 import { currentMember } from "@/lib/api/members";
 import type { HiddenPostCode } from "@/lib/api/problems";
 import { solutionReportFormPath } from "@/lib/api/reports";
@@ -53,7 +54,7 @@ const POSTED = "solucion-publicada" satisfies SolutionPageNotice;
 const POSTED_WITH_PROBLEM =
   "solucion-y-problema-publicados" satisfies SolutionPageNotice;
 
-// The line the page says each notice with.
+// The line the page says each notice with, but those of its thread (COMMENT_NOTICES).
 const NOTICES = {
   reporte: "reported",
   [EDITED]: "edited",
@@ -62,7 +63,9 @@ const NOTICES = {
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",
-} as const satisfies OutcomeCopy<SolutionPageNotice>;
+} as const satisfies OutcomeCopy<
+  Exclude<SolutionPageNotice, CommentNoticeCode>
+>;
 
 const HIDDEN_ERRORS = {
   "edicion-oculto": "editHidden",
@@ -74,6 +77,7 @@ const ERRORS = {
   ...ADDRESSING_ERRORS,
   ...VOTE_ERRORS,
   ...HIDDEN_ERRORS,
+  ...COMMENT_ERRORS,
 } as const satisfies OutcomeCopy<SolutionPageError>;
 
 export async function generateMetadata({

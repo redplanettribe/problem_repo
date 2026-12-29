@@ -21,8 +21,8 @@ use uuid::Uuid;
 use super::posts::refuse_hides_in;
 use super::problems::caps_refusing_nothing;
 use super::{
-    LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
-    with_solution,
+    LoggedIn, NewProblem, NewSolution, OnTheSite, TestResponse, block_list_key, logged_in_member,
+    press, with_problem, with_solution,
 };
 
 /// Where the thread of `post` is read.
@@ -47,8 +47,33 @@ pub async fn ana_and_two_posts(pool: &PgPool) -> LoggedIn {
     ana
 }
 
-/// `member` sends the form that writes `text` to `sent_to`, now: the use case, over the adapters
-/// production uses, since no route calls it yet.
+/// `member` sends the form at the end of the thread of `post`, with the fields of `body`.
+pub async fn send_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    post: PostNumber,
+    body: &str,
+) -> TestResponse {
+    press(on, &thread_uri(post), body, Some(&member.cookie)).await
+}
+
+/// `member` sends the form under the **Comment** numbered `answered`, with the fields of `body`.
+pub async fn send_reply_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    answered: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &replies_uri(answered), body, Some(&member.cookie)).await
+}
+
+/// Where the form under the **Comment** numbered `answered` posts.
+pub fn replies_uri(answered: i64) -> String {
+    format!("/api/v1/comments/{answered}/replies")
+}
+
+/// `member` writes `text` to `sent_to`, now: the use case, over the adapters production uses, for a
+/// test about what it answers and not about the page the browser is sent to.
 pub async fn write_comment_as(
     pool: &PgPool,
     member: &LoggedIn,
@@ -83,7 +108,7 @@ pub async fn write_comment_telling(
     .await
 }
 
-/// Whether `member` may write a **Comment** now, as the thread will ask before it shows the form.
+/// Whether `member` may write a **Comment** now, as the thread asks before it shows the form.
 pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
     commenting_state(
         &PgMemberRepository::new(pool, &block_list_key()),

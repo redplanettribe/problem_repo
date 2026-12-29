@@ -13,8 +13,8 @@ use domain::solutions::application::StatementRefusal;
 
 use super::address::{solution_number_path, solution_path};
 use super::outcome_codes::{
-    AddressedProblemCode, AddressingCode, ProblemChoiceCode, SolutionFormCode, SolutionPageError,
-    SolutionPageNotice,
+    AddressedProblemCode, AddressingCode, ProblemChoiceCode, SolutionFormCode, SolutionNoticeCode,
+    SolutionPageError, SolutionPageNotice,
 };
 use crate::http::redirect::{see_other, see_other_with_code, with_code, with_parameter};
 use crate::http::site_pages;
@@ -45,7 +45,7 @@ pub fn log_in_first(number: i64) -> Response {
 pub fn said(number: i64, name: &str) -> Response {
     see_other_with_code(
         &solution_path(number, name),
-        SolutionPageNotice::AddressesAnother,
+        SolutionPageNotice::Post(SolutionNoticeCode::AddressesAnother),
     )
 }
 

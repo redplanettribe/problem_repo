@@ -1,6 +1,6 @@
 //! Writing a **Comment** and a **Reply** (spec #480, "Writing"; stories 12, 13, 14 and 22), on a
 //! freshly migrated Postgres per test: the use case over the adapters production uses, and the
-//! rows it leaves. No route calls it yet, so nothing here goes through the router.
+//! rows it leaves. Where the browser is sent after each is in `comment_forms.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

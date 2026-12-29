@@ -1,5 +1,8 @@
+use domain::problems::{PostKind, PostNumber};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
+
+use crate::problems::post_number;
 
 /// Which page of a thread is asked for. How many **Comments** it holds is not the request's to say.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -8,4 +11,61 @@ pub struct ThreadPageParams {
     /// The 1-based page number; defaults to 1.
     #[param(minimum = 1)]
     pub page: Option<u32>,
+}
+
+/// What the form at the end of a thread posts, to write a **Comment** directly under its **Post**.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CommentForm {
+    /// The **Comment**: 1 to 2,000 characters once cleaned.
+    #[serde(default)]
+    pub text: String,
+    /// The page of the thread the form is on, which a refusal leads back to. Anything but a number
+    /// from 1 is the first, and one past the last is the last.
+    #[serde(default)]
+    pub page: String,
+}
+
+impl CommentForm {
+    /// The page the form says it is on.
+    pub fn page(&self) -> i64 {
+        page_named(&self.page)
+    }
+}
+
+/// What the form under a **Comment** or a **Reply** posts, to write a **Reply**.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ReplyForm {
+    /// The **Reply**, by the rules of a **Comment**.
+    #[serde(default)]
+    pub text: String,
+    /// The **Post** whose thread the form is in, `problem-<number>` or `solution-<number>`, for a
+    /// refusal to lead back to that thread once the **Comment** answered is gone. The **Reply** is
+    /// written on the **Post** of that **Comment** whatever this says.
+    #[serde(default)]
+    pub post: String,
+    /// The page of that thread the form is on, for the same case, read as that of `CommentForm`.
+    #[serde(default)]
+    pub page: String,
+}
+
+impl ReplyForm {
+    /// The **Post** the form names, or `None` when what it names could not be one.
+    pub fn post(&self) -> Option<PostNumber> {
+        let (kind, number) = self.post.split_once('-')?;
+        let kind = [PostKind::Problem, PostKind::Solution]
+            .into_iter()
+            .find(|known| known.name() == kind)?;
+        let number = post_number(number)?;
+        Some(PostNumber { kind, number })
+    }
+
+    /// The page the form says it is on.
+    pub fn page(&self) -> i64 {
+        page_named(&self.page)
+    }
+}
+
+/// The page of a thread that `field` names, or the first when it names none.
+fn page_named(field: &str) -> i64 {
+    post_number(field).unwrap_or(1)
 }

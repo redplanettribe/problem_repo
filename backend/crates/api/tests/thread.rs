@@ -14,9 +14,9 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, comment_edited_at,
-    hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
-    read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
+    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block, comment_edited_at,
+    end_first_day_of, hide_comment_by_command, hide_problem, hide_solution, leave_by_command,
+    logged_in_member, read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
     with_avatar_the_store_lacks, with_comment, with_comments_ago, with_reply,
 };
 
@@ -82,7 +82,10 @@ async fn nobody_and_a_member_read_the_same_thread_oldest_first_with_replies_unde
         );
         assert_eq!(counts_in(&thread), [1, 1, 5]);
         for reader in [&ana, &beto] {
-            assert_eq!(page_of(&pool, post, 1, Some(reader)).await, thread);
+            let mut read = page_of(&pool, post, 1, Some(reader)).await;
+            // Whether they may write is theirs alone, and nothing about the thread.
+            read["commenting"] = Value::Null;
+            assert_eq!(read, thread);
         }
     }
 }
@@ -577,4 +580,68 @@ async fn a_page_that_is_no_page_number_answers_400(pool: PgPool) {
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{page}");
         }
     }
+}
+
+// Whether the reader may write.
+
+/// Whether `reader` may write a **Comment**, as the thread of each **Post** says, the same in both.
+async fn commenting_for(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
+    let [under_the_problem, under_the_solution] = [
+        page_of(pool, PROBLEM, 1, reader).await["commenting"].clone(),
+        page_of(pool, SOLUTION, 1, reader).await["commenting"].clone(),
+    ];
+    assert_eq!(under_the_problem, under_the_solution);
+    under_the_problem
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_says_whether_its_reader_may_write_and_nothing_to_nobody(pool: PgPool) {
+    ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    let open = json!({ "refusal": null, "wait": null });
+
+    assert_eq!(commenting_for(&pool, None).await, Value::Null);
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+
+    // As many as a minute takes, which the thread never says.
+    with_comment(&pool, &beto, PROBLEM, "Uno").await;
+    with_comment(&pool, &beto, PROBLEM, "Dos").await;
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+
+    with_comments_ago(&pool, &beto, PROBLEM, 8, Duration::hours(2)).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "firstDay", "wait": { "hours": 22 } })
+    );
+    assert_eq!(commenting_for(&pool, Some(&carla)).await, open);
+
+    end_first_day_of(&pool, &beto).await;
+    assert_eq!(commenting_for(&pool, Some(&beto)).await, open);
+    with_comments_ago(&pool, &beto, SOLUTION, 40, Duration::hours(2)).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "perDay", "wait": { "hours": 22 } })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_is_closed_for_every_member_by_a_cap_of_the_site_and_for_a_blocked_one_first(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    with_comments_ago(&pool, &ana, PROBLEM, 600, Duration::hours(3)).await;
+    block(&pool, &carla, "spam").await;
+
+    assert_eq!(
+        commenting_for(&pool, Some(&beto)).await,
+        json!({ "refusal": "siteWide", "wait": { "hours": 21 } })
+    );
+    assert_eq!(
+        commenting_for(&pool, Some(&carla)).await,
+        json!({ "refusal": "blocked", "wait": null })
+    );
+    assert_eq!(commenting_for(&pool, None).await, Value::Null);
 }

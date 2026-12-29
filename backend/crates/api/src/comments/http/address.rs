@@ -23,10 +23,18 @@ pub fn comment_fragment(number: i64) -> String {
     format!("#comentario-{number}")
 }
 
+/// The fragment of the form that writes a **Comment**, at the end of every page of a thread.
+pub const COMMENT_FORM: &str = "#comentar";
+
+/// The fragment of the form that answers the **Comment** numbered `number`, right under it.
+pub fn reply_form_fragment(number: i64) -> String {
+    format!("#responder-{number}")
+}
+
 /// The path of the form that writes a **Comment**, at the end of the thread on the page at
 /// `post_page`. A browser carries its fragment along the redirect to the current address.
 pub fn comment_form_path(post_page: &str) -> String {
-    format!("{post_page}#comentar")
+    format!("{post_page}{COMMENT_FORM}")
 }
 
 /// Where a form about the **Comment** numbered `number` leads when nobody may see one with that

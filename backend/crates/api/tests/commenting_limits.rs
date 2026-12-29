@@ -1,6 +1,6 @@
 //! The limits on writing a **Comment** and the repeated one (spec #480, "The limits"; ADR 0019;
 //! stories 18, 21 and 42), on a freshly migrated Postgres per test: the use cases over the adapters
-//! production uses, since no route calls them yet.
+//! production uses. What the routes make of them is in `comment_forms.rs` and `thread.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
