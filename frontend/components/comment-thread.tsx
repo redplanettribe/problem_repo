@@ -5,6 +5,8 @@ import { CommentBody } from "@/components/comment-body";
 import {
   type ClosedBecause,
   closedInWords,
+  LogInToComment,
+  LogInToReply,
   NewCommentForm,
   refusedInThread,
   ReplyForm,
@@ -63,12 +65,13 @@ function numberOf({ number }: Comment): number {
 
 // What closes a form, the first in the order the API judges a Comment: a block, the Post being Hidden,
 // the Comment in `place` being full, and the limits. Null when nothing does. The form at the end is
-// in no place.
+// in no place, and `commenting` is null for nobody logged in.
 function whatCloses(
   { hidden }: ThreadPost,
-  { refusal }: CommentingState,
+  commenting: CommentingState | null,
   place: ThreadPlace | null,
 ): ClosedBecause | null {
+  const refusal = commenting?.refusal ?? null;
   if (refusal === "blocked") return refusal;
   if (hidden) return "hiddenPost";
   if (place !== null && repliesTakenAt(place) === "full") return "full";
@@ -83,8 +86,10 @@ function whatCloses(
  * to everyone but its own Member.
  *
  * "Responder" under each Comment unfolds the form that answers it. A block, a limit and a Comment with
- * 100 Replies put their sentence in the place of each form they close. `query` is the page's, where
- * the API says what became of what was sent.
+ * 100 Replies put their sentence in the place of each form they close. To nobody logged in, the form at
+ * the end is "Entra para comentar" and "Responder" a link, which lead to log in and back; under a
+ * Comment with 100 Replies, where logging in would change nothing, they read its sentence too. `query`
+ * is the page's, where the API says what became of what was sent.
  */
 export async function CommentThread({
   post,
@@ -102,26 +107,28 @@ export async function CommentThread({
   const refused =
     commenting && (await refusedInThread(query, post, answerable));
 
-  // What a form is told, or null when it has no place: to nobody logged in, and under a Hidden Post,
-  // where only a text sent before it was Hidden, and refused for it, still has to come back.
+  // What a form is told, or null when it has no place: under a Hidden Post, where only a text sent
+  // before it was Hidden, and refused for it, still has to come back.
   const formAt = async (answered: number | null, place: ThreadPlace | null) => {
-    if (commenting === null) return null;
     const cameBack = refused?.answered === answered ? refused : null;
     if (post.hidden && cameBack === null) return null;
     const closed = whatCloses(post, commenting, place);
     return {
       post,
       page,
-      closed: closed && (await closedInWords(closed, commenting.wait)),
+      closed: closed && (await closedInWords(closed, commenting?.wait ?? null)),
       refused: cameBack,
     };
   };
   const replyForm = async (number: number, place: ThreadPlace) => {
     if (!answerable.has(number)) return null;
+    if (commenting === null && repliesTakenAt(place) === "open") {
+      return <LogInToReply post={post} number={number} />;
+    }
     const form = await formAt(number, place);
     return form && <ReplyForm number={number} {...form} />;
   };
-  const newCommentForm = await formAt(null, null);
+  const newCommentForm = commenting === null ? null : await formAt(null, null);
 
   return (
     <section
@@ -174,6 +181,7 @@ export async function CommentThread({
         last={thread.totalPages}
         pathOf={(to) => `${threadPath(post, to)}#${THREAD_ANCHOR}`}
       />
+      {commenting === null && <LogInToComment post={post} />}
       {newCommentForm && <NewCommentForm {...newCommentForm} />}
     </section>
   );

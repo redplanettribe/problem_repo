@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { cache, type ReactNode } from "react";
 import { describedBy, FieldError } from "@/components/field-error";
@@ -8,6 +9,8 @@ import {
   type CommentedPost,
   type CommentingState,
   commentPath,
+  logInToCommentPath,
+  logInToReplyPath,
   replyFormAnchor,
   writeCommentPath,
   writeReplyPath,
@@ -199,6 +202,38 @@ export async function ReplyForm({
         />
       </form>
     </details>
+  );
+}
+
+/** "Entra para comentar", in place of the form at the end of the thread for nobody logged in. */
+export async function LogInToComment({ post }: { post: CommentedPost }) {
+  const t = await getTranslations("CommentThread.form");
+  return (
+    <div id={COMMENT_FORM_ANCHOR} className="new-comment">
+      <p className="comment-closed">
+        <Link href={logInToCommentPath(post)}>{t("logIn")}</Link>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * "Responder" for nobody logged in: the way to log in and come back to the Comment or the Reply with
+ * the public `number`.
+ */
+export async function LogInToReply({
+  post,
+  number,
+}: {
+  post: CommentedPost;
+  number: number;
+}) {
+  const t = await getTranslations("CommentThread.form");
+  return (
+    // Not fetched ahead: a page may hold hundreds, and they all lead to the login page.
+    <Link href={logInToReplyPath(post, number)} prefetch={false}>
+      {t("reply")}
+    </Link>
   );
 }
 

@@ -63,6 +63,31 @@ export function writeReplyPath(number: number): string {
   return WRITE_REPLY_PATH.replace("{number}", String(number));
 }
 
+// How the codes of the places a login returns to name each kind of Post.
+const LOGIN_CODE_PREFIXES = {
+  problem: "problema",
+  solution: "solucion",
+} as const satisfies Record<CommentedPost["kind"], string>;
+
+/**
+ * The login page, told to come back to the form at the end of the thread of `post` once logged in:
+ * a destination the API keeps, and the one it sends a logged-out Comment to.
+ */
+export function logInToCommentPath({ kind, number }: CommentedPost): string {
+  return `/entrar?destino=${LOGIN_CODE_PREFIXES[kind]}-${number}-comentar`;
+}
+
+/**
+ * The login page, told to come back to the Comment with the public `answered`, a Reply or not,
+ * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to.
+ */
+export function logInToReplyPath(
+  { kind, number }: CommentedPost,
+  answered: number,
+): string {
+  return `/entrar?destino=${LOGIN_CODE_PREFIXES[kind]}-${number}-comentario-${answered}`;
+}
+
 function postPath(post: CommentedPost): string {
   return post.kind === "problem" ? problemPath(post) : solutionPath(post);
 }

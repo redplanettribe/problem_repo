@@ -76,7 +76,8 @@
 #
 # The threads of Comments, the lines of removed and Hidden ones included, are read logged out from
 # the seed's, tendera having an Avatar for one read, and the address of a Comment is followed into
-# its page. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
+# its page. Two Members of their own log in from "Entra para comentar" and from "Responder", on their
+# first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with `backend comment hide`, and vecina reads her
 # own Hidden ones. The run's first Member writes theirs on the Problem the run posts, before they are
 # Blocked, and those are removed with `backend comment remove` within the same checks.
 #
@@ -977,13 +978,43 @@ open_page "${COMMENTED_SOLUTION}"
     fail "${E2E_PAGE} does not show the block, the thread and the links at its foot in that order"
 pass
 
-check "a Post with no Comments shows its thread, empty, and nobody logged in finds a form in one"
-for page in /problemas/5 /soluciones/3 "${COMMENTED_PROBLEM}"; do
+FULL='Este comentario ya no admite más respuestas'
+
+# The page fetched last says that a Comment is full in place of each "Responder": under it and under each
+# of its 100 Replies.
+expect_full_thread() {
+    [[ "${E2E_BODY}" != *'>Responder<'* ]] || fail "${E2E_PAGE} offers \"Responder\" under a Comment with 100 Replies"
+    [[ "$(grep -o "<p class=\"comment-closed\">${FULL}</p>" <<<"${E2E_BODY}" | wc -l)" == 101 ]] ||
+        fail "${E2E_PAGE} does not show the sentence under the Comment and each of its 100 Replies"
+}
+
+# Every "Responder" on the page fetched last, of the Post whose login codes start with $1, leads to log
+# in and back to the Comment it is under, those being the numbers after it. A Reply under a Hidden
+# Comment, where nobody writes, has none.
+expect_log_in_to_reply() {
+    local code="$1" number
+    shift
+    [[ "$(grep -o '>Responder<' <<<"${E2E_BODY}" | wc -l)" == "$#" ]] || fail "${E2E_PAGE} does not show $# \"Responder\""
+    for number in "$@"; do
+        expect_page "<a href=\"/entrar?destino=${code}-comentario-${number}\">Responder</a>" "\"Responder\" under ${number}, a link to log in"
+    done
+}
+
+check "nobody logged in finds \"Entra para comentar\" in place of the form, on a thread with no Comments too, and \"Responder\" as a link to log in"
+for shown in "/problemas/5 problema-5" "/soluciones/3 solucion-3" "${COMMENTED_PROBLEM} problema-1 1 2 3 4 5 6 11 14" \
+    "${COMMENTED_SOLUTION} solucion-2 15 16 17 18 24"; do
+    read -r page code numbers <<<"${shown}"
     open_page "${page}"
     expect_page '<section class="comment-thread" id="comentarios"' 'thread'
-    [[ "${page}" == "${COMMENTED_PROBLEM}" ]] || expect_page '>0 comentarios</h2>' 'count of no Comments'
-    [[ "${E2E_BODY}" != *'id="comentar"'* && "${E2E_BODY}" != *'>Responder<'* ]] || fail "${E2E_PAGE} shows nobody a form"
+    [[ -n "${numbers}" ]] || expect_page '>0 comentarios</h2>' 'count of no Comments'
+    expect_page "<div id=\"comentar\" class=\"new-comment\"><p class=\"comment-closed\"><a href=\"/entrar?destino=${code}-comentar\">Entra para comentar</a></p></div>" '"Entra para comentar"'
+    [[ "${E2E_BODY}" != *'<textarea'* && "${E2E_BODY}" != *'<details id="responder-'* ]] || fail "${E2E_PAGE} shows nobody a form"
+    # Split into one argument for each number.
+    # shellcheck disable=SC2086
+    expect_log_in_to_reply "${code}" ${numbers}
 done
+open_page /problemas/11
+expect_full_thread
 pass
 
 check "a Comment shows who wrote it, with their Avatar or their letter, its date as a link to it, its last edit and its links"
@@ -1142,6 +1173,69 @@ log_in ciclista@example.test "${BASH_REMATCH[1]}"
 [[ "${E2E_PAGE}" == /soluciones/5-fila-virtual ]] || fail "logging in from the pill landed on ${E2E_PAGE}"
 expect_page 'aria-label="Votar: merece usarse (0 votos)"' 'outlined pill, with no Vote'
 E2E_COOKIES=()
+pass
+
+# Two Members of their own, each logging in twice: the codes sent to them are forgotten in between, since
+# an address is sent one a minute, and at the end, since a client is sent 20 an hour.
+commenter_email="e2e-${run}-comenta@example.test"
+replier_email="e2e-${run}-responde@example.test"
+forget_commenters_codes() {
+    run_sql "DELETE FROM sent_login_codes WHERE address IN ('${commenter_email}', '${replier_email}')" "forgetting the Login codes of the Members who comment"
+}
+
+# Opens $1 and sets E2E_LOGIN to where its "Entra para comentar" leads.
+open_log_in_to_comment() {
+    open_page "$1"
+    [[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\"\>Entra\ para\ comentar\</a\> ]] || fail "$1 shows no link \"Entra para comentar\""
+    E2E_LOGIN="${BASH_REMATCH[1]}"
+}
+
+# Opens $1 and sets E2E_LOGIN to where "Responder" under the Comment $2 leads.
+open_log_in_to_reply() {
+    open_page "$1"
+    look_within "<li id=\"comentario-$2\">" '>Responder</a>' "Comment $2 with its \"Responder\""
+    [[ "${E2E_BODY}" =~ \<a\ href=\"(/entrar[^\"]*)\"\>Responder\</a\> ]] || fail "$1 shows no link \"Responder\" under $2"
+    E2E_LOGIN="${BASH_REMATCH[1]}"
+}
+
+# Logging in landed on $1, the form at the end of a thread, open and empty.
+expect_landed_on_form() {
+    [[ "${E2E_PAGE}" == "$1#comentar" ]] || fail "logging in from \"Entra para comentar\" landed on ${E2E_PAGE}"
+    look_within '<div id="comentar"' '</form>' 'form for a new Comment'
+    read_form text
+    expect_field text ""
+}
+
+# Logging in landed on $1, at the Comment $2, with its form folded under it.
+expect_landed_on_comment() {
+    [[ "${E2E_PAGE}" == "$1#comentario-$2" ]] || fail "logging in from \"Responder\" landed on ${E2E_PAGE}"
+    look_within "<li id=\"comentario-$2\">" '</details>' "Comment $2 with its form"
+    expect_page "<details id=\"responder-$2\" class=\"reply\"><summary>Responder</summary>" 'folded form'
+}
+
+check "a person becomes a Member from \"Entra para comentar\" and lands on the form of that thread, and logs in from a Solution's"
+open_log_in_to_comment "${long_thread}?pagina=2"
+log_in_new_member "${commenter_email}" "e2g_${run}" "${E2E_LOGIN}"
+expect_landed_on_form "${long_thread}"
+E2E_COOKIES=()
+forget_commenters_codes
+open_log_in_to_comment "${COMMENTED_SOLUTION}"
+log_in "${commenter_email}" "${E2E_LOGIN}"
+expect_landed_on_form "${COMMENTED_SOLUTION}"
+E2E_COOKIES=()
+pass
+
+check "a person becomes a Member from \"Responder\" and lands on that Comment, on its page of the thread, and logs in from a Reply under a Solution"
+open_log_in_to_reply "${long_thread}?pagina=2" 48
+log_in_new_member "${replier_email}" "e2h_${run}" "${E2E_LOGIN}"
+expect_landed_on_comment "${long_thread}?pagina=2" 48
+E2E_COOKIES=()
+forget_commenters_codes
+open_log_in_to_reply "${COMMENTED_SOLUTION}" 24
+log_in "${replier_email}" "${E2E_LOGIN}"
+expect_landed_on_comment "${COMMENTED_SOLUTION}" 24
+E2E_COOKIES=()
+forget_commenters_codes
 pass
 
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
@@ -4696,14 +4790,10 @@ expect_reason "El comentario al que respondías ya no está disponible."
 expect_text "Una respuesta tardía ${run}"
 pass
 
-FULL='Este comentario ya no admite más respuestas'
-
 check "a Comment with 100 Replies shows its sentence in place of every \"Responder\" under it, over the text of one refused for it"
 open_page /problemas/11
 full_thread="${E2E_PAGE}"
-[[ "${E2E_BODY}" != *'>Responder<'* ]] || fail "${E2E_PAGE} offers \"Responder\" under a Comment with 100 Replies"
-[[ "$(grep -o "<p class=\"comment-closed\">${FULL}</p>" <<<"${E2E_BODY}" | wc -l)" == 101 ]] ||
-    fail "${E2E_PAGE} does not show the sentence under the Comment and each of its 100 Replies"
+expect_full_thread
 full_comment="$(comments_shown)"
 full_comment="${full_comment%% *}"
 look_within_new_comment

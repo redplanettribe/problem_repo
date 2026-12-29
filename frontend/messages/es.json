@@ -551,6 +551,7 @@
       "hiddenPost": "Mientras esta publicación esté oculta no se puede comentar."
     },
     "form": {
+      "logIn": "Entra para comentar",
       "newLabel": "Escribe un comentario",
       "submit": "Comentar",
       "reply": "Responder",

@@ -1942,7 +1942,9 @@ frontend/
                            just written, and what each form is told: closed or not, and what came
                            back to it; comment-forms.tsx, those forms, plain ones posted to the
                            API: the one at the end of the thread and the one folded under each
-                           Comment, "Responder", with what stands in the place of a closed one,
+                           Comment, "Responder", with what stands in the place of a closed one
+                           and, for nobody logged in, "Entra para comentar" and "Responder" as
+                           links to the login page that land back on the form or the Comment,
                            refusedInThread(), which finds the form a refusal is about, and the
                            copy of the codes that refuse a Comment; comment-count.tsx, how
                            many Comments a Post has, on its card, a link to its thread;
@@ -2044,7 +2046,9 @@ frontend/
                            commentPath(), the address of a Comment that keeps working; THREAD_ANCHOR
                            and commentAnchor(), the ids those name; writeCommentPath() and
                            writeReplyPath(), where the forms of a thread post, and
-                           COMMENT_FORM_ANCHOR and replyFormAnchor(), their ids
+                           COMMENT_FORM_ANCHOR and replyFormAnchor(), their ids;
+                           logInToCommentPath() and logInToReplyPath(), the login pages that
+                           come back to the form and to a Comment
       votes.ts             the Votes API module: votePath(), where the pill of either kind of
                            post posts to cast a Vote or withdraw one, and VotedFrom, the fields
                            that name where it was pressed: `desde`, and of a narrowed or later
