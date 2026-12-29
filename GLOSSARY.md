@@ -45,6 +45,28 @@ _Avoid_: Demo, homepage, website
 A Problem or a Solution, said when a rule holds for both, as being Hidden or Removed does.
 _Avoid_: Item, entry, content, publication, publicación
 
+**Comment**:
+A message a Member writes under a Problem or a Solution, in plain text, for anyone to read; the site calls it "comentario".
+Every Comment hangs under exactly one Post, and a Comment is not itself a Post.
+_Avoid_: Message, thread, discussion, opinion, review, post (as a noun for a Comment)
+
+**Reply**:
+A Comment that answers another Comment on the same Post; the site calls it "respuesta".
+A Reply hangs under a Comment that is not itself a Reply, so answering a Reply adds one more Reply under the same Comment.
+_Avoid_: Answer, response, subcomment, child comment, nested comment
+
+**Mention**:
+A Member named in a Comment by whoever writes it, as `@` and their Username; the site calls it "mención".
+It points at the Member, not at the name, so it follows a change of Username and names nobody once that Member has left the site.
+An `@` before a name no Member has is not a Mention.
+_Avoid_: Tag, ping, reference, etiqueta (a Tag)
+
+**Notification**:
+What tells a Member, on the site and never by email, that another Member mentioned them, replied to their Comment or commented on their Post, or that a Solution addresses their Problem; the site calls it "notificación".
+It is new until the Member marks their Notifications as seen, all at once, and it lasts only while they can read what it points to.
+A Member gets at most one for each Comment, and none for what they did themselves.
+_Avoid_: Notice, aviso (the Privacy notice), alert, update, novedad, message
+
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
 A Member is known publicly by their Username.
@@ -71,6 +93,7 @@ _Avoid_: Photo, picture, attachment, screenshot, file
 **Posted by**:
 The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.
 The Member who posts a Solution is usually not one of the people who made it.
+A Comment is posted by the Member who wrote it, in the same way.
 _Avoid_: Author, owner, creator
 
 **Requesting a Solution**:
@@ -78,22 +101,24 @@ Posting a Problem that has no Solution yet; it is not a separate concept from a 
 _Avoid_: Request (as a noun), ticket
 
 **Vote**:
-A Member's mark that a Problem deserves a Solution, or that a Solution deserves to be used; a Member has at most one Vote on each Problem and each Solution and can withdraw it.
-A Vote does not claim the Member has the Problem themselves or has used the Solution.
-There is no Vote against a Problem or a Solution.
+A Member's mark that a Problem deserves a Solution, that a Solution deserves to be used, or that a Comment deserves to be read; a Member has at most one Vote on each Problem, each Solution and each Comment, their own included, and can withdraw it.
+A Vote does not claim the Member has the Problem themselves, has used the Solution, or agrees with the Comment.
+There is no Vote against a Problem, a Solution or a Comment.
 _Avoid_: Upvote, downvote, like, rating, apoyo
 
 **Report**:
-A message from anyone, Member or not, telling the Operator that a Problem or a Solution should not be on the site; the site calls it "reportar".
+A message from anyone, Member or not, telling the Operator that a Problem, a Solution or a Comment should not be on the site; the site calls it "reportar".
 _Avoid_: Flag, complaint, denuncia (a criminal complaint in Ecuador)
 
 **Hidden**:
 Said of a Problem or Solution that a maintainer has taken out of public view; only the Member who posted it still sees it, and it can be shown again.
+A Comment is Hidden in the same way, and the Replies under it stay in view unless they are Hidden too.
 Distinct from Removed.
 _Avoid_: Deleted, suspended, moderated
 
 **Removed**:
 Said of a Problem or Solution erased from the site for good, by the Member who posted it or by a maintainer; unlike a Hidden one, nothing brings it back.
+A Comment is Removed in the same way, by the Member it is posted by or by a maintainer, and the Replies under it stay.
 The site calls it "eliminar".
 _Avoid_: Deleted, withdrawn, archived, borrado
 
@@ -120,16 +145,19 @@ _Avoid_: Privacy policy, terms, aviso legal
 
 **Posting rules**:
 The page that says, in Spanish, what may not be posted on the site, such as another person's personal data or a photograph of someone recognisable; the site calls it "Normas para publicar".
+They hold for Problems, Solutions and Comments alike, and so also say how Members treat each other.
 A Member reads them and never consents to them, so they are not part of the Privacy notice.
 _Avoid_: Terms, terms of service, community guidelines, code of conduct
 
 **Leaving the site**:
 A Member ending their membership themselves: their Logins, Username, consent and Votes are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
+Their Comments stay without their name too, unless they ask, as they leave, for all of them to be Removed.
+A Mention of them in someone else's Comment no longer names them.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
 **Blocked**:
-Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
+Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, comment, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
 _Avoid_: Banned, suspended, disabled
 
 **Block list**:

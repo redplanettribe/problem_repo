@@ -45,3 +45,25 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
     With one format for both, a list handed to the wrong command would erase posts nobody removed; the **Problems'** list keeps its format, so one saved by an older release still applies.
   - A statement undone or deleted since the backup comes back with it, since nothing records that it went; a maintainer deletes it again.
 - Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402), for a **Solution's** own **Votes**, **Categories** and **Tags** ([ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md)): a removed **Solution's** **Votes** and its links to its **Categories** and **Tags** go in the same transaction as its statements and its **Reports**, and so does the row of each of its **Tags** that no other post, of either kind, carries.
+- Amended 2026-12-28, by [issue #465](https://github.com/redplanettribe/problem_repo/issues/465), for **Comments**, which are removed as the amendments above say of **Posts**, with these differences:
+  - Only the **Member** a **Comment** is posted by removes it, or a maintainer; the **Member** the **Post** is posted by cannot remove another **Member's** **Comment**, since that would be a moderator role.
+    A **Blocked** **Member** may remove their own, and a **Member** may remove their own under a **Post** that is **Hidden**, where an edit is refused as any writing is: an erasure does not wait on what a maintainer decides about someone else's **Post**.
+  - A removed **Comment** that has **Replies** leaves a placeholder in its place, "Comentario eliminado", so that the **Replies**, which are other **Members'** words, stay.
+    The placeholder holds no text, no **Username**, no **Avatar** and no date, and carries no form of its own; **Members** can still write **Replies** under it, up to the cap of [ADR 0029](0029-a-reply-hangs-under-a-comment-and-a-comments-address-redirects-into-its-posts-page.md).
+    It takes a place on its page of the thread, is not counted among the **Comments** the lists show, and goes in the transaction that removes its last **Reply**.
+    A **Comment** with no **Replies**, and any **Reply**, leaves nothing on the page.
+  - The **Comment's** **Votes** and **Reports** go in the removal's transaction, and its stored address answers the plain `404` even while the placeholder stands; each **Reply** under it keeps its own address.
+  - The record holds the **Comment's** number, its **Post**, when it was posted, when it was removed and who posted it, the last cleared once the longest cap on commenting can no longer read it.
+    A **Comment's** number comes from a sequence and would not be reused anyway; the record is kept for the caps and so that removals can be applied again after a restored backup.
+  - The removal is confirmed on a page that says it cannot be undone and counts the **Replies** that stay and the **Votes** that go.
+  - An edit overwrites, at any time, and is marked "editado" with the date of the last one; a **Reply** that arrived before the edit changes nothing and is marked in no way, so a reader has only the two dates to compare.
+- Amended 2026-12-28, by [issue #469](https://github.com/redplanettribe/problem_repo/issues/469), for a **Comment** a maintainer hides or removes:
+  - A maintainer's removal, with `backend comment remove`, does what its **Member's** does, placeholder included, and its record also holds the reason category; `--with-replies` removes the **Replies** too.
+    Removing a **Hidden** **Comment** keeps the date and reason category of the hide and nothing else.
+  - Who posted it is cleared from the record 24 hours after the **Comment** was written, the longest window a cap on commenting looks back ([ADR 0019](0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+    A **Comment** erased with its **Post** leaves the same record, so that it keeps counting too.
+  - A **Hidden** **Comment** is seen only by the **Member** it is posted by, in its place and marked "Oculto"; they may remove it and not edit it.
+    To everyone else, one with **Replies** in view is the line "Este comentario no está disponible", with no text, **Username**, **Avatar**, date or form, and one without leaves nothing; it is not counted in the lists, and its stored address answers the plain `404`.
+  - Nobody writes a **Reply** under a **Hidden** **Comment** until it is shown again or removed, unlike under a removed one: it is under review, and its conversation waits with it.
+  - Hiding leaves the **Replies**, which are other **Members'** words, unless the maintainer gives `--with-replies`; `unhide --with-replies` shows again only the **Replies** hidden together with the **Comment**, and never one hidden for its own reason.
+  - The removals of **Comments** are a list of their own around a restore, `backend comment removals` and `backend comment reapply-removals`, and each of its lines starts with the word `comment`.
