@@ -242,7 +242,7 @@ impl CommentRepository for PgCommentRepository<'_> {
 /// No stronger, so a row that only names the Member may be stored meanwhile: a maintainer
 /// removing a **Post** locks it, then stores a record naming its poster, who may be writing a
 /// **Comment** under it, and each would wait for the other.
-async fn lock_member(
+pub async fn lock_member(
     transaction: &mut PgConnection,
     member_id: MemberId,
 ) -> Result<bool, sqlx::Error> {

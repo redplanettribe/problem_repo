@@ -250,12 +250,12 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
 /// maintainer runs on someone who abuses the site. What it was given is read before it
 /// connects, so an unknown reason or a date it cannot read changes nothing.
 ///
-/// With `--hide-posts` it also hides every **Problem** and every **Solution** the Member
-/// posted, in the same transaction.
+/// With `--hide-posts` it also hides every **Problem**, every **Solution** and every **Comment**
+/// the Member posted, in the same transaction.
 ///
 /// The log line, written by `api::block_by_username`, is its output: the Member's id, the reason,
-/// when the block lapses and, with `--hide-posts`, how many posts of each kind it hid, never the
-/// name.
+/// when the block lapses and, with `--hide-posts`, how many **Problems**, **Solutions** and
+/// **Comments** it hid, never the name.
 async fn member_block(username: &str, reason: &str, options: &[&str]) -> anyhow::Result<()> {
     let read = |until| MemberToBlock::read(username, reason, until);
     let member = match options {

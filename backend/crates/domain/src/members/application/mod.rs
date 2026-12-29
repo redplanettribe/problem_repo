@@ -49,8 +49,8 @@ pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
 pub use log_out::log_out;
 pub use may_write::may_write;
 pub use ports::{
-    AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
-    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, PostsHidden,
+    AvatarReplaced, AvatarRepository, ErasedMember, HiddenWithBlock, LoginAttemptRepository,
+    LoginCodeSender, MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender,
     RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 pub use reapply_leave::reapply_leave;

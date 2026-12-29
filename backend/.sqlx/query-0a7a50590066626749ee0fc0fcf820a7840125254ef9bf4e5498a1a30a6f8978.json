@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM solutions\n         WHERE posted_by = $1 OR id IN (SELECT solution_id FROM comments WHERE posted_by = $1)\n         ORDER BY number FOR NO KEY UPDATE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a7a50590066626749ee0fc0fcf820a7840125254ef9bf4e5498a1a30a6f8978"
+}

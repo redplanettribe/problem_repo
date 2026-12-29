@@ -108,7 +108,11 @@ pub async fn hide_of(
 /// Makes the database refuse every hide of a **Post** of `kind` from now on, for a test about what
 /// a write that fails halfway leaves.
 pub async fn refuse_hides(pool: &PgPool, kind: PostKind) {
-    let table = table_of(kind);
+    refuse_hides_in(pool, table_of(kind)).await;
+}
+
+/// Makes the database refuse every hide written to `table` from now on.
+pub(super) async fn refuse_hides_in(pool: &PgPool, table: &str) {
     let trigger = format!(
         "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON {table}
          FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()"

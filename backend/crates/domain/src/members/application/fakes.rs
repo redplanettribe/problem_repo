@@ -6,8 +6,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::ports::{
-    AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
-    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, PostsHidden,
+    AvatarReplaced, AvatarRepository, ErasedMember, HiddenWithBlock, LoginAttemptRepository,
+    LoginCodeSender, MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender,
     RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
@@ -410,6 +410,7 @@ pub struct InMemoryMembers {
     blocks: RefCell<Vec<(EmailAddress, Block)>>,
     listed_blocks: RefCell<Vec<(EmailAddress, Block)>>,
     posts: RefCell<Vec<(PostKind, MemberId, Option<Hiding>)>>,
+    comments: RefCell<Vec<(MemberId, Option<Hiding>)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
     departures: RefCell<Vec<Departure>>,
@@ -505,6 +506,18 @@ impl InMemoryMembers {
     /// they were kept.
     pub fn posts(&self) -> Vec<(PostKind, MemberId, Option<Hiding>)> {
         self.posts.borrow().clone()
+    }
+
+    /// Keeps a **Comment** by `member_id`, **Hidden** with `hiding` or shown.
+    pub fn with_comment(self, member_id: MemberId, hiding: Option<Hiding>) -> Self {
+        self.comments.borrow_mut().push((member_id, hiding));
+        self
+    }
+
+    /// Who posted each **Comment** kept and what hid it, if anything, in the order they were
+    /// kept.
+    pub fn comments(&self) -> Vec<(MemberId, Option<Hiding>)> {
+        self.comments.borrow().clone()
     }
 
     /// Keeps `block` on the block list for the **Login** `address`, as when someone left the
@@ -823,13 +836,14 @@ impl MemberRepository for InMemoryMembers {
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<PostsHidden>, RepositoryError> {
+    ) -> Result<Option<HiddenWithBlock>, RepositoryError> {
         if !self.block(member_id, block).await? {
             return Ok(None);
         }
-        let mut hidden = PostsHidden {
+        let mut hidden = HiddenWithBlock {
             problems: 0,
             solutions: 0,
+            comments: 0,
         };
         for (kind, _, kept) in self
             .posts
@@ -842,6 +856,15 @@ impl MemberRepository for InMemoryMembers {
                 PostKind::Problem => hidden.problems += 1,
                 PostKind::Solution => hidden.solutions += 1,
             }
+        }
+        for (_, kept) in self
+            .comments
+            .borrow_mut()
+            .iter_mut()
+            .filter(|(posted_by, kept)| *posted_by == member_id && kept.is_none())
+        {
+            *kept = Some(hiding.clone());
+            hidden.comments += 1;
         }
         Ok(Some(hidden))
     }

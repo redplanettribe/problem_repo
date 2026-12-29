@@ -140,14 +140,16 @@ pub trait LoginAttemptRepository {
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
 }
 
-/// How many of a **Member's** posts were hidden with their block, of each kind; one already
+/// How much of what a **Member** posted was hidden with their block; what was already
 /// **Hidden** is not counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PostsHidden {
+pub struct HiddenWithBlock {
     /// How many **Problems**.
     pub problems: u64,
     /// How many **Solutions**.
     pub solutions: u64,
+    /// How many **Comments**, **Replies** included.
+    pub comments: u64,
 }
 
 /// What became of storing a new **Member**.
@@ -272,9 +274,10 @@ pub trait MemberRepository {
     async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
 
     /// Records `block` as [`Self::block`] does and, in the same step, `hiding` on every
-    /// **Problem** and every **Solution** the **Member** `member_id` posted that is not
-    /// **Hidden** yet; one already Hidden keeps what was recorded then. What the Member said
-    /// that other people's Solutions address stays. Answers how many posts it hid, or `None`
+    /// **Problem**, every **Solution** and every **Comment** the **Member** `member_id` posted
+    /// that is not **Hidden** yet; one already Hidden keeps what was recorded then. What the
+    /// Member said that other people's Solutions address stays, and so do the **Replies** other
+    /// Members wrote under their Comments. Answers how many of each it hid, or `None`
     /// when the Member has no Login, and then nothing changes. Either all of it happens or
     /// none of it.
     async fn block_hiding_posts(
@@ -282,7 +285,7 @@ pub trait MemberRepository {
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<PostsHidden>, RepositoryError>;
+    ) -> Result<Option<HiddenWithBlock>, RepositoryError>;
 
     /// Clears the block of every **Login** of the **Member** `member_id`, and answers
     /// whether one of them was **Blocked**, lapsed or not.

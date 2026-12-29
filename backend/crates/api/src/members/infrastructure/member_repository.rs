@@ -1,6 +1,6 @@
 use domain::members::application::{
-    AvatarReplaced, AvatarRepository, ErasedMember, MemberCreation, MemberRepository, NotSet,
-    PostsHidden, RepositoryError,
+    AvatarReplaced, AvatarRepository, ErasedMember, HiddenWithBlock, MemberCreation,
+    MemberRepository, NotSet, RepositoryError,
 };
 use domain::members::{
     AvatarKey, Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
@@ -15,6 +15,7 @@ use super::member_erasure::{erase_member, erase_member_again};
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
 use super::{EMAIL_ISSUER, failed};
+use crate::comments::{hide_comments_of, lock_member, lock_posts_of};
 use crate::images::{UploadKind, judge_upload, log_upload};
 
 /// The constraints that refuse a new **Member**: a **Username** whose folded form is a
@@ -189,13 +190,25 @@ impl MemberRepository for PgMemberRepository<'_> {
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<PostsHidden>, RepositoryError> {
+    ) -> Result<Option<HiddenWithBlock>, RepositoryError> {
         let block_and_hide = async {
             let mut transaction = self.pool.begin().await?;
-            if !block_logins(&mut *transaction, member_id, block).await? {
+            // The Member, the Posts, then the Comments: the order of every write on Comments
+            // (spec #480). A Comment they are storing now is waited for and hidden with the rest,
+            // and so is a leave, which then leaves nobody to block.
+            if !lock_member(&mut transaction, member_id).await?
+                || !block_logins(&mut *transaction, member_id, block).await?
+            {
                 return Ok(None);
             }
-            let hidden = hide_posts_of(&mut transaction, member_id, hiding).await?;
+            lock_posts_of(&mut transaction, member_id).await?;
+            let (problems, solutions) = hide_posts_of(&mut transaction, member_id, hiding).await?;
+            let comments = hide_comments_of(&mut transaction, member_id, hiding).await?;
+            let hidden = HiddenWithBlock {
+                problems,
+                solutions,
+                comments,
+            };
             transaction.commit().await?;
             Ok(Some(hidden))
         };
@@ -350,7 +363,7 @@ async fn block_logins(
 }
 
 /// Records `hiding` on every **Problem** and every **Solution** the **Member** `member_id`
-/// posted that is not **Hidden** yet, and answers how many. It writes `problems` and
+/// posted that is not **Hidden** yet, and answers how many of each. It writes `problems` and
 /// `solutions` directly, as erasing a Member does `problems`, so that the block and the hides
 /// are one transaction (spec #202). The Problems go first: a write that locks posts of both
 /// kinds locks the Problem before the Solution.
@@ -358,7 +371,7 @@ async fn hide_posts_of(
     connection: &mut PgConnection,
     member_id: MemberId,
     hiding: &Hiding,
-) -> Result<PostsHidden, sqlx::Error> {
+) -> Result<(u64, u64), sqlx::Error> {
     let problems = sqlx::query!(
         "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
          WHERE posted_by = $1 AND hidden_at IS NULL",
@@ -379,10 +392,7 @@ async fn hide_posts_of(
     )
     .execute(&mut *connection)
     .await?;
-    Ok(PostsHidden {
-        problems: problems.rows_affected(),
-        solutions: solutions.rows_affected(),
-    })
+    Ok((problems.rows_affected(), solutions.rows_affected()))
 }
 
 /// Takes the email **Login** `address` of the new **Member** off the block list, and when its

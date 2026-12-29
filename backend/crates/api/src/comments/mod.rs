@@ -6,7 +6,8 @@
 //! with their read models, and no use case.
 //!
 //! A maintainer hides one, shows it again and removes one with the `backend comment` commands of
-//! `operator`.
+//! `operator`. Blocking a **Member** with `--hide-posts` hides all of theirs, in the transaction of
+//! the Members feature, through what is re-exported here.
 //!
 //! Writing one is the adapter of the `domain` crate's `CommentRepository` port. No route calls
 //! it yet: writing opens to **Members** once the **Privacy notice** they consent to covers
@@ -24,6 +25,7 @@ pub use http::{
     solution_routes, thread_page_path,
 };
 pub use infrastructure::PgCommentRepository;
+pub(crate) use infrastructure::{hide_comments_of, lock_member, lock_posts_of};
 pub use operator::{
     CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide, UnreadableCommentCommand,
     hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,

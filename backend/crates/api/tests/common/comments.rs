@@ -18,6 +18,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use super::posts::refuse_hides_in;
 use super::problems::caps_refusing_nothing;
 use super::{
     LoggedIn, NewProblem, NewSolution, block_list_key, logged_in_member, with_problem,
@@ -322,6 +323,12 @@ pub async fn comment_records(pool: &PgPool) -> Vec<CommentRecordRow> {
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+/// Makes the database refuse every hide of a **Comment** from now on, for a test about what a write
+/// that fails halfway leaves.
+pub async fn refuse_comment_hides(pool: &PgPool) {
+    refuse_hides_in(pool, "comments").await;
 }
 
 /// Makes the database refuse every **Comment** from now on, by a check that no text passes, for a

@@ -1,0 +1,70 @@
+//! Hiding every **Comment** of a **Member** at once, within the transaction that blocks them
+//! (ADR 0020), which the Members feature owns.
+
+use domain::members::MemberId;
+use domain::problems::Hiding;
+use sqlx::PgConnection;
+
+/// Locks every **Post** that the **Member** `member_id` posted or wrote a **Comment** under,
+/// **Hidden** or not, until the transaction ends: what [`hide_comments_of`] needs locked before it,
+/// with the Member's own **Posts**, which the caller hides in between.
+///
+/// All at once, the **Problems** before the **Solutions** and each by ascending number, so that two
+/// blocks at the same moment never wait for each other. The caller holds the lock on the Member, so
+/// that no **Comment** of theirs is stored under another **Post** meanwhile.
+pub async fn lock_posts_of(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<(), sqlx::Error> {
+    // As strong as the hide of a Post takes, since a lock made stronger later is one more to wait for.
+    sqlx::query!(
+        "SELECT FROM problems
+         WHERE posted_by = $1 OR id IN (SELECT problem_id FROM comments WHERE posted_by = $1)
+         ORDER BY number FOR NO KEY UPDATE",
+        member_id.as_uuid(),
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "SELECT FROM solutions
+         WHERE posted_by = $1 OR id IN (SELECT solution_id FROM comments WHERE posted_by = $1)
+         ORDER BY number FOR NO KEY UPDATE",
+        member_id.as_uuid(),
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
+}
+
+/// Records `hiding` on every **Comment** and **Reply** the **Member** `member_id` wrote that is not
+/// **Hidden** yet, and answers how many. The caller holds the locks on the Member and, by
+/// [`lock_posts_of`], on the **Posts**.
+///
+/// Each is **Hidden** for itself, a **Reply** under their own **Comment** too, so each is shown again
+/// by its own number. The **Replies** of other **Members** stay as they are.
+pub async fn hide_comments_of(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+    hiding: &Hiding,
+) -> Result<u64, sqlx::Error> {
+    // By ascending number, the order of every write on Comments (spec #480), which an UPDATE by
+    // itself does not promise.
+    let numbers = sqlx::query_scalar!(
+        "SELECT number FROM comments WHERE posted_by = $1 AND hidden_at IS NULL
+         ORDER BY number FOR UPDATE",
+        member_id.as_uuid(),
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    let hidden = sqlx::query!(
+        "UPDATE comments SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
+         WHERE number = ANY($1)",
+        &numbers,
+        hiding.hidden_at(),
+        hiding.reason().name(),
+        hiding.note(),
+    )
+    .execute(transaction)
+    .await?;
+    Ok(hidden.rows_affected())
+}

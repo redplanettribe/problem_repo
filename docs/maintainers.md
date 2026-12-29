@@ -62,7 +62,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem** and every **Solution**](#a-report-about-a-tag) and refuses it from then on |
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
-| `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
+| `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted, their **Comments** included |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems** and on **Solutions** |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
@@ -156,7 +156,7 @@ Choose by what is wrong:
 - **The Solution itself breaks the Posting rules**, in its name, its description or where its links lead: [hide it](#hiding-a-solution), which meets [the legal clock](#moderation), and [remove it](#a-request-to-remove-a-solution) when the data in it has to be erased.
 - **The Solution is fine but does not address the Problem**: [take it off that Problem](#a-report-about-a-solution-on-the-wrong-problem) and leave both posts.
 - **Its Repository is not open source**: [see below](#a-repository-that-is-not-open-source).
-- **It is one of many by the same Member**: [block them](#blocking-a-member) with `--hide-posts`, which hides their **Solutions** too.
+- **It is one of many by the same Member**: [block them](#blocking-a-member) with `--hide-posts`, which hides their **Solutions** and their **Comments** too.
 
 ### A Repository that is not open source
 
@@ -492,15 +492,17 @@ It is recorded on every **Login** the **Member** has, and lasts a year, or until
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** and every **Solution** the **Member** posted, with the block's reason and no note.
-A post already **Hidden** keeps its own reason, note and time.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem**, every **Solution** and every **Comment** the **Member** posted, their **Replies** included, with the block's reason and no note.
+What is already **Hidden** keeps its own reason, note and time.
+The **Replies** other **Members** wrote under those **Comments** stay in view, under the line "Este comentario no está disponible"; the **Blocked** **Member** still sees their own **Comments**, marked "Oculto".
 Either the block and every hide are recorded, or nothing is.
-A post the **Member** was sending at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
+A post or a **Comment** the **Member** was sending at that very moment may still land shown, since the site may have checked for a block just before: hide it by its number.
 What the **Member** said that other people's **Solutions** address stays.
-Unblocking shows none of them again: unhide each [**Problem**](#hiding-a-problem) and each [**Solution**](#hiding-a-solution) that deserves it, by its number.
+Unblocking shows none of them again: unhide each [**Problem**](#hiding-a-problem), each [**Solution**](#hiding-a-solution) and each [**Comment**](#hiding-a-comment) that deserves it, by its number.
+Each of their **Replies** needs its own number too, since `backend comment unhide --with-replies` does not show one the block hid.
 Without `--hide-posts`, everything they posted stays visible.
 
-The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** and how many **Solutions** it hid, as `problems_hidden` and `solutions_hidden`; a post already **Hidden** is not counted.
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems**, **Solutions** and **Comments** it hid, as `problems_hidden`, `solutions_hidden` and `comments_hidden`; what was already **Hidden** is not counted.
 A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report**, remove what they posted, undo what they said a **Solution** addresses and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:
