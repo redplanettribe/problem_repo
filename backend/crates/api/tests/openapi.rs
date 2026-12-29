@@ -112,6 +112,32 @@ fn the_document_describes_every_endpoint() {
     );
 }
 
+/// Until the **Privacy notice** covers **Comments**, whoever sent one would have agreed to nothing
+/// about it, so no route may take one, however it is called (spec #480, "The two pull requests").
+#[test]
+fn no_route_writes_edits_or_removes_a_comment() {
+    let document = document();
+    let paths = document["paths"].as_object().unwrap().iter();
+    let operations = paths.flat_map(|(path, item)| {
+        let methods = item.as_object().unwrap().iter();
+        methods.map(move |(method, operation)| (path.as_str(), method.as_str(), operation))
+    });
+
+    let about_comments: Vec<_> = operations
+        .filter(|(path, method, operation)| {
+            let form = &operation["requestBody"]["content"];
+            let named = format!("{path} {} {form}", operation["operationId"]).to_lowercase();
+            *method != "get" && (named.contains("comment") || named.contains("repl"))
+        })
+        .map(|(path, method, _)| (method, path))
+        .collect();
+
+    assert_eq!(
+        about_comments,
+        [("post", "/api/v1/comments/{number}/reports")]
+    );
+}
+
 #[test]
 fn the_document_names_the_session_cookie_as_a_security_scheme() {
     let document = document();

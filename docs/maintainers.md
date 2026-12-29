@@ -74,6 +74,9 @@ It is never a **Problem's** **Category**, which only its poster chooses and no c
 A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem**, the **Solution** or the **Comment** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
+No **Member** can write a **Comment** yet: that opens once the **Privacy notice** covers **Comments** ([spec #480](https://github.com/redplanettribe/problem_repo/issues/480)).
+What this page says of them is what the commands already do, for the day they are written.
+
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
 
 ### A request to remove a Problem
@@ -120,7 +123,7 @@ The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many **Votes**, statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -173,15 +176,6 @@ So a **Report** that a **Solution** is not open source is checked by hand:
    The licence the site shows stays the one stored when it was posted: nothing updates it, and the **Repository** cannot be edited.
    To correct it, the **Solution** has to be removed and posted again.
 
-### A Report about a Comment
-
-Anyone reports a **Comment**, a **Reply** included, as they report a **Post**, and the caps count the **Reports** about both together.
-The email, "Reporte del comentario <n>", gives the **Comment's** number, its address, the **Post** it is under and the command that hides it, `backend comment hide`, with the number and the reason of the **Report** already in it.
-It does not quote the **Comment**: open the address to read it, and check the reason before you run the command, since it is the one the person picked.
-
-Then [hide it](#hiding-a-comment), or [remove it](#a-request-to-remove-a-comment), as the **Report** asks for.
-Removing it deletes its **Reports**, so read them first when they are still needed.
-
 ### A Report about a Solution on the wrong Problem
 
 Any **Member** may say that a **Solution** addresses a **Problem**, and only they may undo it, so a maintainer takes back a wrong or abusive statement, or one made by somebody who has left the site:
@@ -197,6 +191,15 @@ The log line holds the two numbers, and never who said it.
 The command exits with a failure that says so when no **Solution** has the number or it does not address that **Problem**, and then changes nothing; a number it cannot read is refused before it connects to the database.
 Nothing stops a **Member** from saying it again: [block](#blocking-a-member) whoever keeps doing it.
 A database backup restored later brings back the statements deleted after it was taken: run the command again for each.
+
+### A Report about a Comment
+
+Anyone reports a **Comment**, a **Reply** included, as they report a **Post**, and the caps count the **Reports** about both together.
+The email, "Reporte del comentario <n>", gives the **Comment's** number, its address, the **Post** it is under and the command that hides it, `backend comment hide`, with the number and the reason of the **Report** already in it.
+It does not quote the **Comment**: open the address to read it, and check the reason before you run the command, since it is the one the person picked.
+
+Then [hide it](#hiding-a-comment), or [remove it](#a-request-to-remove-a-comment), as the **Report** asks for.
+Removing it deletes its **Reports**, so read them first when they are still needed.
 
 ### A Report about one Image
 
