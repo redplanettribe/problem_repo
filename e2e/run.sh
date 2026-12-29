@@ -83,7 +83,9 @@
 # the thread or with `backend comment remove` within the same checks. Three more are written in the
 # `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, one that
 # a Blocked Member may not edit and removes, and one under somebody else's Hidden Solution, which
-# they remove from the list of their own Comments. They then accept the Privacy notice in force from
+# they remove from the list of their own Comments. Before the block, their consent is moved back to an
+# older Privacy notice, to read the threads of the Problem and the Solution they posted, and they
+# accept the one in force; Blocked, and on an older consent again, they accept it once more, from
 # the page that asks for it. vecina's list is read, and nothing removed from it.
 #
 # The Privacy notice and the Posting rules are read logged out, for what they say of Comments.
@@ -5134,6 +5136,57 @@ run_sql "DELETE FROM removed_comments USING members
          WHERE posted_by = members.id AND username = '${username}'" "forgetting the Comments of the run's Member"
 pass
 
+# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
+# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
+# container, as a Member who consented before a material change to the notice would hold it.
+move_consent() {
+    local moved
+    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
+        fail "moving the consent of ${username} failed in the prod-db container"
+    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
+}
+
+# The page fetched last, of a Post its reader posted, asks them to accept the Privacy notice in force in
+# place of the form at the end of the thread, and has no form under any Comment.
+expect_consent_asked_first() {
+    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="responder-'* && "${E2E_BODY}" != *'action="/api/v1/comments/'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
+        fail "${E2E_PAGE} shows a form to a Member on an older consent"
+    expect_page '<div id="comentar" class="new-comment"><p class="comment-closed">Cambiamos el Aviso de privacidad. Para comentar, primero <a href="/privacidad/aceptar">acepta el aviso vigente</a>.</p>' 'sentence in place of the form at the end'
+}
+
+check "a Member on an older consent finds no form in the thread of their own Problem and Solution, but the way to accept the Privacy notice and every \"Eliminar\", is sent there by a form left open, and finds the forms again once they accept"
+open_page "${problem}"
+look_within_new_comment
+read_form text
+fill text "Con el aviso anterior ${run}"
+move_consent -1
+press
+expect_location '^/privacidad/aceptar$'
+open_page "${problem}"
+[[ "${E2E_PAGE}" == "${problem}" ]] || fail "${problem} sent its poster, on an older consent, to ${E2E_PAGE}"
+expect_consent_asked_first
+[[ "${E2E_BODY}" != *"Con el aviso anterior ${run}"* ]] || fail "${problem} shows a Comment sent on an older consent"
+expect_page "<li id=\"comentario-${comment}\">" "Comment ${comment}"
+expect_page "<a href=\"${problem}/comentarios/${comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${comment}"
+expect_page "<a href=\"${problem}/eliminar\">Eliminar</a>" '"Eliminar" of the Problem'
+open_page "${solution_page}"
+[[ "${E2E_PAGE}" == "${solution_page}" ]] || fail "${solution_page} sent its poster, on an older consent, to ${E2E_PAGE}"
+expect_consent_asked_first
+expect_page "<a href=\"${solution_page}/eliminar\">Eliminar</a>" '"Eliminar" of the Solution'
+open_page /privacidad/aceptar
+read_form accepts_privacy_notice
+tick accepts_privacy_notice
+press
+expect_location '^/$'
+open_page "${solution_page}"
+look_within_new_comment
+open_page "${problem}"
+look_within_reply_form "${comment}" folded
+open_page "${problem}"
+look_within_new_comment
+pass
+
 check "a Blocked Member's press of a pill on the list is refused, and the list says so"
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
@@ -5224,17 +5277,6 @@ expect_page 'role="alert">No puedes editar: tu acceso para publicar, comentar y 
 expect_page '>Hola</textarea>' 'text refused'
 [[ "${E2E_BODY}" != *'action="/api/v1/comments/'* ]] || fail "${E2E_PAGE} shows the form"
 pass
-
-# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
-# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
-# container, as a Member who consented before a material change to the notice would hold it.
-move_consent() {
-    local moved
-    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
-        fail "moving the consent of ${username} failed in the prod-db container"
-    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
-}
 
 # The page fetched last is the list of the run's Member, just after a removal.
 expect_removed_from_the_list() {

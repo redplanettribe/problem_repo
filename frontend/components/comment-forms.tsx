@@ -15,6 +15,7 @@ import {
   writeCommentPath,
   writeReplyPath,
 } from "@/lib/api/comments";
+import { RECONSENT_PAGE } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
 import { answeredCommentIn, earlierCommentIn } from "@/lib/outcome-parameters";
@@ -109,6 +110,7 @@ export async function closedInWords(
   const t = await getTranslations("CommentThread.closed");
   return t.rich(closed, {
     wait: await waitInWords(wait),
+    accept: (chunks: ReactNode) => <Link href={RECONSENT_PAGE}>{chunks}</Link>,
     email: OPERATOR_EMAIL,
     contact: (chunks: ReactNode) => (
       <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>

@@ -26,7 +26,7 @@ use crate::app::AppState;
 use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageRequest};
-use crate::members::{CurrentMember, PgMemberRepository};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::{self, post_number};
 use crate::solutions;
 
@@ -810,5 +810,5 @@ async fn may_comment(state: &AppState, member: &Member) -> Result<CommentingStat
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let comments = PgCommentRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    Ok(application::commenting_state(&members, &comments, member, now).await?)
+    Ok(application::commenting_state(&members, &comments, member, CONSENT_VERSION, now).await?)
 }

@@ -2186,11 +2186,11 @@ export interface components {
             slug: string;
         };
         /**
-         * @description Why a **Comment** would be refused now, whatever it says and wherever it goes: a block before any
-         *     cap, and a cap of the whole site before the **Member's**.
+         * @description Why a **Comment** would be refused now, whatever it says and wherever it goes: an older consent
+         *     before a block, a block before any cap, and a cap of the whole site before the **Member's**.
          * @enum {string}
          */
-        CommentingRefusal: "blocked" | "siteWide" | "firstDay" | "perDay";
+        CommentingRefusal: "consentNotCurrent" | "blocked" | "siteWide" | "firstDay" | "perDay";
         /**
          * @description Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
          *     write. Both fields are null when they may. The cap by the minute is judged only when one is sent,

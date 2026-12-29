@@ -1757,7 +1757,13 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
     // Not the cap by the minute, which only sending one meets.
     assert_eq!(
         schemas["CommentingRefusal"]["enum"],
-        json!(["blocked", "siteWide", "firstDay", "perDay"])
+        json!([
+            "consentNotCurrent",
+            "blocked",
+            "siteWide",
+            "firstDay",
+            "perDay"
+        ])
     );
     assert_eq!(
         schemas["Comment"]["required"],

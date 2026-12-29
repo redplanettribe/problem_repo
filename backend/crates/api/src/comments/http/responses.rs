@@ -66,6 +66,9 @@ impl From<CommentingState> for CommentingStateResponse {
             CommentingState::Open | CommentingState::CapReached(CapReached::PerMinute(_)) => {
                 (None, None)
             }
+            CommentingState::ConsentNotCurrent => {
+                (Some(CommentingRefusalResponse::ConsentNotCurrent), None)
+            }
             CommentingState::Blocked => (Some(CommentingRefusalResponse::Blocked), None),
             CommentingState::CapReached(CapReached::SiteWide(wait)) => {
                 (Some(CommentingRefusalResponse::SiteWide), Some(wait))
@@ -84,13 +87,16 @@ impl From<CommentingState> for CommentingStateResponse {
     }
 }
 
-/// Why a **Comment** would be refused now, whatever it says and wherever it goes: a block before any
-/// cap, and a cap of the whole site before the **Member's**.
+/// Why a **Comment** would be refused now, whatever it says and wherever it goes: an older consent
+/// before a block, a block before any cap, and a cap of the whole site before the **Member's**.
 // Named `CommentingRefusal` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = CommentingRefusal)]
 pub enum CommentingRefusalResponse {
+    /// The **Member's** consent is to an older **Privacy notice**: they must accept the one in force
+    /// first.
+    ConsentNotCurrent,
     /// The **Member** is **Blocked**, and may write to the **Operator** if they think it a mistake.
     Blocked,
     /// The whole site took 200 in the last hour or 600 in the last day: commenting is closed for

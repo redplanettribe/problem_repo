@@ -5395,8 +5395,9 @@
       },
       "CommentingRefusal": {
         "type": "string",
-        "description": "Why a **Comment** would be refused now, whatever it says and wherever it goes: a block before any\ncap, and a cap of the whole site before the **Member's**.",
+        "description": "Why a **Comment** would be refused now, whatever it says and wherever it goes: an older consent\nbefore a block, a block before any cap, and a cap of the whole site before the **Member's**.",
         "enum": [
+          "consentNotCurrent",
           "blocked",
           "siteWide",
           "firstDay",

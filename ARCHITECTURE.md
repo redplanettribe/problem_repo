@@ -141,8 +141,9 @@ crates/domain/src/
                            caps, and while it or its Post is Hidden; the same text writes nothing
                            (CommentEdited); and its unit tests
       commenting_state.rs  commenting_state: whether a Member may write now, which the read
-                           of a thread answers for its forms (CommentingState): Blocked, or the
-                           cap of COMMENT_FORM_CAPS reached with its wait; and its unit tests
+                           of a thread answers for its forms (CommentingState): on an older
+                           consent, Blocked, or the cap of COMMENT_FORM_CAPS reached with its
+                           wait; and its unit tests
       remove_comment.rs    remove_comment: a Member removes their own Comment, Blocked or not, on
                            an older consent, Hidden and under a Hidden Post, or a maintainer any,
                            its Replies staying; and remove_comment_with_replies, a maintainer's
@@ -2017,8 +2018,9 @@ frontend/
                            just written, edited or removed, and what each form is told: closed or not, and what came
                            back to it; comment-forms.tsx, those forms, plain ones posted to the
                            API: the one at the end of the thread and the one folded under each
-                           Comment, "Responder", with what stands in the place of a closed one
-                           and, for nobody logged in, "Entra para comentar" and "Responder" as
+                           Comment, "Responder", with what stands in the place of a closed one,
+                           the one at the end alone on an older consent, which links to the
+                           re-consent page, and, for nobody logged in, "Entra para comentar" and "Responder" as
                            links to the login page that land back on the form or the Comment,
                            refusedInThread(), which finds the form a refusal is about, and the
                            copy of the codes that refuse a Comment; comment-edit-form.tsx, the
@@ -2462,6 +2464,7 @@ A use case may need the ports of two features: `post_problem` and `edit_problem`
 A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 `proposing_state`, which the read of a **Problem's** **Solutions** asks for the **Member** reading, does the same with the cap on checks, as `check_repository` does; a posting cap reached does not close the block, since the **Repository** may be a **Solution** already, nor does the cap on statements, since it may not: only both do, until the first opens.
 `commenting_state`, which the read of a thread asks for a **Member**, does the same for a **Comment**, leaving out the cap by the minute, which is judged only when one is sent.
+It judges the **Member's** consent too, before the block, as `write_comment` does, since the page of a **Post** opens on an older one to whoever posted it: the thread then asks them to accept the **Privacy notice** in force in place of the form at its end, with a link to `/privacidad/aceptar`, and offers no form under any **Comment**, while reading, "Editar", "Eliminar" and "Reportar" stay.
 `solution_posting_state`, which the pages that start from a **Repository** read through `GET /api/v1/solutions/posting`, tells the posting cap and the cap on checks apart, since the second closes the first step alone.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:

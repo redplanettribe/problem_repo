@@ -114,6 +114,7 @@ pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> Commenting
         &PgMemberRepository::new(pool, &block_list_key()),
         &PgCommentRepository::new(pool),
         &member.member,
+        CONSENT_VERSION,
         OffsetDateTime::now_utc(),
     )
     .await

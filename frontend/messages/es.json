@@ -547,6 +547,7 @@
       "openAgain": "Cuando lo enviaste no se podía publicar, pero ahora sí: vuelve a enviarlo."
     },
     "closed": {
+      "consentNotCurrent": "Cambiamos el Aviso de privacidad. Para comentar, primero <accept>acepta el aviso vigente</accept>.",
       "blocked": "No puedes comentar: tu acceso para publicar y comentar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
       "siteWide": "En este momento no se pueden escribir comentarios. Inténtalo más tarde.",
       "firstDay": "En tu primer día puedes escribir 10 comentarios. Podrás escribir otro en {wait}.",

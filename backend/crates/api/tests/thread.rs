@@ -14,7 +14,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block, end_first_day_of,
+    LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block,
+    consent_to_the_notice_in_force, consent_to_the_older_notice, end_first_day_of,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
     read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
     with_avatar_the_store_lacks, with_comment, with_comment_edited_at, with_comments_ago,
@@ -684,4 +685,26 @@ async fn the_thread_is_closed_for_every_member_by_a_cap_of_the_site_and_for_a_bl
         json!({ "refusal": "blocked", "wait": null })
     );
     assert_eq!(commenting_for(&pool, None).await, Value::Null);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_tells_a_member_on_an_older_consent_so_until_they_accept(pool: PgPool) {
+    // She posted both Posts, whose pages she still reads on an older consent.
+    let ana = ana_and_two_posts(&pool).await;
+    with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let before = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+
+    consent_to_the_older_notice(&pool, &ana).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&ana)).await,
+        json!({ "refusal": "consentNotCurrent", "wait": null })
+    );
+    let meanwhile = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    assert_eq!(meanwhile["comments"], before["comments"]);
+
+    consent_to_the_notice_in_force(&pool, &ana).await;
+    assert_eq!(
+        commenting_for(&pool, Some(&ana)).await,
+        json!({ "refusal": null, "wait": null })
+    );
 }
