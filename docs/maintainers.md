@@ -150,7 +150,7 @@ A database backup restored later brings back the **Comments** removed after it w
 
 ### A Report about a Solution
 
-The email of a **Report** and `backend report list` say whether it is about a **Problem** or a **Solution**, and the two are numbered apart, so check the kind before using the number.
+The email of a **Report** and `backend report list` say whether it is about a **Problem**, a **Solution** or a **Comment**, and the three are numbered apart, so check the kind before using the number.
 Choose by what is wrong:
 
 - **The Solution itself breaks the Posting rules**, in its name, its description or where its links lead: [hide it](#hiding-a-solution), which meets [the legal clock](#moderation), and [remove it](#a-request-to-remove-a-solution) when the data in it has to be erased.
@@ -199,7 +199,7 @@ A database backup restored later brings back the statements deleted after it was
 
 ### A Report about one Image
 
-A **Report** is about a **Problem** or a **Solution**, and there is no way to report one **Image** or to hide one: a person who reports a post because of one of its **Images** says which in the text.
+A **Report** is about a **Problem**, a **Solution** or a **Comment**, and there is no way to report one **Image** or to hide one: a person who reports a post because of one of its **Images** says which in the text.
 When the post itself is fine, erase that **Image** and leave the rest.
 The steps are written for a **Problem**; a **Solution** takes the same ones, with `backend solution hide` and `backend solution unhide`:
 
@@ -403,7 +403,7 @@ The site cannot use one today, so it is a change to make and not a setting:
 
 ### Hiding a Problem
 
-A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows; one about a **Solution**, by [hiding the **Solution**](#hiding-a-solution).
+A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows; one about a **Solution**, by [hiding the **Solution**](#hiding-a-solution), and one about a **Comment**, by [hiding the **Comment**](#hiding-a-comment).
 A **Report** of personal data runs against [the legal clock](#moderation).
 Run this in the production container:
 

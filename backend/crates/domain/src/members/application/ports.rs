@@ -390,7 +390,8 @@ pub enum OperatorEmail {
     Report {
         report: Report,
         /// Its addresses are absolute, so the Operator opens them from their mail program.
-        reported: Reported,
+        /// Boxed, as it is much larger than what the other emails carry.
+        reported: Box<Reported>,
         /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,

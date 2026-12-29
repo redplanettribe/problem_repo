@@ -3,9 +3,9 @@ use std::fmt::Write as _;
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::infrastructure::{ReportReadModel, received_since};
-use super::post_page::post_page_path;
 use crate::comments::comment_path;
 use crate::operator_arguments::{NotADate, date_given};
+use crate::problems::post_path;
 
 /// The day `backend report list --since <date>` lists **Reports** from, read from `since`,
 /// a date written as `YYYY-MM-DD`. The command reads it before it connects to anything.
@@ -52,7 +52,7 @@ pub async fn list_reports(pool: &sqlx::PgPool, since: Date) -> Result<String, Li
 /// One **Report** as the list prints it.
 fn listed(report: &ReportReadModel) -> String {
     // A number says what it names only beside its kind: each is numbered apart.
-    let post_page = post_page_path(report.post, &report.title);
+    let post_page = post_path(report.post, &report.title);
     let (kind, number, address) = match report.comment {
         Some(number) => ("Comment", number, comment_path(&post_page, number)),
         None => (report.post.kind.term(), report.post.number, post_page),

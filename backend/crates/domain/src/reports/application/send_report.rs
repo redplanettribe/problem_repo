@@ -42,9 +42,10 @@ pub enum SendReportError {
 /// the **Operator**, unless the same client reported the same post, or the same **Comment**,
 /// within [`REPEAT_WINDOW`].
 ///
-/// The caps count stored **Reports**, whatever each is about, in rolling windows (spec #202). A client over one of [`ReportCap::PER_CLIENT`] is refused. Once the site is over
-/// one of [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that
-/// fills a cap is emailed with a warning, so the Operator hears of it once.
+/// The caps count stored **Reports**, whatever each is about, in rolling windows (spec #202).
+/// A client over one of [`ReportCap::PER_CLIENT`] is refused. Once the site is over one of
+/// [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that fills a cap
+/// is emailed with a warning, so the Operator hears of it once.
 ///
 /// The **Report** is stored whether or not the email goes out: the sender has logged why it
 /// did not, and the Report stays where the Operator can read it later.
@@ -88,7 +89,7 @@ pub async fn send_report<R: ReportRepository, O: OperatorEmailSender>(
     };
     let email = OperatorEmail::Report {
         report,
-        reported: reported.clone(),
+        reported: Box::new(reported.clone()),
         fills_site_cap,
     };
     // A failed email fails nothing: the Report is kept, and the person is thanked.
@@ -217,7 +218,7 @@ mod tests {
     fn the_report_filling(cap: Option<ReportCap>) -> OperatorEmail {
         OperatorEmail::Report {
             report: Report::new(problem(1), SPAM, CLIENT.to_owned(), NOW).unwrap(),
-            reported: reported(1),
+            reported: Box::new(reported(1)),
             fills_site_cap: cap,
         }
     }
@@ -275,7 +276,7 @@ mod tests {
             operator.told(),
             [OperatorEmail::Report {
                 report: Report::new(problem(1), SPAM, CLIENT.to_owned(), NOW).unwrap(),
-                reported: reported(1),
+                reported: Box::new(reported(1)),
                 fills_site_cap: None,
             }]
         );
@@ -555,7 +556,7 @@ mod tests {
             operator.told(),
             [OperatorEmail::Report {
                 report,
-                reported: solution,
+                reported: Box::new(solution),
                 fills_site_cap: None,
             }]
         );
@@ -626,7 +627,7 @@ mod tests {
             operator.told(),
             [OperatorEmail::Report {
                 report,
-                reported: comment,
+                reported: Box::new(comment),
                 fills_site_cap: None,
             }]
         );

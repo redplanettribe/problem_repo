@@ -292,7 +292,7 @@ mod tests {
         let report = Report::new(reported.subject(), typed, client, received_at);
         OperatorEmail::Report {
             report: report.unwrap(),
-            reported,
+            reported: Box::new(reported),
             fills_site_cap: None,
         }
     }

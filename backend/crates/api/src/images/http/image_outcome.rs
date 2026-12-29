@@ -22,11 +22,11 @@ use crate::http::redirect::{see_other, see_other_with_code, with_code, with_para
 use crate::http::wait::wait_in_query;
 use crate::problems::{
     HiddenPostCode, ProblemEditPageError, ProblemFormCode, ProblemPageError, ProblemPageNotice,
-    problem_number_path, problem_path,
+    post_path, problem_number_path,
 };
 use crate::solutions::{
     SolutionEditPageError, SolutionFormCode, SolutionPageError, SolutionPageNotice,
-    solution_number_path, solution_path,
+    solution_number_path,
 };
 
 /// The page of the post an **Image** hangs from, at its address as stored.
@@ -39,13 +39,9 @@ pub struct PostPage {
 impl PostPage {
     /// The page of `post`, whose title, or name for a **Solution**, is `title` as stored.
     pub fn new(post: PostNumber, title: &str) -> Self {
-        let path = match post.kind {
-            PostKind::Problem => problem_path(post.number, title),
-            PostKind::Solution => solution_path(post.number, title),
-        };
         Self {
             kind: post.kind,
-            path,
+            path: post_path(post, title),
         }
     }
 

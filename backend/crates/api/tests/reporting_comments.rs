@@ -213,6 +213,19 @@ async fn the_way_back_is_the_page_that_holds_the_comment_for_who_reports_it(pool
 // Which Comments may be reported.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_in_view_under_a_hidden_comment_is_reported(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let reply = with_reply(&pool, &ana, comment, "Dos").await;
+    hide_comment_by_command(&pool, comment).await.unwrap();
+
+    let response = report(&Site::new(&pool), reply, SPAM).await;
+
+    assert_received(&response, PROBLEM_PAGE, reply);
+    assert_eq!(listed(&pool).await, [format!("Comment {reply}")]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn one_nobody_may_see_is_answered_as_a_number_never_given_even_to_its_own_member(
     pool: PgPool,
 ) {

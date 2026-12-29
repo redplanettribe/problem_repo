@@ -22,9 +22,8 @@ use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::redirect::see_other;
 use crate::members::CurrentMember;
-use crate::problems::{self, post_number, problem_path};
+use crate::problems::{self, post_number, post_path, problem_path};
 use crate::reports::infrastructure::PgReportRepository;
-use crate::reports::post_page::post_page_path;
 use crate::solutions::{self, solution_path};
 
 /// The outcome codes the feature's pages can receive, which no route returns: they travel in a
@@ -139,9 +138,9 @@ async fn send_report(
 /// emailing it to them, then sends the browser back to the Solution's page.
 ///
 /// The form, its rules, its caps and its answers are those of a Report about a Problem, and the
-/// Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in a day from one client,
-/// and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
-/// emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
+/// Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in
+/// a day from one client, and the whole site's 30 in an hour and 100 in a day, past which a Report
+/// is stored and not emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
 /// `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
 /// is answered to the Solution's page with an `aviso` of `SolutionPageNotice`, and so is one that fills the
 /// honeypot, which is discarded, and a second one of the same Solution from the same client
@@ -294,7 +293,7 @@ async fn send_comment_report(
     // The thread is paged for whoever reads it, so the way back is worked out for this Member.
     let reader = member.map(|CurrentMember(member)| member.id());
     let page = seen.page_for(&state.pool, reader).await?;
-    let post_page = post_page_path(seen.comment.post, &seen.post_title);
+    let post_page = post_path(seen.comment.post, &seen.post_title);
     let address = comment_path(&post_page, number);
     let subject = Subject {
         reported: Reported::Comment(ReportedComment {

@@ -135,6 +135,15 @@ async fn post_id(pool: &PgPool, post: PostNumber) -> PostId {
     }
 }
 
+/// Makes the database refuse every **Report** from now on, by a check that none passes, for a test
+/// about what a write that fails says.
+pub async fn refuse_reports(pool: &PgPool) {
+    sqlx::query("ALTER TABLE reports ADD CONSTRAINT refuse_reports CHECK (false) NOT VALID")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 /// Inserts the row of a **Report** about every **Problem** given for `reason`, whether or not it
 /// is one of the four, and answers what the database said: for the test of the schema's rule about
 /// reasons, which the entity holds before the database does.

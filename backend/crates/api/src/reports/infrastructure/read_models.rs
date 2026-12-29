@@ -11,8 +11,8 @@ pub struct ReportReadModel {
     pub comment: Option<i64>,
     /// The post it is about, or the one its **Comment** is under.
     pub post: PostNumber,
-    /// That post's title: the **Problem's** title or the **Solution's** name, which the slug of its address is
-    /// derived from.
+    /// That post's title: the **Problem's** title or the **Solution's** name, which the slug of its
+    /// address is derived from.
     pub title: String,
     /// The reason's name, as the form posts it.
     pub reason: String,

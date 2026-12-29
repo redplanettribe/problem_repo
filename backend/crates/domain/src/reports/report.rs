@@ -3,8 +3,8 @@ use time::{Duration, OffsetDateTime};
 use crate::members::EmailAddress;
 use crate::reports::ReportSubject;
 
-/// Why a person tells the **Operator** a post or a **Comment** should not be on the site: one of four fixed
-/// reasons, the same four a maintainer gives when making one **Hidden** (spec #202).
+/// Why a person tells the **Operator** a post or a **Comment** should not be on the site: one
+/// of four fixed reasons, the same four a maintainer gives when making one **Hidden** (spec #202).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReportReason {
     /// "Contiene datos personales míos o de otra persona": the one reason with a legal clock.

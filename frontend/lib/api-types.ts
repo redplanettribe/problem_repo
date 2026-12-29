@@ -1713,9 +1713,9 @@ export interface paths {
          * Tells the Operator that a Solution should not be on the site, by storing a Report and
          *     emailing it to them, then sends the browser back to the Solution's page.
          * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
-         *     Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in a day from one client,
-         *     and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
-         *     emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
+         *     Reports about both kinds, and those about Comments, are counted together: 3 in an hour and 10 in
+         *     a day from one client, and the whole site's 30 in an hour and 100 in a day, past which a Report
+         *     is stored and not emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
          *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
          *     is answered to the Solution's page with an `aviso` of `SolutionPageNotice`, and so is one that fills the
          *     honeypot, which is discarded, and a second one of the same Solution from the same client

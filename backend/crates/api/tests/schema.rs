@@ -3276,6 +3276,27 @@ async fn the_release_before_comments_reports_a_post_of_either_kind_as_before(poo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_comments_cannot_list_reports_when_one_is_about_a_comment(pool: PgPool) {
+    // The risk the maintainer accepted on 2026-12-28 (spec #480, "Rollback"): that release reads
+    // the number as never null, so one row without it fails the list of its whole period.
+    a_problem_and_a_solution_with_comments(&pool).await;
+
+    let numbers: Vec<Option<i64>> = sqlx::query_scalar(
+        "SELECT COALESCE(problems.number, solutions.number)
+         FROM reports
+         LEFT JOIN problems ON problems.id = reports.problem_id
+         LEFT JOIN solutions ON solutions.id = reports.solution_id
+         WHERE reports.received_at >= now() - interval '1 day'
+         ORDER BY reports.received_at, reports.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(numbers, [None, None]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_comments_removes_a_problem_and_its_comments_go_with_it(pool: PgPool) {
     a_problem_and_a_solution_with_comments(&pool).await;
     add_report(&pool, Some(PROBLEM), None).await.unwrap();
