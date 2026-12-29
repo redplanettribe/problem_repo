@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT setval('comments_number_seq', $1)\n                 FROM comments_number_seq\n                 WHERE $1 > CASE WHEN is_called THEN last_value ELSE last_value - 1 END",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "setval",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f3ad6c0bbb8bce8acf513dd872cb5fc22af6f0997999a10c66d9fd945fe091c2"
+}

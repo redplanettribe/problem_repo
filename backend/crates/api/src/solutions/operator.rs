@@ -10,8 +10,8 @@ use super::infrastructure::PgSolutionRepository;
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::{
-    ListRemovalsError, PgPostRepository, RemovalsReapplied, UnreadableRemoval, post_number,
-    read_removals, removals_since, removed, write_removals,
+    ListRemovalsError, PgPostRepository, RemovalsOf, RemovalsReapplied, UnreadableRemoval,
+    post_number, read_removals, removals_since, removed, write_removals,
 };
 
 /// What `backend solution remove` or `backend solution stop-addressing` was given cannot be read.
@@ -237,7 +237,7 @@ pub async fn list_solution_removals(
             tracing::error!(%error, "cannot read the removals");
             ListRemovalsError
         })?;
-    write_removals(PostKind::Solution, &removals).map_err(|error| {
+    write_removals(RemovalsOf::Posts(PostKind::Solution), &removals).map_err(|error| {
         tracing::error!(%error, "cannot write when a Solution was removed");
         ListRemovalsError
     })
@@ -276,7 +276,7 @@ pub async fn reapply_solution_removals(
     pool: &PgPool,
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplySolutionRemovalsError> {
-    let removals = read_removals(PostKind::Solution, removals)
+    let removals = read_removals(RemovalsOf::Posts(PostKind::Solution), removals)
         .map_err(|UnreadableRemoval(line)| ReapplySolutionRemovalsError::UnreadableLine(line))?;
     let removed_again = application::reapply_removals(&PgSolutionRepository::new(pool), &removals)
         .await

@@ -55,8 +55,8 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend comment hide --number <n> --reason <reason> [--note <text>] [--with-replies]` | [Hides a **Comment**](#hiding-a-comment), and its **Replies** when asked |
 | `backend comment unhide --number <n> [--with-replies]` | Shows a **Hidden** **Comment** again, and the **Replies** **Hidden** together with it when asked |
 | `backend comment remove --number <n> --reason <reason> [--with-replies]` | [Removes a **Comment**](#a-request-to-remove-a-comment), and its **Replies** when asked; it cannot be taken back |
-| `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
-| `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
+| `backend comment removals --since <date>`, `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day: the **Comments**, the **Problems** and the **Solutions**, a list for each |
+| `backend comment reapply-removals`, `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads its own list and removes what it names again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** or its **Solution** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many, the **Images** of **Problems** and of **Solutions** also apart |
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem** and every **Solution**](#a-report-about-a-tag) and refuses it from then on |
@@ -142,12 +142,12 @@ It removes any **Comment**, **Hidden** or shown, **posted by** a **Member** or b
   It adds nothing for a **Reply**, which has none under it.
 
 What stays of each one removed is a record with no text: the number, its **Post**, when it was written, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide.
-The record names the **Member** it was posted by only when it was written less than 24 hours before, so that it still counts toward their caps on commenting.
+The record names the **Member** it was posted by only when it was written less than 24 hours before, so that it still counts toward their caps on commenting; the hourly cleanup clears that 24 hours after it was written, and leaving the site clears it at once.
 
 The log line holds the number, the reason, how many **Replies** and **Reports** went and whether the line stays in its place, never a text or a name.
 The command exits with a failure that says so when no **Comment** has the number or it is already **Removed**, even while the line stands in its place, and then changes nothing; to remove a **Reply** left under that line, give the **Reply's** own number.
 A number or a reason it cannot read is refused before it connects to the database.
-A database backup restored later brings back the **Comments** removed after it was taken: run the command again for each, but for those that went with a **Post**, which [the restore](#restoring-a-database-backup) removes again with it.
+A database backup restored later brings back the **Comments** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
 ### A Report about a Solution
 
@@ -629,10 +629,11 @@ Record the request in the Operator's log with the date received, the right asked
 
 ## Restoring a database backup
 
-A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem** and **Solution** removed after it was taken, as it was before it was removed.
+A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem**, **Solution** and **Comment** removed after it was taken, as it was before it was removed.
 Restoring it must bring back neither ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md), [ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), so every leave and every removal is applied again afterwards.
 The restored database cannot say which those are: its own records of departures and removals are as old as the backup.
-The lists are therefore saved from the database that is about to be replaced, one of departures and one of removals for each kind of post: save all three, restore, apply the leaves again, then apply the removals again, then reconcile the pictures.
+Four lists are therefore saved from the database that is about to be replaced, and applied again to the restored one in this order: the departures, the removals of **Comments**, those of **Problems** and those of **Solutions**.
+Save all four, restore, apply the leaves again, then the three lists of removals, then reconcile the pictures.
 The pictures are not in the backup: they live in the bucket, which a restore does not touch ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), so the restored rows and the stored objects no longer agree until step 9.
 
 Every command below runs in the production container, like the one above.
@@ -648,19 +649,20 @@ Every command below runs in the production container, like the one above.
    The logs share that output, so check that every line of the file is an id and a time and remove any that is not.
    A Member who leaves between this step and the restore is not in the list, and the restore brings them back.
    An empty output means nobody left in the last 8 days, and then steps 5 and 6 have nothing to do.
-2. Save the two removals lists, from the day the backup was taken or any day before it:
+2. Save the three removals lists, from the day the backup was taken or any day before it:
 
    ```sh
+   backend comment removals --since <YYYY-MM-DD>
    backend problem removals --since <YYYY-MM-DD>
    backend solution removals --since <YYYY-MM-DD>
    ```
 
-   The first prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason.
-   The second prints the same for the **Solutions**, each line starting with the word `solution`, so that neither list can be applied as the other.
+   The second prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason.
+   The third prints the same for the **Solutions**, each line starting with the word `solution`, and the first for the **Comments**, those that went with their **Post** included, each line starting with the word `comment`, so that none of the lists can be applied as another.
    They log nothing when they succeed, so the output is the list alone; copy each to a file of its own, as for the departures.
    The records of removals are never deleted, so a day before the backup only lists more: a removal the backup already holds is skipped in step 7.
    The lists hold no **Member** and no text.
-   A **Problem** or a **Solution** removed between this step and the restore is not in its list, and the restore brings it back: remove it again with `backend problem remove` or `backend solution remove`.
+   A **Problem**, a **Solution** or a **Comment** removed between this step and the restore is not in its list, and the restore brings it back: remove it again with `backend problem remove`, `backend solution remove` or `backend comment remove`.
 3. Restore the backup in Sevalla.
    A restore replaces all the data, so whoever became a Member after the backup is gone and logs in as a new person.
 4. If a migration was deployed after the backup was taken, the restored schema is older than the release, and the next commands refuse to run against it.
@@ -673,25 +675,29 @@ Every command below runs in the production container, like the one above.
 
    Where no file can be brought into the container, run it without the redirection, paste the list and end the input with Ctrl-D.
    Each Member in the list whom the backup brought back is erased as leaving erased them, a **Login** the backup holds as **Blocked** joining the block list again, and each departure the backup did not hold is recorded again with the time the Member left.
+   Their **Comments** stay, **posted by** nobody, as leaving left them.
    The log line says how many departures were listed and how many Members were erased again.
    A line that is not an id and a time stops the command before it changes anything, and the error names the line.
    Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.
 6. Run step 5 a second time and check that it reports no Member erased again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
-7. Apply the removals again, after the leaves, so that no record written again names a **Member** who left:
+7. Apply the removals again, after the leaves, so that no record written again names a **Member** who left, the **Comments'** first:
 
    ```sh
+   backend comment reapply-removals < comment-removals.txt
    backend problem reapply-removals < problem-removals.txt
    backend solution reapply-removals < solution-removals.txt
    ```
 
-   Each is fed as step 5 is, Ctrl-D included, and refuses the other's list.
-   First it keeps every number up to the highest listed taken, so a new post cannot be given a **Removed** one's number.
-   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with the **Comments** under it, its **Votes**, its **Reports** and the statements that **Solutions** address it, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
+   Each is fed as step 5 is, Ctrl-D included, and refuses the others' lists.
+   The **Comments** go before the posts because removing a post again erases every **Comment** still under it, with the date and the reason of the post's removal: one removed by itself before its post would lose its own.
+   First each command keeps every number up to the highest listed taken, so a new post or **Comment** cannot be given a **Removed** one's number.
+   Then each listed **Comment** the backup brought back is erased again, as `backend comment remove` erases one: with its text and its **Reports**, and with "Comentario eliminado" in its place while a **Reply** stays under it.
+   Each listed **Problem** is erased again, as `backend problem remove` erases one, with the **Comments** under it, its **Votes**, its **Reports** and the statements that **Solutions** address it, and each record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
    Each listed **Solution** is erased again the same way, as `backend solution remove` erases one.
-   Each log line says how many removals were listed and how many posts were removed again.
+   Each log line says how many removals were listed and how many posts or **Comments** were removed again.
    A line it cannot read stops the command before it changes anything, and the error names the line.
-8. Run step 7 a second time and check that neither command reports a post removed again.
+8. Run step 7 a second time and check that none of the commands reports anything removed again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
 9. Reconcile the pictures with the store, last, once the leaves and the removals have dropped their rows again:
 
@@ -713,13 +719,13 @@ What this cannot repair:
   Write the departures list by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
   List no leave older than 8 days: the backup already holds it, and its departure, which has forgotten the id, would be recorded a second time.
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
-  Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove` or `backend solution remove` each one the Operator knows of, such as those answering an emailed request.
+  Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove`, `backend solution remove` or `backend comment remove` each one the Operator knows of, such as those answering an emailed request.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.
   Keeping backups longer means lengthening that window first.
-- A **Problem** or a **Solution** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
-  Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` or `backend solution remove` then answers that no post has its number rather than that it is already **Removed**.
-- A **Problem** or a **Solution** posted after the backup and never removed is lost with the restore, and its number can be given again.
+- A **Problem**, a **Solution** or a **Comment** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
+  Its number stays taken, but it no longer counts toward its poster's caps, and `backend problem remove`, `backend solution remove` or `backend comment remove` then answers that nothing has its number rather than that it is already **Removed**.
+- A **Problem**, a **Solution** or a **Comment** posted after the backup and never removed is lost with the restore, and its number can be given again.
 - A statement that a **Solution** addresses a **Problem**, undone by its **Member** or deleted by a maintainer since the backup, returns with it, and no list names it: delete it again with `backend solution stop-addressing` when the Operator knows of it.
 - A picture uploaded after the backup is lost: an **Image** added since, and an **Avatar** set since, whose **Member** is shown with the **Avatar** the backup holds when its object is still stored, and with none otherwise.
   Its object has no row any more, and the hourly cleanup deletes it; nothing can bring it back, since the bucket has no backup.
@@ -743,6 +749,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 `backend serve` runs the cleanup when it starts and every hour after.
 Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** and no **Solution** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no post carries" with how many, when there were any.
 Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
+Three steps clear who posted it from the record of every **Removed** **Problem**, **Solution** and **Comment** posted more than 24 hours ago, which no cap counts any more; the records themselves stay.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

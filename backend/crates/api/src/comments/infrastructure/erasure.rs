@@ -10,14 +10,14 @@ use domain::comments::{
     ReplyState, StoredComment,
 };
 use domain::members::MemberId;
-use domain::problems::{Hiding, PostId, PostKind, PostNumber, RemovalRecord};
+use domain::problems::{Hiding, ListedRemoval, PostId, PostKind, PostNumber, RemovalRecord};
 use domain::reports::ReportReason;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::comment_repository::post_columns;
-use crate::problems::stored_hiding;
+use crate::problems::{listed_removal, stored_hiding};
 
 /// A row of `comments`, locked: a **Comment**, a **Reply** or a placeholder, without its text.
 pub struct LockedComment {
@@ -381,7 +381,8 @@ pub async fn removed_by(
 }
 
 /// Whether the **Comment** numbered `number` was **Removed**, whoever removed it, so that a
-/// maintainer's command tells one already removed from a number never given.
+/// maintainer's command tells one already removed from a number never given, and a removal applied
+/// again after a restore skips one already recorded.
 pub async fn removed<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     number: i64,
@@ -392,4 +393,25 @@ pub async fn removed<'e>(
     )
     .fetch_one(executor)
     .await
+}
+
+/// The removal of every **Comment** **Removed** at or after `since`, from the earliest to the latest,
+/// those that went with their **Post** included, as the list of removals carries it. The records are
+/// never deleted, so it reaches as far back as `since` asks.
+pub async fn removals_since(
+    pool: &PgPool,
+    since: OffsetDateTime,
+) -> Result<Vec<ListedRemoval>, sqlx::Error> {
+    let removals = sqlx::query!(
+        "SELECT number, removed_at, removed_reason FROM removed_comments
+         WHERE removed_at >= $1
+         ORDER BY removed_at, number",
+        since,
+    )
+    .fetch_all(pool)
+    .await?;
+    removals
+        .into_iter()
+        .map(|removal| listed_removal(removal.number, removal.removed_at, removal.removed_reason))
+        .collect()
 }

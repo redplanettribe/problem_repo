@@ -27,8 +27,10 @@ pub use cleanup::{CleanUpError, clean_up};
 // The repository is for the tests that write a Comment, and remove one as its Member, since no
 // route does yet.
 pub use comments::{
-    CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide, PgCommentRepository,
-    UnreadableCommentCommand, hide_comment_by_number, remove_comment_by_number,
+    CommentCommandError, CommentRemovals, CommentToHide, CommentToRemove, CommentToUnhide,
+    PgCommentRepository, ReapplyCommentRemovalsError, UnreadableCommentCommand,
+    UnreadableCommentRemovals, comment_removals_since, hide_comment_by_number,
+    list_comment_removals, reapply_comment_removals, remove_comment_by_number,
     unhide_comment_by_number,
 };
 // Which kind of Post a command is about, for `server`, which does not depend on `domain`.

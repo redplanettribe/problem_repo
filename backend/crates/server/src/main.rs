@@ -23,7 +23,8 @@
 //! `unhide`, `remove`, `removals` and `reapply-removals` do for a **Solution** what the `problem`
 //! ones do, and `backend solution stop-addressing` deletes the statement that one addresses a
 //! **Problem** (spec #333), and `backend comment hide`, `unhide` and `remove` hide a **Comment**,
-//! show it again and erase it, with its **Replies** when asked (spec #480).
+//! show it again and erase it, with its **Replies** when asked, and `backend comment removals` and
+//! `reapply-removals` do for the **Comments** what those of the `problem` ones do (spec #480).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -32,13 +33,14 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AddressingToStop, AppState, BlockListKey, CommentToHide, CommentToRemove, CommentToUnhide,
-    Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat, LoginCodeSenderConfig,
-    LoginToUnblock, MIGRATOR, MemberToBlock, PostKind, PostToHide, ProblemToRemove, SenderAdapter,
-    SolutionToRemove, StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username, check_schema,
-    clean_up, hide_comment_by_number, hide_post_by_number, init_logging, leave_by_username,
-    list_departures, list_removals, list_reports, list_solution_removals, merge_tag_by_name,
-    post_number_given, problem_removals_since, reapply_leaves, reapply_removals,
+    AddressingToStop, AppState, BlockListKey, CommentRemovals, CommentToHide, CommentToRemove,
+    CommentToUnhide, Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat,
+    LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, PostKind, PostToHide,
+    ProblemToRemove, SenderAdapter, SolutionToRemove, StoreAdapter, TagToMerge, allow_tag_by_name,
+    block_by_username, check_schema, clean_up, comment_removals_since, hide_comment_by_number,
+    hide_post_by_number, init_logging, leave_by_username, list_comment_removals, list_departures,
+    list_removals, list_reports, list_solution_removals, merge_tag_by_name, post_number_given,
+    problem_removals_since, reapply_comment_removals, reapply_leaves, reapply_removals,
     reapply_solution_removals, reconcile_images, refuse_tag_by_name, remove_avatar_by_username,
     remove_comment_by_number, remove_image_by_key, remove_problem_by_number,
     remove_solution_by_number, remove_votes_by_username, report_list_since, router,
@@ -66,6 +68,7 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |comment hide --number <n> --reason <category> [--note <text>] [--with-replies]\
     |comment unhide --number <n> [--with-replies]\
     |comment remove --number <n> --reason <category> [--with-replies]\
+    |comment removals --since <date>|comment reapply-removals\
     |image remove --key <key>|image reconcile\
     |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
 
@@ -478,6 +481,8 @@ async fn comment(arguments: &[&str]) -> anyhow::Result<()> {
             reason,
             options @ ..,
         ] => comment_remove(number, reason, options).await,
+        ["removals", "--since", since] => comment_removals(since).await,
+        ["reapply-removals"] => comment_reapply_removals().await,
         _ => Err(anyhow!("unknown `comment` command; {USAGE}")),
     }
 }
@@ -552,6 +557,41 @@ async fn comment_remove(number: &str, reason: &str, options: &[&str]) -> anyhow:
     let removed = remove_comment_by_number(&pool, &comment).await;
     pool.close().await;
     removed?;
+    Ok(())
+}
+
+/// Writes the list of removals of **Comments** since the start of the day `since`, in UTC, to
+/// standard output, then exits: what the Operator saves before restoring a database backup,
+/// beside the lists of **Problems** and of **Solutions**, for `backend comment reapply-removals` to
+/// read afterwards. A date it cannot read is refused before it connects.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn comment_removals(since: &str) -> anyhow::Result<()> {
+    let since = comment_removals_since(since)?;
+    let (pool, _) = operator_pool().await?;
+    let removals = list_comment_removals(&pool, since).await;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(removals?.as_bytes())
+        .context("cannot write the list of removals")
+}
+
+/// Applies again every removal of the list of **Comments** on standard input, then exits: what the
+/// Operator runs after restoring a database backup, after re-applying the leaves and before
+/// re-applying the removals of **Problems** and of **Solutions**, whose lists it refuses, as their
+/// commands refuse this one. The whole list is read before it connects, so a line it cannot read
+/// changes nothing.
+///
+/// The log line, written by `api::reapply_comment_removals`, counts: how many removals were listed
+/// and how many **Comments** were erased again.
+async fn comment_reapply_removals() -> anyhow::Result<()> {
+    let removals = std::io::read_to_string(std::io::stdin())
+        .context("cannot read the list of removals from standard input")?;
+    let removals = CommentRemovals::read(&removals)?;
+    let (pool, _) = operator_pool().await?;
+    let reapplied = reapply_comment_removals(&pool, &removals).await;
+    pool.close().await;
+    reapplied?;
     Ok(())
 }
 

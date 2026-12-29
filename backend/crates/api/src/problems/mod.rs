@@ -60,8 +60,8 @@ pub use infrastructure::{
     PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by,
     addressed_by_each, begin_search, by_number, cast_failed, categories, claim_tags, classify,
     count_posted_by_member, delete_unused_tags, earlier_post, image_seen_by, judge_new_problem,
-    lock_visible_problem, removals_since, removed, removed_by, store_problem, store_removal,
-    stored_hiding, words_to_compare,
+    listed_removal, lock_visible_problem, removals_since, removed, removed_by, store_problem,
+    store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToRemove, ReapplyRemovalsError,
@@ -72,7 +72,7 @@ pub use post_operator::{
     PostCommandError, PostToHide, UnreadablePostCommand, hide_post_by_number, post_number_given,
     unhide_post_by_number,
 };
-pub use removal_list::{UnreadableRemoval, read_removals, write_removals};
+pub use removal_list::{RemovalsOf, UnreadableRemoval, read_removals, write_removals};
 pub use tag_operator::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,

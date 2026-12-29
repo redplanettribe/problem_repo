@@ -54,14 +54,14 @@ impl Remover {
 /// A removal as the **Operator's** list of removals carries it, saved before a database
 /// backup is restored so that it can be applied again afterwards (spec #249, ADR 0017): the
 /// number, when it was removed, and the reason when a maintainer removed it. Each kind of post
-/// has a list of its own, so this does not say its kind.
+/// has a list of its own, and so have the **Comments**, so this does not say which it is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListedRemoval {
-    /// The **Removed** post's number.
+    /// The number of the **Removed** post or **Comment**.
     pub number: i64,
     /// When it was removed.
     pub removed_at: OffsetDateTime,
-    /// Why a maintainer removed it; `None` when its poster did.
+    /// Why a maintainer removed it; `None` when the **Member** it was posted by did.
     pub reason: Option<ReportReason>,
 }
 

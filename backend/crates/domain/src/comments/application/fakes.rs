@@ -20,7 +20,7 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::NOW;
 use crate::members::{Member, MemberId};
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapsInForce, Hiding, PostNumber, Remover};
+use crate::problems::{CapsInForce, Hiding, ListedRemoval, PostNumber, Remover};
 use crate::reports::ReportReason;
 
 /// A row of the fake: a **Comment**, a **Reply** or a placeholder.
@@ -68,6 +68,8 @@ pub struct InMemoryComments {
     comments: RefCell<Vec<KeptComment>>,
     /// The records of **Removed** ones.
     records: RefCell<Vec<CommentRemovalRecord>>,
+    /// The highest number kept taken, whether or not a row ever had it.
+    taken_through: Cell<i64>,
     departed: Option<MemberId>,
     failing: Cell<bool>,
 }
@@ -109,6 +111,12 @@ impl InMemoryComments {
             written_at: NOW,
         };
         self.keep(post, hangs_under, state, Some((comment, poster.id())));
+        self
+    }
+
+    /// Stands the record of a **Removed** **Comment**.
+    pub fn with_record(self, record: CommentRemovalRecord) -> Self {
+        self.records.borrow_mut().push(record);
         self
     }
 
@@ -163,6 +171,12 @@ impl InMemoryComments {
         self.records.borrow().clone()
     }
 
+    /// The number the next **Comment** written takes.
+    pub fn next_number(&self) -> i64 {
+        let last = self.comments.borrow().last().map_or(0, |last| last.number);
+        last.max(self.taken_through.get()) + 1
+    }
+
     /// Whether a record still names `member_id` as who posted the **Comment** numbered `number`.
     fn removed_by(&self, number: i64, member_id: MemberId) -> bool {
         let records = self.records.borrow();
@@ -185,8 +199,38 @@ impl InMemoryComments {
         })
     }
 
-    /// Records `number` as **Removed** by `remover` at `removed_at`.
-    fn record(&self, number: i64, remover: Remover, removed_at: OffsetDateTime) {
+    /// Removes the row `kept` as far as `reach` says, for `reason` when a maintainer does.
+    fn erase(
+        &self,
+        kept: &KeptComment,
+        reach: Reach,
+        reason: Option<ReportReason>,
+        removed_at: OffsetDateTime,
+    ) -> Option<RemovedComment> {
+        let rows = self.with_its_replies(kept)?;
+        let removed = rows.reached_from(kept.number, reach);
+        for number in &removed {
+            self.record(*number, reason, removed_at);
+        }
+        let left = rows.after_removing(&removed);
+        let mut comments = self.comments.borrow_mut();
+        comments.retain(|kept| !left.gone.contains(&kept.number));
+        for kept in comments.iter_mut() {
+            if left.placeholder == Some(kept.number) {
+                kept.written = None;
+                kept.hide = None;
+                kept.state = CommentState::Placeholder;
+            }
+        }
+        Some(RemovedComment {
+            replies: removed.len() as u64 - 1,
+            reports: 0,
+            leaves_placeholder: left.placeholder.is_some(),
+        })
+    }
+
+    /// Records `number` as **Removed** at `removed_at`, for `reason` when a maintainer did it.
+    fn record(&self, number: i64, reason: Option<ReportReason>, removed_at: OffsetDateTime) {
         let Some(kept) = self.numbered(number) else {
             return;
         };
@@ -198,7 +242,7 @@ impl InMemoryComments {
             posted_by: written.map(|(_, posted_by)| *posted_by),
             hiding: kept.hide.map(|hide| hide.hiding),
         };
-        let record = CommentRemovalRecord::new(&comment, remover.reason(), removed_at);
+        let record = CommentRemovalRecord::new(&comment, reason, removed_at);
         self.records.borrow_mut().push(record);
     }
 
@@ -209,8 +253,8 @@ impl InMemoryComments {
         state: CommentState,
         written: Option<(NewComment, MemberId)>,
     ) -> i64 {
+        let number = self.next_number();
         let mut comments = self.comments.borrow_mut();
-        let number = comments.last().map_or(0, |last| last.number) + 1;
         comments.push(KeptComment {
             number,
             post,
@@ -392,28 +436,50 @@ impl CommentRepository for InMemoryComments {
         if kept.state == CommentState::Placeholder || !theirs {
             return Ok(CommentRemoving::NoComment);
         }
-        let Some(rows) = self.with_its_replies(&kept) else {
-            return Ok(CommentRemoving::NoComment);
-        };
-        let removed = rows.reached_from(number, reach);
-        for number in &removed {
-            self.record(*number, remover, removed_at);
+        let removed = self.erase(&kept, reach, remover.reason(), removed_at);
+        Ok(removed.map_or(CommentRemoving::NoComment, CommentRemoving::Removed))
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
         }
-        let left = rows.after_removing(&removed);
-        let mut comments = self.comments.borrow_mut();
-        comments.retain(|kept| !left.gone.contains(&kept.number));
-        for kept in comments.iter_mut() {
-            if left.placeholder == Some(kept.number) {
-                kept.written = None;
-                kept.hide = None;
-                kept.state = CommentState::Placeholder;
+        let ListedRemoval {
+            number,
+            removed_at,
+            reason,
+        } = *removal;
+        let mut records = self.records().into_iter();
+        if records.any(|record| record.number() == number) {
+            return Ok(false);
+        }
+        let kept = self.numbered(number);
+        let erased = kept.and_then(|kept| self.erase(&kept, Reach::Alone, reason, removed_at));
+        Ok(erased.is_some())
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        self.taken_through.set(self.taken_through.get().max(number));
+        Ok(())
+    }
+
+    async fn forget_posters_before(
+        &self,
+        written_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let mut records = self.records.borrow_mut();
+        for record in records.iter_mut() {
+            if record.written_at() < written_before {
+                record.forget_poster();
             }
         }
-        Ok(CommentRemoving::Removed(RemovedComment {
-            replies: removed.len() as u64 - 1,
-            reports: 0,
-            leaves_placeholder: left.placeholder.is_some(),
-        }))
+        Ok(())
     }
 
     async fn hide(

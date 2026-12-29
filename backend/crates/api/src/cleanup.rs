@@ -4,7 +4,7 @@
 use sqlx::PgPool;
 
 use crate::images::StoreAdapter;
-use crate::{images, members, problems, reports, solutions};
+use crate::{comments, images, members, problems, reports, solutions};
 
 /// The cleanup could not finish. What failed is already in the log, and nothing is lost:
 /// lookups ignore what it would have deleted, and the next run tries again.
@@ -16,8 +16,8 @@ pub struct CleanUpError;
 /// blocks' (`members`, whose block list is keyed under `block_list_key`), the records of
 /// **Removed** **Problems**' (`problems`), the **Reports**' (`reports`), the checks of
 /// **Repositories**', the log of statements' and the records of **Removed** **Solutions**'
-/// (`solutions`), then the pictures' (`images`), which deletes the objects of `store` no row points
-/// at.
+/// (`solutions`), the records of **Removed** **Comments**' (`comments`), then the pictures'
+/// (`images`), which deletes the objects of `store` no row points at.
 ///
 /// `backend serve` runs it every hour (ADR 0011). One feature's cleanup that fails does not
 /// stop the next.
@@ -34,10 +34,12 @@ pub async fn clean_up(
     let problems = problems::clean_up(pool).await;
     let reports = reports::clean_up(pool).await;
     let solutions = solutions::clean_up(pool).await;
+    let comments = comments::clean_up(pool).await;
     let images = images::clean_up(pool, store).await;
     members
         .and(problems)
         .and(reports)
         .and(solutions)
+        .and(comments)
         .and(images)
 }

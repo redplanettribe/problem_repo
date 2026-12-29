@@ -158,6 +158,12 @@ impl CommentRemovalRecord {
     pub const fn hide(&self) -> Option<RecordedHide> {
         self.hide
     }
+
+    /// Forgets who posted it, as the hourly cleanup does in storage once no cap can read it.
+    #[cfg(test)]
+    pub(crate) const fn forget_poster(&mut self) {
+        self.posted_by = None;
+    }
 }
 
 #[cfg(test)]

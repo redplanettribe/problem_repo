@@ -21,7 +21,9 @@ pub use post_repository::PgPostRepository;
 pub use problem_repository::{
     NotPostable, PgProblemRepository, earlier_post, judge_new_problem, store_problem,
 };
-pub use removal_records::{removals_since, removed, removed_by, store_removal, stored_hiding};
+pub use removal_records::{
+    listed_removal, removals_since, removed, removed_by, store_removal, stored_hiding,
+};
 pub use storage::{classify, delete_unused_tags};
 pub use tag_repository::PgTagRepository;
 pub use tags_of_a_post::claim_tags;

@@ -8,12 +8,13 @@ use domain::comments::{
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
-use domain::problems::{CapsInForce, Hiding, PostId, PostKind, PostNumber, Remover};
+use domain::problems::{CapsInForce, Hiding, ListedRemoval, PostId, PostKind, PostNumber, Remover};
+use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::erasure::{LockedWithReplies, erase, lock_with_replies, removed_by};
+use super::erasure::{LockedWithReplies, erase, lock_with_replies, removed, removed_by};
 
 /// The **Comments** in Postgres, those under a **Problem** and those under a **Solution** in one
 /// table, for the writes a use case makes. It reads `problems` and `solutions` directly, not
@@ -103,30 +104,92 @@ impl CommentRepository for PgCommentRepository<'_> {
             } else {
                 lock_posters(&mut transaction, number, reach).await?;
             }
-            let Some((post, rows)) = lock_around(&mut transaction, number).await? else {
+            let gone = remove_locking(
+                &mut transaction,
+                number,
+                reach,
+                remover.poster(),
+                remover.reason(),
+                removed_at,
+            )
+            .await?;
+            let Some(gone) = gone else {
                 return Ok(CommentRemoving::NoComment);
             };
-            let removable = rows
-                .numbered(number)
-                .is_some_and(|comment| comment.is_removable_by(remover.poster()));
-            if !removable {
-                return Ok(CommentRemoving::NoComment);
-            }
-            let numbers = rows.judged().reached_from(number, reach);
-            let reason = remover.reason();
-            let rows = [rows];
-            let erased = erase(&mut transaction, post, &rows, &numbers, reason, removed_at).await?;
             transaction.commit().await?;
-            Ok(CommentRemoving::Removed(RemovedComment {
-                replies: numbers.len() as u64 - 1,
-                reports: erased.reports,
-                leaves_placeholder: erased.leaves_placeholder,
-            }))
+            Ok(CommentRemoving::Removed(gone))
         };
         remove.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot remove the Comment");
             RepositoryError
         })
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        let ListedRemoval {
+            number,
+            removed_at,
+            reason,
+        } = *removal;
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            if removed(&mut *transaction, number).await? {
+                return Ok(false);
+            }
+            // The locks of a maintainer's removal, as nobody is logged in here either.
+            let reach = Reach::Alone;
+            lock_posters(&mut transaction, number, reach).await?;
+            let gone =
+                remove_locking(&mut transaction, number, reach, None, reason, removed_at).await?;
+            transaction.commit().await?;
+            Ok(gone.is_some())
+        };
+        remove.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot remove the Comment again");
+            RepositoryError
+        })
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        let keep = async {
+            let mut transaction = self.pool.begin().await?;
+            // As for Problems: a Comment takes its number while it holds a lock this one waits for,
+            // so the sequence never moves back over one.
+            sqlx::query!("LOCK TABLE comments IN SHARE MODE")
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::query!(
+                "SELECT setval('comments_number_seq', $1)
+                 FROM comments_number_seq
+                 WHERE $1 > CASE WHEN is_called THEN last_value ELSE last_value - 1 END",
+                number,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            transaction.commit().await
+        };
+        keep.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot keep the numbers of Removed Comments taken");
+            RepositoryError
+        })
+    }
+
+    async fn forget_posters_before(
+        &self,
+        written_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE removed_comments SET posted_by = NULL
+             WHERE posted_by IS NOT NULL AND written_at < $1",
+            written_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot forget who posted Removed Comments");
+            RepositoryError
+        })?;
+        Ok(())
     }
 
     async fn hide(
@@ -254,6 +317,36 @@ pub async fn lock_member(
     .fetch_optional(transaction)
     .await?;
     Ok(locked.is_some())
+}
+
+/// Locks the **Post** of the **Comment** numbered `number` and what is around it, and removes it as
+/// far as `reach` says, at `removed_at` and for `reason` when a maintainer does; or answers `None`,
+/// with nothing changed, when it is no **Comment** that `poster` may remove, or a maintainer when
+/// `None`. The caller holds the locks on the **Members**, which go first.
+async fn remove_locking(
+    transaction: &mut PgConnection,
+    number: i64,
+    reach: Reach,
+    poster: Option<MemberId>,
+    reason: Option<ReportReason>,
+    removed_at: OffsetDateTime,
+) -> Result<Option<RemovedComment>, sqlx::Error> {
+    let Some((post, rows)) = lock_around(transaction, number).await? else {
+        return Ok(None);
+    };
+    let removable = rows
+        .numbered(number)
+        .is_some_and(|comment| comment.is_removable_by(poster));
+    if !removable {
+        return Ok(None);
+    }
+    let numbers = rows.judged().reached_from(number, reach);
+    let erased = erase(transaction, post, &[rows], &numbers, reason, removed_at).await?;
+    Ok(Some(RemovedComment {
+        replies: numbers.len() as u64 - 1,
+        reports: erased.reports,
+        leaves_placeholder: erased.leaves_placeholder,
+    }))
 }
 
 /// Locks the rows of the **Members** whom the records of a maintainer's removal of the **Comment**

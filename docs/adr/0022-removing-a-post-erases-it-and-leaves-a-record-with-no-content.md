@@ -67,3 +67,4 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
   - Nobody writes a **Reply** under a **Hidden** **Comment** until it is shown again or removed, unlike under a removed one: it is under review, and its conversation waits with it.
   - Hiding leaves the **Replies**, which are other **Members'** words, unless the maintainer gives `--with-replies`; `unhide --with-replies` shows again only the **Replies** hidden together with the **Comment**, and never one hidden for its own reason.
   - The removals of **Comments** are a list of their own around a restore, `backend comment removals` and `backend comment reapply-removals`, and each of its lines starts with the word `comment`.
+    It is applied after the leaves and before the removals of **Posts**, which would give the **Comments** still under them the date and reason of their own removal.

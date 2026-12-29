@@ -295,6 +295,17 @@ pub async fn comment_edited_at(pool: &PgPool, number: i64, at: OffsetDateTime) {
     assert_eq!(edited.rows_affected(), 1, "no Comment {number}");
 }
 
+/// Sets when the **Comment** numbered `number` was removed, as its record says, to `at`.
+pub async fn comment_record_removed_at(pool: &PgPool, number: i64, at: OffsetDateTime) {
+    let moved = sqlx::query("UPDATE removed_comments SET removed_at = $2 WHERE number = $1")
+        .bind(number)
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(moved.rows_affected(), 1, "no record of a Comment {number}");
+}
+
 // Hidden and Removed Posts.
 
 /// Sets when `post`, which must be **Hidden**, was hidden to `at`.

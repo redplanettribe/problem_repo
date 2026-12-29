@@ -64,23 +64,28 @@ pub async fn removals_since(
     .await?;
     removals
         .into_iter()
-        .map(|removal| {
-            let reason = removal
-                .removed_reason
-                .map(|reason| {
-                    // The schema holds only the four reasons a hide takes.
-                    ReportReason::from_name(&reason).ok_or_else(|| {
-                        sqlx::Error::Decode("a removal has no reason the site knows".into())
-                    })
-                })
-                .transpose()?;
-            Ok(ListedRemoval {
-                number: removal.number,
-                removed_at: removal.removed_at,
-                reason,
-            })
-        })
+        .map(|removal| listed_removal(removal.number, removal.removed_at, removal.removed_reason))
         .collect()
+}
+
+/// A line of a list of removals, of posts or of **Comments**, from the columns of its record.
+pub fn listed_removal(
+    number: i64,
+    removed_at: OffsetDateTime,
+    removed_reason: Option<String>,
+) -> Result<ListedRemoval, sqlx::Error> {
+    let reason = removed_reason
+        .map(|reason| {
+            // The schema holds only the four reasons a hide takes.
+            ReportReason::from_name(&reason)
+                .ok_or_else(|| sqlx::Error::Decode("a removal has no reason the site knows".into()))
+        })
+        .transpose()?;
+    Ok(ListedRemoval {
+        number,
+        removed_at,
+        reason,
+    })
 }
 
 /// Stores `record`, which names the post's poster while a cap may count it, so it waits for

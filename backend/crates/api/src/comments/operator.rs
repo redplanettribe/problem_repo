@@ -1,16 +1,19 @@
 use domain::comments::application::{
-    CommentRemoved, HideCommentError, RemoveCommentError, UnhideCommentError, hide_comment,
+    self, CommentRemoved, HideCommentError, RemoveCommentError, UnhideCommentError, hide_comment,
     remove_comment, remove_comment_with_replies, unhide_comment,
 };
 use domain::comments::{NotHideable, NotShowable, Reach};
-use domain::problems::{Hiding, Remover};
+use domain::problems::{Hiding, ListedRemoval, Remover};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 
-use super::infrastructure::{PgCommentRepository, removed};
-use crate::operator_arguments::reason_names;
-use crate::problems::post_number;
+use super::infrastructure::{PgCommentRepository, removals_since, removed};
+use crate::operator_arguments::{NotADate, date_given, reason_names};
+use crate::problems::{
+    ListRemovalsError, RemovalsOf, RemovalsReapplied, UnreadableRemoval, post_number,
+    read_removals, write_removals,
+};
 
 /// What a `backend comment` command was given cannot be read. The command reads it before it
 /// connects to anything, so nothing changed.
@@ -302,4 +305,114 @@ pub async fn remove_comment_by_number(
         "a maintainer removed a Comment"
     );
     Ok(())
+}
+
+/// The day `backend comment removals --since <date>` was given, written as `YYYY-MM-DD`. The
+/// command reads it before it connects to anything.
+///
+/// # Errors
+///
+/// [`NotADate`] when `since` is not a date written that way, a time included.
+pub fn comment_removals_since(since: &str) -> Result<Date, NotADate> {
+    date_given(since)
+}
+
+/// The list of removals of **Comments**: every one removed since the start of `since`, in UTC, one
+/// per line as `comment <number> <when it was removed, RFC 3339>`, followed by ` <reason>` when a
+/// maintainer removed it, from the earliest to the latest. One that went with its **Post** is there
+/// too. When nothing was removed, it is empty.
+///
+/// The Operator saves it before restoring a database backup, beside the lists of
+/// [`list_removals`](crate::list_removals) and
+/// [`list_solution_removals`](crate::list_solution_removals), and hands it to
+/// [`reapply_comment_removals`] afterwards. Its first word keeps any of the three commands from
+/// applying another's list. It holds no text and no **Member**.
+///
+/// # Errors
+///
+/// [`ListRemovalsError`] when the database refused.
+pub async fn list_comment_removals(
+    pool: &PgPool,
+    since: Date,
+) -> Result<String, ListRemovalsError> {
+    let removals = removals_since(pool, since.midnight().assume_utc())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot read the removals");
+            ListRemovalsError
+        })?;
+    write_removals(RemovalsOf::Comments, &removals).map_err(|error| {
+        tracing::error!(%error, "cannot write when a Comment was removed");
+        ListRemovalsError
+    })
+}
+
+/// A line of the list `backend comment reapply-removals` was given is not one
+/// [`list_comment_removals`] writes, as no line of the lists of **Problems**, of **Solutions** and of
+/// departures is. It carries the line's number, counted from 1, and never what the line says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "line {0} of the list of removals is not the word `comment`, a Comment's number, when it was \
+     removed and the reason, if any"
+)]
+pub struct UnreadableCommentRemovals(pub usize);
+
+/// The list of removals `backend comment reapply-removals` is given on its standard input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentRemovals(Vec<ListedRemoval>);
+
+impl CommentRemovals {
+    /// Reads the whole list, before the command connects to anything. Blank lines are skipped.
+    ///
+    /// # Errors
+    ///
+    /// [`UnreadableCommentRemovals`] names the first line it cannot read.
+    pub fn read(list: &str) -> Result<Self, UnreadableCommentRemovals> {
+        read_removals(RemovalsOf::Comments, list)
+            .map(Self)
+            .map_err(|UnreadableRemoval(line)| UnreadableCommentRemovals(line))
+    }
+}
+
+/// [`reapply_comment_removals`] could not finish: the database refused, and why is already in the
+/// log. The removals before the one that failed are applied; running the command again applies the
+/// rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the database refused; running the command again applies the rest")]
+pub struct ReapplyCommentRemovalsError;
+
+/// Applies again every removal in `removals`, the list [`list_comment_removals`] wrote before a
+/// database backup was restored, so that the restore brings no erased **Comment** back (spec #480,
+/// "Commands"; ADR 0017).
+///
+/// Every number up to the highest listed is kept taken. Each listed **Comment** the restored
+/// database holds is erased as `backend comment remove` erases one, a placeholder staying while a
+/// **Reply** does, and its record written with the listed date and reason. A number already recorded
+/// is skipped, so running it twice changes nothing more. It logs how many removals were listed and
+/// how many **Comments** were erased again.
+///
+/// It goes after the leaves, so that no record names a **Member** who left, and before the removals
+/// of **Posts**, which would give the **Comments** still under them their own date and reason.
+///
+/// # Errors
+///
+/// [`ReapplyCommentRemovalsError`] when the database refused.
+pub async fn reapply_comment_removals(
+    pool: &PgPool,
+    removals: &CommentRemovals,
+) -> Result<RemovalsReapplied, ReapplyCommentRemovalsError> {
+    let CommentRemovals(removals) = removals;
+    let removed_again = application::reapply_removals(&PgCommentRepository::new(pool), removals)
+        .await
+        .map_err(|_| ReapplyCommentRemovalsError)?;
+    let reapplied = RemovalsReapplied {
+        listed: removals.len(),
+        removed_again,
+    };
+    tracing::info!(
+        listed = reapplied.listed,
+        removed_again = reapplied.removed_again,
+        "the removals of Comments are applied again"
+    );
+    Ok(reapplied)
 }

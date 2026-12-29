@@ -5,7 +5,9 @@ use crate::comments::{CommentText, NotAnswerable, NotHideable, NotShowable, Reac
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapReached, CapsInForce, Hiding, PostNumber, PostingCap, Remover};
+use crate::problems::{
+    CapReached, CapsInForce, Hiding, ListedRemoval, PostNumber, PostingCap, Remover,
+};
 
 /// What a **Comment** is sent to, which decides where it hangs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +191,23 @@ pub trait CommentRepository {
         reach: Reach,
         removed_at: OffsetDateTime,
     ) -> Result<CommentRemoving, RepositoryError>;
+
+    /// Removes the **Comment** that `removal` names again, alone, after a restored backup brought it
+    /// back, as [`Self::remove`] does for a maintainer, its record holding the listed date and
+    /// reason; and answers whether it was there. A number a record already holds is left as it is,
+    /// and one no **Comment** has writes nothing.
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError>;
+
+    /// Keeps every number up to `number` taken, so that no new **Comment** is given one of them. The
+    /// numbers already given past it stay as they are.
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
+
+    /// Clears who posted it from the record of every **Removed** **Comment** written before
+    /// `written_before`.
+    async fn forget_posters_before(
+        &self,
+        written_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 
     /// Records `hiding` on the **Comment** numbered `number` and on the **Replies** that
     /// [`CommentWithStates::replies_to_hide`](crate::comments::CommentWithStates::replies_to_hide) says,
