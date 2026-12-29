@@ -544,8 +544,6 @@ mod tests {
         };
         assert_eq!(duplicate, refused(NotWritten::AlreadyWritten(earlier)));
         assert_eq!(comments.comments(), before);
-        comments.hide(1);
-        assert_reply_refused(&comments, 1, NotWritten::HiddenComment);
     }
 
     #[test]

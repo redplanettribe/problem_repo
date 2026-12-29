@@ -75,8 +75,9 @@ impl AnsweredComment {
         Ok(())
     }
 
-    /// The part of [`Self::judge`] that does not depend on how many **Replies** there are, for a
-    /// write to tell a repeat between the two: one of the last **Reply** that fits is no error.
+    /// Whether this one is there and not **Hidden**, whatever number of **Replies** it has: the
+    /// part of [`Self::judge`] a write asks before it looks for a repeat, since the last **Reply**
+    /// that fits, sent twice, is a repeat and not one too many.
     ///
     /// # Errors
     ///

@@ -325,8 +325,6 @@ async fn the_hundredth_reply_sent_again_leads_to_the_first_and_later_is_refused_
     let repeat = send().await;
     let_comments_age(&pool, Duration::minutes(1)).await;
     let duplicate = send().await;
-    hide_comment_by_command(&pool, comment).await.unwrap();
-    let under_a_hidden_one = send().await;
 
     assert_eq!(repeat, Ok(CommentWritten::Repeat(hundredth)));
     let Err(WriteCommentError::NotWritten(NotWritten::AlreadyWritten(EarlierComment {
@@ -337,8 +335,22 @@ async fn the_hundredth_reply_sent_again_leads_to_the_first_and_later_is_refused_
         panic!("{duplicate:?} names no earlier Comment");
     };
     assert_eq!(named, hundredth);
-    assert_eq!(under_a_hidden_one, refused(NotWritten::HiddenComment));
     assert_eq!(count(&pool, "comments").await, 101);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_sent_again_once_the_comment_is_hidden_is_refused_as_hidden(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let send = || write_comment_as(&pool, &beto, SentTo::Comment(comment), "Gracias.");
+    send().await.unwrap();
+    hide_comment_by_command(&pool, comment).await.unwrap();
+
+    let again = send().await;
+
+    assert_eq!(again, refused(NotWritten::HiddenComment));
+    assert_eq!(count(&pool, "comments").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
