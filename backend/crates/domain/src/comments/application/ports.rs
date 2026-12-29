@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::comments::{CommentText, NotAnswerable};
+use crate::comments::{CommentText, CommentWithReplies, NotAnswerable};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
@@ -111,6 +111,19 @@ pub enum RemovalReach {
     Alone,
     /// The **Comment** and every **Reply** under it.
     WithReplies,
+}
+
+impl RemovalReach {
+    /// The numbers a removal of the one numbered `number` takes, among `rows`: a **Reply** has none
+    /// under it, so it goes alone either way.
+    #[must_use]
+    pub fn numbers(self, number: i64, rows: &CommentWithReplies) -> Vec<i64> {
+        let mut numbers = vec![number];
+        if self == Self::WithReplies && number == rows.number {
+            numbers.extend(&rows.replies);
+        }
+        numbers
+    }
 }
 
 /// What went with a **Comment** that was removed, and what stayed.

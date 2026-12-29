@@ -192,6 +192,24 @@ async fn its_reports_go_with_it_and_those_of_others_stay(pool: PgPool) {
     assert_eq!(count(&pool, "reports").await, 1);
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_record_tells_when_it_was_written_hidden_and_removed(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let_comments_age(&pool, Duration::hours(3)).await;
+    let before_the_hide = OffsetDateTime::now_utc();
+    write_comment_hide(&pool, comment).await;
+    let before_the_removal = OffsetDateTime::now_utc();
+
+    remove_comment_as(&pool, &ana, comment).await.unwrap();
+
+    let record = comment_records(&pool).await.pop().unwrap();
+    assert!(record.written_at < before_the_hide - Duration::hours(2));
+    let hidden_at = record.hidden_at.unwrap();
+    assert!(hidden_at > before_the_hide && hidden_at < before_the_removal);
+    assert!(record.removed_at >= before_the_removal);
+}
+
 // By a maintainer.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -236,16 +236,18 @@ pub async fn stored_comments(pool: &PgPool) -> Vec<CommentRow> {
     .unwrap()
 }
 
-/// The record of a **Removed** **Comment**, but for when it was removed.
+/// The record of a **Removed** **Comment**.
 #[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct CommentRecordRow {
     pub number: i64,
     /// Its **Post**, as `problem 1` or `solution 2`.
     pub post: String,
     pub written_at: OffsetDateTime,
+    pub removed_at: OffsetDateTime,
     /// The **Username** of who posted it.
     pub posted_by: Option<String>,
     pub removed_reason: Option<String>,
+    pub hidden_at: Option<OffsetDateTime>,
     pub hidden_reason: Option<String>,
 }
 
@@ -253,7 +255,8 @@ pub struct CommentRecordRow {
 pub async fn comment_records(pool: &PgPool) -> Vec<CommentRecordRow> {
     sqlx::query_as(
         "SELECT r.number, r.post_kind || ' ' || r.post_number AS post, r.written_at,
-                m.username AS posted_by, r.removed_reason, r.hidden_reason
+                r.removed_at, m.username AS posted_by, r.removed_reason, r.hidden_at,
+                r.hidden_reason
          FROM removed_comments AS r
          LEFT JOIN members AS m ON m.id = r.posted_by
          ORDER BY r.number",

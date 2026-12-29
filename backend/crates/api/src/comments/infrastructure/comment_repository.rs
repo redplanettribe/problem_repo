@@ -1,6 +1,6 @@
 use domain::comments::application::{
     CommentRemoving, CommentRepository, EarlierComment, NewComment, NotWritten, RemovalReach,
-    ReplyPlace, SentTo, WriteStored, WrittenComment,
+    RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
 };
 use domain::comments::{AnsweredComment, CommentState, StoredComment};
 use domain::members::MemberId;
@@ -120,15 +120,15 @@ impl CommentRepository for PgCommentRepository<'_> {
             if !removable {
                 return Ok(CommentRemoving::NoComment);
             }
-            let mut numbers = vec![number];
-            if reach == RemovalReach::WithReplies && above.is_none() {
-                numbers.extend(rows.reply_numbers());
-            }
+            let numbers = reach.numbers(number, &rows.judged());
             let reason = remover.reason();
-            let removed =
-                erase(&mut transaction, post, &rows, &numbers, reason, removed_at).await?;
+            let erased = erase(&mut transaction, post, &rows, &numbers, reason, removed_at).await?;
             transaction.commit().await?;
-            Ok(CommentRemoving::Removed(removed))
+            Ok(CommentRemoving::Removed(RemovedComment {
+                replies: numbers.len() as u64 - 1,
+                reports: erased.reports,
+                leaves_placeholder: erased.leaves_placeholder,
+            }))
         };
         remove.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot remove the Comment");

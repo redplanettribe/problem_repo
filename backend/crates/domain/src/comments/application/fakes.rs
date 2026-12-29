@@ -341,10 +341,7 @@ impl CommentRepository for InMemoryComments {
         let Some(rows) = self.with_its_replies(&kept) else {
             return Ok(CommentRemoving::NoComment);
         };
-        let mut removed = vec![number];
-        if reach == RemovalReach::WithReplies && kept.hangs_under.is_none() {
-            removed.extend(&rows.replies);
-        }
+        let removed = reach.numbers(number, &rows);
         for number in &removed {
             self.record(*number, remover, removed_at);
         }

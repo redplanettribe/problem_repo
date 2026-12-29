@@ -144,6 +144,7 @@ The record names the **Member** it was posted by only when it was written less t
 The log line holds the number, the reason, how many **Replies** and **Reports** went and whether the line stays in its place, never a text or a name.
 The command exits with a failure that says so when no **Comment** has the number or it is already **Removed**, even while the line stands in its place, and then changes nothing; to remove a **Reply** left under that line, give the **Reply's** own number.
 A number or a reason it cannot read is refused before it connects to the database.
+A database backup restored later brings back the **Comments** removed after it was taken: run the command again for each.
 
 ### A Report about a Solution
 

@@ -1,7 +1,6 @@
 //! Erasing **Comments** within a transaction: the rows locked, what a removal leaves of them, as
 //! the `domain` crate decides it, and the records in `removed_comments` (ADR 0022).
 
-use domain::comments::application::RemovedComment;
 use domain::comments::{CommentRemovalRecord, CommentToRecord, CommentWithReplies};
 use domain::members::MemberId;
 use domain::problems::PostNumber;
@@ -66,9 +65,13 @@ impl LockedWithReplies {
         self.rows().find(|row| row.number == number)
     }
 
-    /// The numbers of every **Reply**.
-    pub fn reply_numbers(&self) -> impl Iterator<Item = i64> {
-        self.replies.iter().map(|reply| reply.number)
+    /// The rows as the `domain` crate judges a removal among them.
+    pub fn judged(&self) -> CommentWithReplies {
+        CommentWithReplies {
+            number: self.comment.number,
+            placeholder: self.comment.is_placeholder(),
+            replies: self.replies.iter().map(|reply| reply.number).collect(),
+        }
     }
 
     fn rows(&self) -> impl Iterator<Item = &LockedComment> {
@@ -106,6 +109,14 @@ pub async fn lock_with_replies(
     Ok(Some(LockedWithReplies { comment, replies }))
 }
 
+/// What an erasure did beside the records and the rows it was asked for.
+pub struct Erased {
+    /// How many **Reports** went.
+    pub reports: u64,
+    /// Whether the **Comment** became a placeholder.
+    pub leaves_placeholder: bool,
+}
+
 /// Removes the ones of `rows`, under `post`, whose numbers `removed` holds, at `removed_at`, for
 /// `reason` when a maintainer does: a record of each is stored, their **Reports** go, and of their
 /// rows stays what [`CommentWithReplies::after_removing`] says. A placeholder is not removed again.
@@ -116,18 +127,14 @@ pub async fn erase(
     removed: &[i64],
     reason: Option<ReportReason>,
     removed_at: OffsetDateTime,
-) -> Result<RemovedComment, sqlx::Error> {
+) -> Result<Erased, sqlx::Error> {
     let mut ids = Vec::with_capacity(removed.len());
-    let mut replies = 0;
     for row in rows.rows().filter(|row| removed.contains(&row.number)) {
         let Some(comment) = row.to_record(post)? else {
             continue;
         };
         let record = CommentRemovalRecord::new(&comment, reason, removed_at);
         store_record(transaction, &record).await?;
-        if !ids.is_empty() {
-            replies += 1;
-        }
         ids.push(row.id);
     }
     // By themselves rather than through the reference, which a placeholder's row would keep.
@@ -135,12 +142,7 @@ pub async fn erase(
         .execute(&mut *transaction)
         .await?
         .rows_affected();
-    let left = CommentWithReplies {
-        number: rows.comment.number,
-        placeholder: rows.comment.is_placeholder(),
-        replies: rows.reply_numbers().collect(),
-    }
-    .after_removing(removed);
+    let left = rows.judged().after_removing(removed);
     if let Some(number) = left.placeholder {
         sqlx::query!(
             "UPDATE comments
@@ -156,8 +158,7 @@ pub async fn erase(
     sqlx::query!("DELETE FROM comments WHERE number = ANY($1)", &left.gone)
         .execute(transaction)
         .await?;
-    Ok(RemovedComment {
-        replies,
+    Ok(Erased {
         reports,
         leaves_placeholder: left.placeholder.is_some(),
     })
