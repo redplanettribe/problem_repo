@@ -1,0 +1,296 @@
+import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+import { describedBy, FieldError } from "@/components/field-error";
+import { waitInWords } from "@/components/posting-limits";
+import {
+  COMMENT_FORM_ANCHOR,
+  type CommentCode,
+  type CommentedPost,
+  type CommentingState,
+  commentPath,
+  replyFormAnchor,
+  writeCommentPath,
+  writeReplyPath,
+} from "@/lib/api/comments";
+import { OPERATOR_EMAIL } from "@/lib/operator";
+import { type OutcomeCopy, readOutcome } from "@/lib/outcome-code";
+import { answeredCommentIn, earlierCommentIn } from "@/lib/outcome-parameters";
+import { fieldIn, isTextMissing, type Query } from "@/lib/typed-in-query";
+
+// What a form that is open says for a code that closes it: an old address must not say that a
+// Member is Blocked, or at a limit, once they no longer are, but why the text was not published has
+// to be said. While the form is closed the API's answer of now says it, in place of the form.
+const OPEN_AGAIN = "errors.openAgain";
+
+/**
+ * What the thread shows for each code that refuses a Comment or a Reply, which the maps of both kinds'
+ * pages spread.
+ */
+export const COMMENT_ERRORS = {
+  "comentario-bloqueado": OPEN_AGAIN,
+  "comentario-vacio": "errors.blank",
+  "comentario-largo": "errors.tooLong",
+  "comentario-publicacion-oculta": OPEN_AGAIN,
+  "comentario-no-disponible": "errors.answeredUnavailable",
+  "comentario-repetido": "errors.alreadyWritten",
+  "respuestas-completas": OPEN_AGAIN,
+  "limite-comentarios-sitio": OPEN_AGAIN,
+  "limite-comentarios-minuto": "errors.perMinute",
+  "limite-comentarios-primer-dia": OPEN_AGAIN,
+  "limite-comentarios-diario": OPEN_AGAIN,
+} as const satisfies OutcomeCopy<CommentCode>;
+
+/** What a refusal brought back to a form of the thread. */
+type Refused = {
+  reason: ReactNode;
+  /** Whether `reason` holds only while the form is open: what closes it says why by itself. */
+  openAgain: boolean;
+  /** Whether the text is what was wrong. */
+  invalid: boolean;
+  text: string;
+  /** Whether a text too long for the address was left out of it. */
+  textMissing: boolean;
+};
+
+/**
+ * A refusal that came back to a page of a thread, and the form it is about: the number of the Comment
+ * it is under, or null for the one at the end.
+ */
+export type RefusedInThread = Refused & { answered: number | null };
+
+/**
+ * The refusal of a Comment or a Reply that `query` tells, or null when it tells none. One about the
+ * form of a Comment that is not in `answerable`, the Comments of the page that have a place for one,
+ * is about the form at the end instead, so its text always has where to show.
+ */
+export async function refusedInThread(
+  query: Query,
+  post: CommentedPost,
+  answerable: ReadonlySet<number>,
+): Promise<RefusedInThread | null> {
+  const { copy } = readOutcome(COMMENT_ERRORS, query.error);
+  if (copy === null) return null;
+  const t = await getTranslations("CommentThread");
+  const earlier = earlierCommentIn(query);
+  const answered = answeredCommentIn(query);
+  return {
+    openAgain: copy === OPEN_AGAIN,
+    invalid: copy === "errors.blank" || copy === "errors.tooLong",
+    reason: t.rich(copy, {
+      // A plain link: following a next/link to a fragment leaves `:target` as it was.
+      comment: (chunks: ReactNode) =>
+        earlier === null ? (
+          chunks
+        ) : (
+          <a href={commentPath(post, earlier)}>{chunks}</a>
+        ),
+    }),
+    text: fieldIn(query, "text"),
+    textMissing: isTextMissing(query),
+    answered: answered !== null && answerable.has(answered) ? answered : null,
+  };
+}
+
+/** Why a form of a thread is closed: what the API says of the Member, or of where the form is. */
+export type ClosedBecause =
+  NonNullable<CommentingState["refusal"]> | "full" | "hiddenPost";
+
+/** The sentence that stands in place of a form closed because of `closed`. */
+export async function closedInWords(
+  closed: ClosedBecause,
+  wait: CommentingState["wait"],
+): Promise<ReactNode> {
+  const t = await getTranslations("CommentThread.closed");
+  return t.rich(closed, {
+    wait: await waitInWords(wait),
+    email: OPERATOR_EMAIL,
+    contact: (chunks: ReactNode) => (
+      <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+    ),
+  });
+}
+
+/** What the forms of one page of a thread share. */
+type FormProps = {
+  post: CommentedPost;
+  page: number;
+  /** The sentence in place of the form, or null when it is open. */
+  closed: ReactNode;
+  /** What came back to this very form, or null. */
+  refused: Refused | null;
+};
+
+/** The form that writes a Comment directly under `post`, or what stands in its place. */
+export async function NewCommentForm({
+  post,
+  page,
+  closed,
+  refused,
+}: FormProps) {
+  const t = await getTranslations("CommentThread.form");
+  if (closed !== null) {
+    return (
+      <div id={COMMENT_FORM_ANCHOR} className="new-comment">
+        <ClosedForm sentence={closed} refused={refused} />
+      </div>
+    );
+  }
+  const fieldId = "nuevo-comentario";
+  return (
+    <div id={COMMENT_FORM_ANCHOR} className="new-comment">
+      <form
+        className="form comment-form"
+        method="post"
+        action={writeCommentPath(post)}
+      >
+        <label htmlFor={fieldId}>{t("newLabel")}</label>
+        <TextAndSubmit
+          fieldId={fieldId}
+          page={page}
+          refused={refused}
+          submit={t("submit")}
+        />
+      </form>
+    </div>
+  );
+}
+
+/**
+ * "Responder" under the Comment or the Reply with the public `number`, which unfolds the form that
+ * answers it, or what stands in its place. A page can hold 2,000 of them, so a folded one is kept
+ * small.
+ */
+export async function ReplyForm({
+  number,
+  post,
+  page,
+  closed,
+  refused,
+}: FormProps & { number: number }) {
+  const t = await getTranslations("CommentThread.form");
+  const id = replyFormAnchor(number);
+  if (closed !== null) {
+    return (
+      <div id={id} className="reply-closed">
+        <ClosedForm sentence={closed} refused={refused} />
+      </div>
+    );
+  }
+  return (
+    <details id={id} className="reply" open={refused !== null}>
+      <summary>{t("reply")}</summary>
+      <form
+        className="form comment-form"
+        method="post"
+        action={writeReplyPath(number)}
+      >
+        {/* Where a refusal leads once the Comment answered is gone. */}
+        <input
+          type="hidden"
+          name="post"
+          value={`${post.kind}-${post.number}`}
+        />
+        <TextAndSubmit
+          fieldId={`respuesta-${number}`}
+          label={t("replyLabel")}
+          page={page}
+          refused={refused}
+          submit={t("submitReply")}
+        />
+      </form>
+    </details>
+  );
+}
+
+// What both forms hold: why the text was refused, the text, the reminder and the button. The browser
+// itself posts them to the Rust API, which answers 303 to the Comment written or back here with why.
+async function TextAndSubmit({
+  fieldId,
+  label,
+  page,
+  refused,
+  submit,
+}: {
+  fieldId: string;
+  /** The field's name, when no visible label gives it. */
+  label?: string;
+  page: number;
+  refused: Refused | null;
+  submit: string;
+}) {
+  const t = await getTranslations("CommentThread.form");
+  const errorId = `${fieldId}-error`;
+  return (
+    <>
+      <input type="hidden" name="page" value={page} />
+      <FieldError id={errorId} error={refused?.reason} />
+      {refused?.textMissing && (
+        <p className="form-notice form-notice-near">{t("textMissing")}</p>
+      )}
+      {/* No maxLength: a browser would cut a long text pasted here without a word, where the API
+          refuses it and gives it back whole. */}
+      <textarea
+        id={fieldId}
+        name="text"
+        rows={4}
+        required
+        aria-label={label}
+        defaultValue={refused?.text}
+        aria-invalid={refused?.invalid || undefined}
+        aria-describedby={describedBy(refused !== null && errorId) || undefined}
+      />
+      <p className="form-hint">
+        {t.rich("reminder", {
+          // In a new tab, so reading the rules does not lose what was typed; and a plain link,
+          // which a page can hold 2,000 of.
+          rules: (chunks: ReactNode) => (
+            <a href="/normas" target="_blank">
+              {chunks}
+            </a>
+          ),
+        })}
+      </p>
+      <button type="submit">{submit}</button>
+    </>
+  );
+}
+
+// In place of a form: why it is closed, and, to whoever was sent back to it, why what they wrote was
+// not published and the text itself, to copy.
+async function ClosedForm({
+  sentence,
+  refused,
+}: {
+  sentence: ReactNode;
+  refused: Refused | null;
+}) {
+  if (refused === null) return <p className="comment-closed">{sentence}</p>;
+  const t = await getTranslations("CommentThread.form");
+  return (
+    <>
+      {!refused.openAgain && (
+        <p className="form-error" role="alert">
+          {refused.reason}
+        </p>
+      )}
+      <p className="comment-closed" role="alert">
+        {sentence}
+      </p>
+      {refused.textMissing ? (
+        <p className="form-notice form-notice-near">{t("textMissing")}</p>
+      ) : (
+        refused.text !== "" && (
+          <div className="form comment-form">
+            <p className="form-hint">{t("notPublished")}</p>
+            <textarea
+              rows={4}
+              readOnly
+              aria-label={t("notPublished")}
+              defaultValue={refused.text}
+            />
+          </div>
+        )
+      )}
+    </>
+  );
+}

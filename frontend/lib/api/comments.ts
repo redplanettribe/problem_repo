@@ -23,6 +23,11 @@ export type SingleComment = components["schemas"]["SingleComment"];
  */
 export type CommentCode = components["schemas"]["CommentCode"];
 export type CommentNoticeCode = components["schemas"]["CommentNoticeCode"];
+/**
+ * Whether the Member asking may write now, and why not: Blocked, or at a limit, with its wait. The
+ * limit by the minute is judged only when a Comment is sent, so it is never said here.
+ */
+export type CommentingState = components["schemas"]["CommentingState"];
 
 /** The id of the thread on its Post's page, which an address names as its fragment. */
 export const THREAD_ANCHOR = "comentarios";
@@ -30,6 +35,24 @@ export const THREAD_ANCHOR = "comentarios";
 /** The id on its Post's page of the Comment with the public `number`. */
 export function commentAnchor(number: number): string {
   return `comentario-${number}`;
+}
+
+/** The id of the form at the end of a thread, which the API names as a fragment, as the one below. */
+export const COMMENT_FORM_ANCHOR = "comentar";
+
+/** The id of the form that answers the Comment with the public `number`, right under it. */
+export function replyFormAnchor(number: number): string {
+  return `responder-${number}`;
+}
+
+/** Where the form at the end of the thread of `post` posts. */
+export function writeCommentPath({ kind, number }: CommentedPost): string {
+  return `/api/v1/${kind}s/${number}/comments`;
+}
+
+/** Where the form that answers the Comment with the public `number`, a Reply or not, posts. */
+export function writeReplyPath(number: number): string {
+  return `/api/v1/comments/${number}/replies`;
 }
 
 function postPath(post: CommentedPost): string {

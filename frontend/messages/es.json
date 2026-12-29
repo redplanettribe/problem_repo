@@ -537,11 +537,28 @@
     "errors": {
       "blank": "Escribe tu comentario.",
       "tooLong": "El comentario tiene más de 2000 caracteres.",
-      "hiddenPost": "Mientras esta publicación esté oculta no se puede comentar.",
       "answeredUnavailable": "El comentario al que respondías ya no está disponible.",
       "alreadyWritten": "<comment>Ya escribiste este comentario.</comment>",
+      "perMinute": "Acabas de escribir varios comentarios. Espera un minuto antes de enviar otro.",
+      "openAgain": "Cuando lo enviaste no se podía publicar, pero ahora sí: vuelve a enviarlo."
+    },
+    "closed": {
+      "blocked": "No puedes comentar: tu acceso para publicar y comentar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+      "siteWide": "En este momento no se pueden escribir comentarios. Inténtalo más tarde.",
+      "firstDay": "En tu primer día puedes escribir 10 comentarios. Podrás escribir otro en {wait}.",
+      "perDay": "Ya escribiste muchos comentarios hoy. Podrás escribir otro en {wait}.",
       "full": "Este comentario ya no admite más respuestas",
-      "perMinute": "Acabas de escribir varios comentarios. Espera un minuto antes de enviar otro."
+      "hiddenPost": "Mientras esta publicación esté oculta no se puede comentar."
+    },
+    "form": {
+      "newLabel": "Escribe un comentario",
+      "submit": "Comentar",
+      "reply": "Responder",
+      "replyLabel": "Tu respuesta",
+      "submitReply": "Publicar respuesta",
+      "reminder": "Tu comentario es público. No incluyas datos personales, tampoco los tuyos. Lee las <rules>Normas para publicar</rules>.",
+      "notPublished": "No se publicó. Esto es lo que escribiste, por si quieres copiarlo:",
+      "textMissing": "Lo que escribiste era demasiado largo para traerlo de vuelta. Prueba a volver atrás en tu navegador: algunos lo recuperan."
     }
   },
   "PageLinks": {

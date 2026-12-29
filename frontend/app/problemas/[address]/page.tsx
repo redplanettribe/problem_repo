@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { COMMENT_ERRORS, CommentThread } from "@/components/comment-thread";
+import { COMMENT_ERRORS } from "@/components/comment-forms";
+import { CommentThread } from "@/components/comment-thread";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { PostDescription } from "@/components/post-description";
@@ -133,7 +134,7 @@ export async function generateMetadata({
 // and when it was last edited if it ever was, the Categories and Tags it is filed under, its
 // Images if it has any, with "Eliminar esta foto" under each for its poster, a description, the
 // count again with a line inviting the reader to vote, the Solutions that address it with the
-// block that proposes another, the thread of its Comments if it has any, and the way to report it,
+// block that proposes another, the thread of its Comments with its forms, and the way to report it,
 // with "Editar", "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
 // changes saved, an Image added or deleted, or a Solution posted, said to address it or taken
 // off it. A Hidden one, which only its poster reads, says so
@@ -332,7 +333,7 @@ export default async function ProblemPage({
           />
         )}
       </ProblemSolutions>
-      <CommentThread post={post} thread={thread} />
+      <CommentThread post={post} thread={thread} query={query} />
       {(!problem.hidden || removable) && (
         <p className="post-actions">
           {!problem.hidden && (

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { COMMENT_ERRORS, CommentThread } from "@/components/comment-thread";
+import { COMMENT_ERRORS } from "@/components/comment-forms";
+import { CommentThread } from "@/components/comment-thread";
 import { ClearStoredDraft } from "@/components/form-draft/clear-drafts";
 import { OutsideLink } from "@/components/outside-link";
 import { PostDescription } from "@/components/post-description";
@@ -122,7 +123,7 @@ export async function generateMetadata({
 
 // One Solution's page: its name with its count of Votes, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
 // if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
-// that says it addresses another, the thread of its Comments if it has any, and the way to report it,
+// that says it addresses another, the thread of its Comments with its forms, and the way to report it,
 // with "Editar", "Agregar una imagen" and "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
 // received, the changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
 // poster reads, says so instead of offering a Vote, the Report, an edit, an Image or another Problem, none
@@ -275,7 +276,7 @@ export default async function SolutionPage({
       {!solution.hidden && (
         <AddressingBlock solution={solution} query={query} />
       )}
-      <CommentThread post={post} thread={thread} />
+      <CommentThread post={post} thread={thread} query={query} />
       <p className="post-actions">
         {!solution.hidden && (
           <Link href={solutionReportFormPath(solution)}>{t("report")}</Link>
