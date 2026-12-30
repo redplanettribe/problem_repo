@@ -197,7 +197,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread that holds it for the person asking, and its text split into plain text and\nlinks.",
+        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread, in its default order, that holds it for the person asking, and its text\nsplit into plain text and links.",
         "description": "A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers\n`404`, and the same `404` answers for a removed Comment, though its place may stand in the\nthread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a\nHidden Post, to anyone but the logged-in Member who posted the Post.",
         "operationId": "readComment",
         "parameters": [
@@ -2309,8 +2309,8 @@
         "tags": [
           "comments"
         ],
-        "summary": "One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20\nComments directly under it, each with every one of its Replies, oldest first too, with how many\npages there are and how many Comments, Replies included.",
-        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they are\nwho posted the Problem, when it was written and last edited, and its text split into plain text\nand links. Each says too how many Votes it holds, never who cast them, and whether the Member\nasking holds one; the count is null while the Comment or the Problem is Hidden. A removed\nComment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden\nComment is read by its own Member alone, marked as such; to anyone else it leaves a place that\nsays it is not available while a Reply under it is in view, and nothing otherwise. Either place\ntakes one of the 20 for those who see it, so the pages are counted for the person asking. The\ncount of Comments is the same for everyone, with no Hidden one and no place of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
+        "summary": "One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly\nunder it, each with every one of its Replies, with how many pages there are and how many\nComments, Replies included.",
+        "description": "They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;\nthe Replies under each read oldest first in both, and their Votes do not move it. The place of a\nremoved or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`\nnames the order read.\n\nEach says who posted it, with their Avatar, or nobody once they left the site, whether they are\nwho posted the Problem, when it was written and last edited, and its text split into plain text\nand links. Each says too how many Votes it holds, never who cast them, and whether the Member\nasking holds one; the count is null while the Comment or the Problem is Hidden. A removed\nComment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden\nComment is read by its own Member alone, marked as such; to anyone else it leaves a place that\nsays it is not available while a Reply under it is in view, and nothing otherwise. Either place\ntakes one of the 20 for those who see it, so the pages are counted for the person asking. The\ncount of Comments is the same for everyone, with no Hidden one and no place of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
         "operationId": "readProblemThread",
         "parameters": [
           {
@@ -2332,6 +2332,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "description": "The order of the thread; `votos` when left out, and for any value that names no order.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+              "enum": [
+                "votos",
+                "recientes"
+              ]
             }
           }
         ],
@@ -4286,8 +4300,8 @@
         "tags": [
           "comments"
         ],
-        "summary": "One page of the Comments under a Solution, oldest first, for anyone, logged in or not.",
-        "description": "What it answers, how it is paged and what it leaves out are those of the thread of a Problem.\nThe thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;\nto anyone else it answers the same `404` as a number no Solution has.",
+        "summary": "One page of the Comments under a Solution, for anyone, logged in or not.",
+        "description": "What it answers, how it is ordered and paged and what it leaves out are those of the thread of\na Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the\nSolution; to anyone else it answers the same `404` as a number no Solution has.",
         "operationId": "readSolutionThread",
         "parameters": [
           {
@@ -4309,6 +4323,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "description": "The order of the thread; `votos` when left out, and for any value that names no order.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+              "enum": [
+                "votos",
+                "recientes"
+              ]
             }
           }
         ],
@@ -8187,11 +8215,20 @@
         ],
         "description": "A **Comment** directly under a **Post**, with its **Replies**."
       },
+      "ThreadOrder": {
+        "type": "string",
+        "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+        "enum": [
+          "votos",
+          "recientes"
+        ]
+      },
       "ThreadPage": {
         "type": "object",
-        "description": "One page of the thread of a **Post**: the **Comments** under it, oldest first.",
+        "description": "One page of the thread of a **Post**: the **Comments** under it, in `order`.",
         "required": [
           "comments",
+          "order",
           "page",
           "totalPages",
           "commentCount",
@@ -8220,7 +8257,11 @@
             "items": {
               "$ref": "#/components/schemas/ThreadPlace"
             },
-            "description": "The **Comments** directly under the **Post** that this page holds, and the lines in the\nplace of one the person asking does not read, at most 20 in all, oldest first; empty when\nthe thread is, and past its last page."
+            "description": "The **Comments** directly under the **Post** that this page holds, and the lines in the\nplace of one the person asking does not read, at most 20 in all, in `order`; empty when\nthe thread is, and past its last page."
+          },
+          "order": {
+            "$ref": "#/components/schemas/ThreadOrder",
+            "description": "The order they are read in, whichever value asked for it."
           },
           "page": {
             "type": "integer",

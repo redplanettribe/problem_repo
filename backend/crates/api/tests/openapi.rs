@@ -1734,7 +1734,7 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
         assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
         let parameters = read["parameters"].as_array().unwrap().iter();
         let names: Vec<_> = parameters.map(|parameter| &parameter["name"]).collect();
-        assert_eq!(names, ["number", "page"]);
+        assert_eq!(names, ["number", "page", "orden"]);
         assert_eq!(
             read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ThreadPage"
@@ -1744,11 +1744,16 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
         schemas["ThreadPage"]["required"],
         json!([
             "comments",
+            "order",
             "page",
             "totalPages",
             "commentCount",
             "commenting"
         ])
+    );
+    assert_eq!(
+        schemas["ThreadOrder"]["enum"],
+        json!(["votos", "recientes"])
     );
     assert_eq!(
         schemas["CommentingState"]["required"],

@@ -4,6 +4,7 @@
 //! removal where nobody logged in goes and the page of a thread it leads back to.
 
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::comments::application::{
     self, CommentWritten, NotWritten, SentTo, WriteCommentError, WriteCommentRequest,
     WrittenComment,
@@ -180,7 +181,7 @@ async fn to_the_comment(
     Ok(writing_outcome::at_the_comment(&page, number, notice))
 }
 
-/// The page of the thread that holds `seen` for `reader`.
+/// The page of the thread, in its default order, that holds `seen` for `reader`.
 ///
 /// # Errors
 ///
@@ -192,7 +193,9 @@ pub async fn page_that_holds(
 ) -> Result<ThreadPageAddress, AppError> {
     Ok(ThreadPageAddress {
         post: seen.comment.post,
-        page: seen.page_for(pool, Some(reader)).await?,
+        page: seen
+            .page_for(pool, Some(reader), ThreadOrder::default())
+            .await?,
         post_title: seen.post_title,
     })
 }

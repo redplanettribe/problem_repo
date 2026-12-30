@@ -1,5 +1,7 @@
 use domain::comments::application::CommentingState;
-use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
+use domain::comments::{
+    AnsweredComment, CommentState, StoredComment, TextPiece, ThreadOrder, text_pieces,
+};
 use domain::problems::{CapReached, PostKind, PostNumber};
 use domain::text;
 use serde::Serialize;
@@ -15,16 +17,18 @@ use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::PostTitleReadModel;
 
-/// One page of the thread of a **Post**: the **Comments** under it, oldest first.
+/// One page of the thread of a **Post**: the **Comments** under it, in `order`.
 // Named `ThreadPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
     /// The **Comments** directly under the **Post** that this page holds, and the lines in the
-    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when
+    /// place of one the person asking does not read, at most 20 in all, in `order`; empty when
     /// the thread is, and past its last page.
     pub comments: Vec<ThreadPlaceResponse>,
+    /// The order they are read in, whichever value asked for it.
+    pub order: ThreadOrderResponse,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
     pub page: u32,
@@ -41,6 +45,29 @@ pub struct ThreadPageResponse {
     /// logged in. It says nothing of the **Post**: under a **Hidden** one nobody writes.
     #[schema(required = true)]
     pub commenting: Option<CommentingStateResponse>,
+}
+
+/// The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest
+/// first in either.
+// Named `ThreadOrder` in the API contract, whose values are the names the domain crate reads.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ThreadOrder)]
+pub enum ThreadOrderResponse {
+    /// Most **Votes** first, equal counts oldest first.
+    #[serde(rename = "votos")]
+    MostVoted,
+    /// Newest first.
+    #[serde(rename = "recientes")]
+    Newest,
+}
+
+impl From<ThreadOrder> for ThreadOrderResponse {
+    fn from(order: ThreadOrder) -> Self {
+        match order {
+            ThreadOrder::MostVoted => Self::MostVoted,
+            ThreadOrder::Newest => Self::Newest,
+        }
+    }
 }
 
 /// Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
@@ -109,10 +136,11 @@ pub enum CommentingRefusalResponse {
 }
 
 impl ThreadPageResponse {
-    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted, to a
+    /// The page `request` asked for, in `order`, of the thread of a **Post** that `post_posted_by` posted, to a
     /// reader who may write as `commenting` says, or who is nobody.
     pub fn new(
         request: PageRequest,
+        order: ThreadOrder,
         places: Vec<ThreadPlaceReadModel>,
         count: &ThreadCountReadModel,
         post_posted_by: Option<&str>,
@@ -123,6 +151,7 @@ impl ThreadPageResponse {
                 .into_iter()
                 .map(|place| ThreadPlaceResponse::new(place, post_posted_by))
                 .collect(),
+            order: order.into(),
             page: request.page,
             total_pages: count.pages_of(request.limit()),
             comment_count: count.comment_count,

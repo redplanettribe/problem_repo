@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use domain::comments::ThreadOrder;
 use domain::members::MemberId;
 use domain::problems::{PostId, PostKind};
 use sqlx::PgPool;
@@ -22,12 +23,16 @@ use super::read_models::{
 /// **Reply** under it is in view for the reader, as a line in its place, and nothing of it but its
 /// number may be handed on: a query about **Comments** alone also asks for `seen.readable`.
 ///
+/// `seen.votes` counts the **Votes** everyone sees on it, and is null for a **Hidden** one, its own
+/// **Member** asking included, and for a placeholder, which may hold some that the release before
+/// **Votes** on **Comments** left there after a rollback.
+///
 /// It splices `FROM comments ... WHERE <visible>` between the query's two literals, so the second
 /// one opens with `AND`. A macro, because sqlx checks a query at compile time only when it is written
 /// as literals. Whether the reader may see the **Post** is asked apart, of the feature that owns
 /// it: before a thread is read, and after a **Member's** own **Comments** are, which they read under any.
 macro_rules! visible_comments {
-    (to $reader:expr, $query:ident!($($out:path,)? $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+    (to $reader:expr, $query:ident!($($out:path,)? $select:literal, $rest:literal $(+ $more:literal)* $(, $arg:expr)* $(,)?)) => {
         sqlx::$query!(
             $($out,)?
             $select
@@ -35,17 +40,47 @@ macro_rules! visible_comments {
                     CROSS JOIN LATERAL (
                         SELECT comments.text IS NOT NULL
                                AND (comments.hidden_at IS NULL
-                                    OR COALESCE(comments.posted_by = $1, false)) AS readable
+                                    OR COALESCE(comments.posted_by = $1, false)) AS readable,
+                               CASE WHEN comments.text IS NOT NULL AND comments.hidden_at IS NULL
+                                    THEN (SELECT count(*) FROM comment_votes
+                                           WHERE comment_id = comments.id) END AS votes
                     ) AS seen
                     WHERE (seen.readable
                            OR EXISTS (SELECT 1 FROM comments AS reply
                                       WHERE reply.replies_to = comments.id
                                         AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) "
-                + $rest,
+                + $rest $(+ $more)*,
             $reader
             $(, $arg)*
         )
     };
+}
+
+/// Runs a sqlx macro over the places directly under a **Post** that a thread shows a reader, in an
+/// order: the one place that says what each [`ThreadOrder`] is, so a page of a thread and the page of
+/// one **Comment** agree on it.
+///
+/// The query's literal reads `FROM places`, each with its `id`, its `number` and how many come
+/// `before` it. Its own arguments start at `$5`.
+macro_rules! places_in_order {
+    (of $post:expr, to $reader:expr, by $order:expr, $query:ident!($select:literal $(, $arg:expr)* $(,)?)) => {{
+        let (problem_id, solution_id) = post_columns($post);
+        // One key for both orders, since sqlx checks only literals: a number has no equal, so the
+        // second key settles only a tie in Votes.
+        visible_comments!(to $reader, $query!(
+            "WITH places AS (
+                SELECT comments.id, comments.number, row_number() OVER (
+                    ORDER BY CASE WHEN $4 THEN comments.number ELSE COALESCE(seen.votes, 0) END DESC,
+                             comments.number
+                ) - 1 AS before",
+            "AND (comments.problem_id = $2 OR comments.solution_id = $3)
+             AND comments.replies_to IS NULL) " + $select,
+            problem_id,
+            solution_id,
+            $order == ThreadOrder::Newest
+            $(, $arg)*
+        ))
+    }};
 }
 
 /// A row a thread shows: a **Comment**, a **Reply** or a line in the place of one, whose columns but
@@ -100,7 +135,7 @@ impl ThreadRow {
 }
 
 /// At most `limit` of the places directly under `post` that `reader` is shown, after skipping
-/// `offset`, oldest first by number, each with every one of its **Replies** they are shown, so that a
+/// `offset`, in `order`, each with every one of its **Replies** they are shown, oldest first, so that a
 /// **Comment** takes one place however many it has, and the line in the place of one takes one too.
 ///
 /// None carries its **Votes** when the **Post** is **Hidden**, which `post_hidden` says, since whether
@@ -110,26 +145,20 @@ pub async fn thread_page(
     post: PostId,
     post_hidden: bool,
     reader: Option<MemberId>,
+    order: ThreadOrder,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ThreadPlaceReadModel>, sqlx::Error> {
-    let (problem_id, solution_id) = post_columns(post);
     let reader = reader.map(|reader| reader.as_uuid());
-    let on_the_page = visible_comments!(to reader, query_scalar!(
-        "SELECT comments.id",
-        "AND (comments.problem_id = $2 OR comments.solution_id = $3)
-         AND comments.replies_to IS NULL
-         ORDER BY comments.number LIMIT $4 OFFSET $5",
-        problem_id,
-        solution_id,
+    let on_the_page = places_in_order!(of post, to reader, by order, query_scalar!(
+        "SELECT id FROM places ORDER BY before LIMIT $5 OFFSET $6",
         limit,
         offset,
     ))
     .fetch_all(pool)
     .await?;
     // Of a Comment the reader may not read, no text, name, Avatar or date leaves the database, nor
-    // the count of Votes of one that is not in view for everyone. A placeholder may hold some, which
-    // the release before Votes on Comments leaves after a rollback.
+    // the count of Votes of one that is not in view for everyone.
     let rows = visible_comments!(to reader, query_as!(
         ThreadRow,
         r#"SELECT comments.id, comments.number, comments.replies_to,
@@ -142,9 +171,7 @@ pub async fn thread_page(
             CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,
             CASE WHEN seen.readable THEN comments.text END AS text,
             comments.hidden_at IS NOT NULL AS "hidden!",
-            CASE WHEN seen.readable AND comments.hidden_at IS NULL AND NOT $3
-                 THEN (SELECT count(*) FROM comment_votes WHERE comment_id = comments.id)
-            END AS votes,
+            CASE WHEN NOT $3 THEN seen.votes END AS votes,
             EXISTS (SELECT 1 FROM comment_votes
                      WHERE comment_id = comments.id AND member_id = $1) AS "voted_by_reader!",
             (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)
@@ -156,7 +183,7 @@ pub async fn thread_page(
     ))
     .fetch_all(pool)
     .await?;
-    Ok(with_replies_under_each(rows))
+    Ok(with_replies_under_each(&on_the_page, rows))
 }
 
 /// How many places the thread of `post` shows `reader` across every page of [`thread_page`], and how
@@ -246,26 +273,23 @@ pub async fn single_comment(
     }))
 }
 
-/// How many places the thread of `post` shows `reader` before the one numbered `number`, in the
-/// order of [`thread_page`].
+/// How many places the thread of `post` shows `reader`, in `order`, before the one numbered `number`;
+/// none when that one is not there any more.
 pub async fn count_before(
     pool: &PgPool,
     post: PostId,
     number: i64,
     reader: Option<MemberId>,
+    order: ThreadOrder,
 ) -> Result<i64, sqlx::Error> {
-    let (problem_id, solution_id) = post_columns(post);
     let reader = reader.map(|reader| reader.as_uuid());
-    visible_comments!(to reader, query_scalar!(
-        r#"SELECT count(*) AS "before!""#,
-        "AND (comments.problem_id = $2 OR comments.solution_id = $3)
-         AND comments.replies_to IS NULL AND comments.number < $4",
-        problem_id,
-        solution_id,
+    let before = places_in_order!(of post, to reader, by order, query_scalar!(
+        r#"SELECT before AS "before!" FROM places WHERE number = $5"#,
         number,
     ))
-    .fetch_one(pool)
-    .await
+    .fetch_optional(pool)
+    .await?;
+    Ok(before.unwrap_or(0))
 }
 
 /// At most `limit` of the **Comments** that `member` wrote, **Replies** and **Hidden** ones included,
@@ -355,20 +379,27 @@ async fn own_comments(
         .collect())
 }
 
-/// The places of `rows` directly under their **Post**, each with its **Replies**, both in the order
-/// they came in.
-fn with_replies_under_each(rows: Vec<ThreadRow>) -> Vec<ThreadPlaceReadModel> {
-    let mut directly_under_the_post = Vec::new();
+/// The places of `rows` directly under their **Post**, in the order `on_the_page` has their ids, each
+/// with its **Replies**, in the order they came in.
+fn with_replies_under_each(
+    on_the_page: &[Uuid],
+    rows: Vec<ThreadRow>,
+) -> Vec<ThreadPlaceReadModel> {
+    let mut directly_under_the_post = HashMap::new();
     let mut replies: HashMap<Uuid, Vec<CommentReadModel>> = HashMap::new();
     for row in rows {
         match row.replies_to {
             // A Reply is shown only to who may read it, so each of these holds a Comment.
             Some(above) => replies.entry(above).or_default().extend(row.into_comment()),
-            None => directly_under_the_post.push(row),
+            None => {
+                directly_under_the_post.insert(row.id, row);
+            }
         }
     }
-    directly_under_the_post
-        .into_iter()
+    on_the_page
+        .iter()
+        // One removed since the page was read is left out.
+        .filter_map(|id| directly_under_the_post.remove(id))
         .map(|row| ThreadPlaceReadModel {
             number: row.number,
             replies: replies.remove(&row.id).unwrap_or_default(),

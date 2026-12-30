@@ -1,6 +1,7 @@
 //! One **Comment** found by its number as a reader sees it, with the **Post** it is under: for its
 //! own read, for a **Report** about it, and for the way back to the thread after writing.
 
+use domain::comments::ThreadOrder;
 use domain::members::MemberId;
 use domain::problems::{PostId, PostKind, PostNumber};
 use sqlx::PgPool;
@@ -19,8 +20,8 @@ pub struct SeenComment {
 }
 
 impl SeenComment {
-    /// The page of its **Post's** thread that holds it for `reader`; a **Reply's** is that of the
-    /// **Comment** it hangs under. It can change, so it is worked out each time (ADR 0029).
+    /// The page of its **Post's** thread, read in `order`, that holds it for `reader`; a **Reply's** is
+    /// that of the **Comment** it hangs under. It can change, so it is worked out each time (ADR 0029).
     ///
     /// # Errors
     ///
@@ -29,9 +30,10 @@ impl SeenComment {
         &self,
         pool: &PgPool,
         reader: Option<MemberId>,
+        order: ThreadOrder,
     ) -> Result<i64, sqlx::Error> {
         let holds_it = self.comment.directly_under_the_post;
-        let before = infrastructure::count_before(pool, self.post, holds_it, reader).await?;
+        let before = infrastructure::count_before(pool, self.post, holds_it, reader, order).await?;
         Ok(before / i64::from(COMMENTS_PER_PAGE) + 1)
     }
 }

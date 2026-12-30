@@ -1,7 +1,9 @@
+use domain::comments::ThreadOrder;
 use domain::problems::{PostKind, PostNumber};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
+use super::responses::ThreadOrderResponse;
 use crate::problems::post_number;
 
 /// Which page is asked for, of a thread or of a **Member's** own **Comments**. How many it holds is not the request's to say.
@@ -11,6 +13,22 @@ pub struct CommentPageParams {
     /// The 1-based page number; defaults to 1.
     #[param(minimum = 1)]
     pub page: Option<u32>,
+}
+
+/// The order a thread is read in, beside its page.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ThreadOrderParams {
+    /// The order of the thread; `votos` when left out, and for any value that names no order.
+    #[param(inline, value_type = Option<ThreadOrderResponse>)]
+    #[serde(default, rename = "orden")]
+    order: String,
+}
+
+impl From<ThreadOrderParams> for ThreadOrder {
+    fn from(params: ThreadOrderParams) -> Self {
+        Self::named(&params.order)
+    }
 }
 
 /// What the form at the end of a thread posts, to write a **Comment** directly under its **Post**.

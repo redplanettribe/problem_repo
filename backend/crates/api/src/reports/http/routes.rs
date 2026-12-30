@@ -5,6 +5,7 @@ use axum::extract::rejection::{FormRejection, PathRejection};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::problems::{PostId, PostKind};
 use domain::reports::application::{self, ReportReceived, SendReportError};
 use domain::reports::{Reported, ReportedComment, ReportedPost, TypedReport};
@@ -295,7 +296,9 @@ async fn send_comment_report(
     };
     // The thread is paged for whoever reads it, so the way back is worked out for this Member.
     let reader = member.map(|CurrentMember(member)| member.id());
-    let page = seen.page_for(&state.pool, reader).await?;
+    let page = seen
+        .page_for(&state.pool, reader, ThreadOrder::default())
+        .await?;
     let post_page = post_path(seen.comment.post, &seen.post_title);
     let address = comment_path(&post_page, number);
     let subject = Subject {

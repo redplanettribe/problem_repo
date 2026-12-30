@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(comments.problem_id, comments.solution_id) AS \"post_id!\",\n            count(*) AS \"comments!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable,\n                               CASE WHEN comments.text IS NOT NULL AND comments.hidden_at IS NULL\n                                    THEN (SELECT count(*) FROM comment_votes\n                                           WHERE comment_id = comments.id) END AS votes\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND seen.readable\n         AND (comments.problem_id = ANY($2) OR comments.solution_id = ANY($3))\n         GROUP BY comments.problem_id, comments.solution_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "post_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "comments!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3c10888f80e75db13a5035d5eca9961efd5659af7b6654d48079deca347537d2"
+}

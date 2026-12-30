@@ -2,6 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
+use domain::comments::ThreadOrder;
 use domain::comments::application::{self, CommentingState, SentTo};
 use domain::members::Member;
 use domain::problems::{PostId, PostNumber};
@@ -16,6 +17,7 @@ use super::own_comments;
 use super::removing;
 use super::requests::{
     CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, ReplyForm,
+    ThreadOrderParams,
 };
 use super::responses::{
     CommentedPostResponse, OwnCommentResponse, SingleCommentResponse, ThreadPageResponse,
@@ -74,9 +76,14 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read_own_comment))
 }
 
-/// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
-/// Comments directly under it, each with every one of its Replies, oldest first too, with how many
-/// pages there are and how many Comments, Replies included.
+/// One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly
+/// under it, each with every one of its Replies, with how many pages there are and how many
+/// Comments, Replies included.
+///
+/// They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;
+/// the Replies under each read oldest first in both, and their Votes do not move it. The place of a
+/// removed or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`
+/// names the order read.
 ///
 /// Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
 /// who posted the Problem, when it was written and last edited, and its text split into plain text
@@ -103,6 +110,7 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
     params(
         ("number" = i64, Path, description = "The Problem's public number, from 1"),
         CommentPageParams,
+        ThreadOrderParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -132,12 +140,14 @@ async fn problem_thread(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<CommentPageParams>, QueryRejection>,
+    order: Result<Query<ThreadOrderParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let page = page_asked_for(params)?;
+    let Query(order) = order?;
     let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
@@ -147,14 +157,14 @@ async fn problem_thread(
         posted_by: problem.posted_by.as_deref(),
         hidden: problem.hidden,
     };
-    thread(&state, &post, member.as_ref(), page).await
+    thread(&state, &post, member.as_ref(), page, order.into()).await
 }
 
-/// One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
+/// One page of the Comments under a Solution, for anyone, logged in or not.
 ///
-/// What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
-/// The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
-/// to anyone else it answers the same `404` as a number no Solution has.
+/// What it answers, how it is ordered and paged and what it leaves out are those of the thread of
+/// a Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the
+/// Solution; to anyone else it answers the same `404` as a number no Solution has.
 #[utoipa::path(
     get,
     path = "/{number}/comments",
@@ -164,6 +174,7 @@ async fn problem_thread(
     params(
         ("number" = i64, Path, description = "The Solution's public number, from 1"),
         CommentPageParams,
+        ThreadOrderParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -193,12 +204,14 @@ async fn solution_thread(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<CommentPageParams>, QueryRejection>,
+    order: Result<Query<ThreadOrderParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoSolution)?;
     let page = page_asked_for(params)?;
+    let Query(order) = order?;
     let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let solution = solutions::by_number(&state.pool, number, reader)
         .await?
@@ -208,12 +221,12 @@ async fn solution_thread(
         posted_by: solution.posted_by.as_deref(),
         hidden: solution.hidden,
     };
-    thread(&state, &post, member.as_ref(), page).await
+    thread(&state, &post, member.as_ref(), page, order.into()).await
 }
 
 /// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-/// that Post's thread that holds it for the person asking, and its text split into plain text and
-/// links.
+/// that Post's thread, in its default order, that holds it for the person asking, and its text
+/// split into plain text and links.
 ///
 /// A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
 /// `404`, and the same `404` answers for a removed Comment, though its place may stand in the
@@ -256,7 +269,9 @@ async fn read_comment(
     let seen = comment_seen_by(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoComment)?;
-    let page = seen.page_for(&state.pool, reader).await?;
+    let page = seen
+        .page_for(&state.pool, reader, ThreadOrder::default())
+        .await?;
     let post = CommentedPostResponse::new(seen.comment.post, &seen.post_title);
     Ok(Json(SingleCommentResponse::new(&seen.comment, post, page)))
 }
@@ -782,12 +797,13 @@ struct ReadPost<'a> {
     hidden: bool,
 }
 
-/// The page `page` of the thread of `post`, which `reader` sees.
+/// The page `page` of the thread of `post`, which `reader` sees, in `order`.
 async fn thread(
     state: &AppState,
     post: &ReadPost<'_>,
     reader: Option<&CurrentMember>,
     page: PageRequest,
+    order: ThreadOrder,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let pool = &state.pool;
     let commenting = match reader {
@@ -797,10 +813,12 @@ async fn thread(
     let reader = reader.map(|CurrentMember(member)| member.id());
     let (limit, offset) = (page.limit(), page.offset());
     let comments =
-        infrastructure::thread_page(pool, post.id, post.hidden, reader, limit, offset).await?;
+        infrastructure::thread_page(pool, post.id, post.hidden, reader, order, limit, offset)
+            .await?;
     let count = infrastructure::count_thread(pool, post.id, reader).await?;
     Ok(Json(ThreadPageResponse::new(
         page,
+        order,
         comments,
         &count,
         post.posted_by,

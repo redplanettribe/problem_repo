@@ -181,8 +181,8 @@ export function ownCommentRemovalFormPath(
 }
 
 /**
- * Page `page` of the thread of `post`, 20 Comments and lines in the place of one oldest first, each
- * with its Replies, or null when the person whose request is being rendered may see no such Post,
+ * Page `page` of the thread of `post`, 20 Comments and lines in the place of one, most voted first,
+ * each with its Replies, or null when the person whose request is being rendered may see no such Post,
  * the API knowing who asks from the cookies the client forwards. The pages are counted for them. A
  * page past the last comes with no Comments, and `totalPages` says which the last one is.
  *

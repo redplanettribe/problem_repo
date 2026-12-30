@@ -1,5 +1,5 @@
-//! Reading one **Comment** by its number (spec #480, "The redirecting address"; ADR 0029;
-//! story 9), through the router on a freshly migrated Postgres per test.
+//! Reading one **Comment** by its number (spec #480, "The redirecting address", and
+//! #516, "Where the browser lands"; ADR 0029), through the router on a freshly migrated Postgres per test.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -13,7 +13,7 @@ use time::Duration;
 use common::{
     LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, hide_comment_by_command, hide_problem,
     hide_solution, logged_in_member, read_as, remove_comment_by_command, with_comment,
-    with_comments_ago, with_reply,
+    with_comments_ago, with_reply, with_votes_on_comments,
 };
 
 /// What `reader` (nobody when `None`) reads of the **Comment** numbered `number`.
@@ -95,6 +95,42 @@ async fn a_comment_answers_the_page_that_holds_it_and_a_reply_that_of_its_commen
         let reply = comment_read_by(&pool, to_the_last, None).await;
         assert_eq!(reply["text"][0]["text"], "A la última.");
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn votes_that_move_a_comment_to_another_page_move_the_page_answered(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    for post in [PROBLEM, SOLUTION] {
+        let comments = with_comments_ago(&pool, &ana, post, 21, Duration::ZERO).await;
+        let to_the_last = with_reply(&pool, &ana, comments[20], "A la última.").await;
+
+        // A Reply's move nothing.
+        with_votes_on_comments(&pool, &[&ana], &[to_the_last]).await;
+        assert_eq!(page_of(&pool, comments[20]).await, 2);
+
+        with_votes_on_comments(&pool, &[&ana], &comments[20..]).await;
+        for number in [comments[20], to_the_last, comments[0], comments[18]] {
+            assert_eq!(page_of(&pool, number).await, 1);
+        }
+        assert_eq!(page_of(&pool, comments[19]).await, 2);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_comment_answers_its_own_member_the_page_of_one_with_no_votes(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    with_comments_ago(&pool, &ana, PROBLEM, 20, Duration::ZERO).await;
+    let hidden = with_comment(&pool, &beto, PROBLEM, "Oculto.").await;
+    let in_view = with_reply(&pool, &ana, hidden, "Bajo el oculto.").await;
+    with_votes_on_comments(&pool, &[&ana], &[hidden]).await;
+    assert_eq!(page_of(&pool, in_view).await, 1);
+
+    hide_comment_by_command(&pool, hidden).await.unwrap();
+
+    let own = comment_read_by(&pool, hidden, Some(&beto)).await;
+    assert_eq!(own["page"], 2);
+    assert_eq!(page_of(&pool, in_view).await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

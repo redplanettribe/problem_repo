@@ -74,8 +74,8 @@ export interface paths {
         };
         /**
          * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-         *     that Post's thread that holds it for the person asking, and its text split into plain text and
-         *     links.
+         *     that Post's thread, in its default order, that holds it for the person asking, and its text
+         *     split into plain text and links.
          * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
          *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
          *     thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
@@ -878,10 +878,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
-         *     Comments directly under it, each with every one of its Replies, oldest first too, with how many
-         *     pages there are and how many Comments, Replies included.
-         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
+         * One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly
+         *     under it, each with every one of its Replies, with how many pages there are and how many
+         *     Comments, Replies included.
+         * @description They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;
+         *     the Replies under each read oldest first in both, and their Votes do not move it. The place of a
+         *     removed or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`
+         *     names the order read.
+         *
+         *     Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
          *     who posted the Problem, when it was written and last edited, and its text split into plain text
          *     and links. Each says too how many Votes it holds, never who cast them, and whether the Member
          *     asking holds one; the count is null while the Comment or the Problem is Hidden. A removed
@@ -1743,10 +1748,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
-         * @description What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
-         *     The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
-         *     to anyone else it answers the same `404` as a number no Solution has.
+         * One page of the Comments under a Solution, for anyone, logged in or not.
+         * @description What it answers, how it is ordered and paged and what it leaves out are those of the thread of
+         *     a Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the
+         *     Solution; to anyone else it answers the same `404` as a number no Solution has.
          */
         get: operations["readSolutionThread"];
         put?: never;
@@ -3671,7 +3676,13 @@ export interface components {
              */
             takesReplies: boolean;
         };
-        /** @description One page of the thread of a **Post**: the **Comments** under it, oldest first. */
+        /**
+         * @description The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest
+         *     first in either.
+         * @enum {string}
+         */
+        ThreadOrder: "votos" | "recientes";
+        /** @description One page of the thread of a **Post**: the **Comments** under it, in `order`. */
         ThreadPage: {
             /**
              * Format: int64
@@ -3683,10 +3694,12 @@ export interface components {
             commenting: components["schemas"]["CommentingState"] | null;
             /**
              * @description The **Comments** directly under the **Post** that this page holds, and the lines in the
-             *     place of one the person asking does not read, at most 20 in all, oldest first; empty when
+             *     place of one the person asking does not read, at most 20 in all, in `order`; empty when
              *     the thread is, and past its last page.
              */
             comments: components["schemas"]["ThreadPlace"][];
+            /** @description The order they are read in, whichever value asked for it. */
+            order: components["schemas"]["ThreadOrder"];
             /**
              * Format: int32
              * @description The page asked for, which may be past the last.
@@ -5383,6 +5396,8 @@ export interface operations {
             query?: {
                 /** @description The 1-based page number; defaults to 1. */
                 page?: number;
+                /** @description The order of the thread; `votos` when left out, and for any value that names no order. */
+                orden?: "votos" | "recientes";
             };
             header?: never;
             path: {
@@ -6762,6 +6777,8 @@ export interface operations {
             query?: {
                 /** @description The 1-based page number; defaults to 1. */
                 page?: number;
+                /** @description The order of the thread; `votos` when left out, and for any value that names no order. */
+                orden?: "votos" | "recientes";
             };
             header?: never;
             path: {

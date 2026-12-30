@@ -1,6 +1,6 @@
 //! Reading a page of a **Post's** thread (spec #480, "The thread"; stories 1 to 6 and 8), with the
-//! count of **Votes** on each **Comment** (spec #516, "The pill"; stories 10 and 20), through the
-//! router on a freshly migrated Postgres per test. What is the same for both kinds of **Post** is
+//! count of **Votes** on each **Comment** and the two orders it reads in (spec #516, "The pill" and
+//! "The order of the thread"; stories 10 to 15 and 20), through the router on a freshly migrated Postgres per test. What is the same for both kinds of **Post** is
 //! asked of both.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -28,6 +28,20 @@ const AVATAR: &str = "0123456789abcdef0123456789abcdef";
 /// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`.
 async fn page_of(pool: &PgPool, post: PostNumber, page: u32, reader: Option<&LoggedIn>) -> Value {
     let uri = format!("{}?page={page}", thread_uri(post));
+    let response = read_as(pool, &uri, reader).await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body
+}
+
+/// What `reader` reads of the page `page` of the thread of `post`, asked for in `order`.
+async fn page_in_order(
+    pool: &PgPool,
+    post: PostNumber,
+    order: &str,
+    page: u32,
+    reader: Option<&LoggedIn>,
+) -> Value {
+    let uri = format!("{}?orden={order}&page={page}", thread_uri(post));
     let response = read_as(pool, &uri, reader).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
@@ -74,9 +88,7 @@ fn forget_what_is_the_readers(thread: &mut Value) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn nobody_and_a_member_read_the_same_thread_oldest_first_with_replies_under_each(
-    pool: PgPool,
-) {
+async fn nobody_and_a_member_read_the_same_thread_with_replies_under_each(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     for post in [PROBLEM, SOLUTION] {
@@ -454,6 +466,161 @@ async fn the_thread_of_a_hidden_post_tells_its_poster_no_votes_until_it_is_shown
     unhide_problem(&pool, PROBLEM.number).await;
     unhide_solution(&pool, SOLUTION.number).await;
     assert_eq!(read().await, before);
+}
+
+// The two orders.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_thread_reads_most_voted_first_a_tie_oldest_first_or_newest_first(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let written = with_comments_ago(&pool, &ana, post, 5, Duration::ZERO).await;
+        let [none, one, two, also_one, also_none] = written[..] else {
+            panic!("five were written");
+        };
+        with_votes_on_comments(&pool, &[&ana], &[also_one, one, two]).await;
+        with_votes_on_comments(&pool, &[&beto], &[two]).await;
+
+        for reader in [None, Some(&ana), Some(&beto)] {
+            let by_votes = page_of(&pool, post, 1, reader).await;
+            assert_eq!(
+                numbers_of(&by_votes["comments"]),
+                [two, one, also_one, none, also_none]
+            );
+            assert_eq!(by_votes["order"], "votos");
+
+            let newest = page_in_order(&pool, post, "recientes", 1, reader).await;
+            assert_eq!(
+                numbers_of(&newest["comments"]),
+                [also_none, also_one, two, one, none]
+            );
+            assert_eq!(newest["order"], "recientes");
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_order_that_is_none_reads_as_the_default_and_so_does_its_own_name(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    for post in [PROBLEM, SOLUTION] {
+        let written = with_comments_ago(&pool, &ana, post, 2, Duration::ZERO).await;
+        with_votes_on_comments(&pool, &[&ana], &written[1..]).await;
+        let default = thread_of(&pool, post).await;
+
+        for order in ["votos", "", "antiguos", "Recientes", "%FF"] {
+            let read = page_in_order(&pool, post, order, 1, None).await;
+            assert_eq!(read, default, "{order}");
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn replies_read_oldest_first_in_both_orders_and_their_votes_move_nothing(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let first = with_comment(&pool, &ana, post, "Uno").await;
+        let second = with_comment(&pool, &ana, post, "Dos").await;
+        let third = with_comment(&pool, &ana, post, "Tres").await;
+        let older = with_reply(&pool, &ana, third, "Cuatro").await;
+        let newer = with_reply(&pool, &ana, third, "Cinco").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[newer]).await;
+        with_votes_on_comments(&pool, &[&ana], &[second]).await;
+
+        assert_eq!(
+            numbers_in(&thread_of(&pool, post).await),
+            [
+                (second, vec![]),
+                (first, vec![]),
+                (third, vec![older, newer])
+            ]
+        );
+        assert_eq!(
+            numbers_in(&page_in_order(&pool, post, "recientes", 1, None).await),
+            [
+                (third, vec![older, newer]),
+                (second, vec![]),
+                (first, vec![])
+            ]
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_comment_is_ordered_as_having_no_votes_until_it_is_shown_again(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let none = with_comment(&pool, &ana, post, "Uno").await;
+        let hidden = with_comment(&pool, &beto, post, "Dos").await;
+        with_reply(&pool, &ana, hidden, "Tres").await;
+        let one = with_comment(&pool, &ana, post, "Cuatro").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[hidden]).await;
+        with_votes_on_comments(&pool, &[&ana], &[one]).await;
+        let read_by = async |reader| {
+            let thread = page_of(&pool, post, 1, reader).await;
+            numbers_of(&thread["comments"])
+        };
+
+        hide_comment_by_command(&pool, hidden).await.unwrap();
+        // Beto too, who reads it in full in the same place.
+        for reader in [None, Some(&ana), Some(&beto)] {
+            assert_eq!(read_by(reader).await, [one, none, hidden]);
+        }
+
+        unhide_comment_by_command(&pool, hidden).await.unwrap();
+        assert_eq!(read_by(None).await, [hidden, one, none]);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_placeholder_is_ordered_as_having_no_votes(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let none = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let removed = with_comment(&pool, &ana, PROBLEM, "Dos").await;
+    let reply = with_reply(&pool, &ana, removed, "Tres").await;
+    let one = with_comment(&pool, &ana, PROBLEM, "Cuatro").await;
+    with_votes_on_comments(&pool, &[&ana], &[removed, reply, one]).await;
+
+    remove_comment_by_command(&pool, removed).await.unwrap();
+
+    let thread = thread_of(&pool, PROBLEM).await;
+    assert_eq!(numbers_of(&thread["comments"]), [one, none, removed]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn each_order_is_paged_by_20_places_and_says_which_page_is_the_last(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    for post in [PROBLEM, SOLUTION] {
+        let mut by_votes = with_comments_ago(&pool, &ana, post, 20, Duration::ZERO).await;
+        for order in ["votos", "recientes"] {
+            let only_page = page_in_order(&pool, post, order, 1, None).await;
+            assert_eq!(numbers_of(&only_page["comments"]).len(), 20);
+            assert_eq!(counts_in(&only_page), [1, 1, 20]);
+        }
+
+        let last = with_comment(&pool, &ana, post, "Uno más.").await;
+        let newest: Vec<_> = [last]
+            .into_iter()
+            .chain(by_votes.iter().rev().copied())
+            .collect();
+        with_votes_on_comments(&pool, &[&ana], &[last]).await;
+        by_votes.insert(0, last);
+
+        for (order, expected) in [("votos", by_votes), ("recientes", newest)] {
+            let first_page = page_in_order(&pool, post, order, 1, None).await;
+            assert_eq!(numbers_of(&first_page["comments"]), expected[..20]);
+            assert_eq!(counts_in(&first_page), [1, 2, 21]);
+            let second_page = page_in_order(&pool, post, order, 2, None).await;
+            assert_eq!(numbers_of(&second_page["comments"]), expected[20..]);
+            assert_eq!(counts_in(&second_page), [2, 2, 21]);
+            let past = page_in_order(&pool, post, order, 3, None).await;
+            assert_eq!(past["comments"], json!([]));
+            assert_eq!(counts_in(&past), [3, 2, 21]);
+            assert_eq!(past["order"], order);
+        }
+    }
 }
 
 /// A place of a thread: what stands there, its number and its **Replies**, each with whether it is
