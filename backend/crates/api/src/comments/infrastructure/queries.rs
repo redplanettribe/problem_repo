@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::comment_repository::{post_columns, post_numbered};
 use super::read_models::{
-    CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
-    ThreadCountReadModel, ThreadPlaceReadModel,
+    CommentReadModel, CommentVotesReadModel, HeldInPlace, OwnCommentReadModel,
+    SingleCommentReadModel, ThreadCountReadModel, ThreadPlaceReadModel,
 };
 
 /// Runs a sqlx macro over the rows a thread shows a reader: the one place that decides which those
@@ -62,6 +62,9 @@ struct ThreadRow {
     edited_at: Option<OffsetDateTime>,
     text: Option<String>,
     hidden: bool,
+    /// Null too for a **Comment** the reader is told no count of.
+    votes: Option<i64>,
+    voted_by_reader: bool,
     stored_replies: i64,
 }
 
@@ -87,6 +90,10 @@ impl ThreadRow {
             edited_at: self.edited_at,
             text: self.text?,
             hidden: self.hidden,
+            votes: self.votes.map(|votes| CommentVotesReadModel {
+                votes,
+                voted_by_reader: self.voted_by_reader,
+            }),
         })
     }
 }
@@ -94,9 +101,13 @@ impl ThreadRow {
 /// At most `limit` of the places directly under `post` that `reader` is shown, after skipping
 /// `offset`, oldest first by number, each with every one of its **Replies** they are shown, so that a
 /// **Comment** takes one place however many it has, and the line in the place of one takes one too.
+///
+/// None carries its **Votes** when the **Post** is **Hidden**, which `post_hidden` says, since whether
+/// it is belongs to the feature that owns it.
 pub async fn thread_page(
     pool: &PgPool,
     post: PostId,
+    post_hidden: bool,
     reader: Option<MemberId>,
     limit: i64,
     offset: i64,
@@ -115,7 +126,9 @@ pub async fn thread_page(
     ))
     .fetch_all(pool)
     .await?;
-    // Of a Comment the reader may not read, no text, name, Avatar or date leaves the database.
+    // Of a Comment the reader may not read, no text, name, Avatar or date leaves the database, nor
+    // the count of Votes of one that is not in view for everyone. A placeholder may hold some, which
+    // the release before Votes on Comments leaves after a rollback.
     let rows = visible_comments!(to reader, query_as!(
         ThreadRow,
         r#"SELECT comments.id, comments.number, comments.replies_to,
@@ -128,11 +141,17 @@ pub async fn thread_page(
             CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,
             CASE WHEN seen.readable THEN comments.text END AS text,
             comments.hidden_at IS NOT NULL AS "hidden!",
+            CASE WHEN seen.readable AND comments.hidden_at IS NULL AND NOT $3
+                 THEN (SELECT count(*) FROM comment_votes WHERE comment_id = comments.id)
+            END AS votes,
+            EXISTS (SELECT 1 FROM comment_votes
+                     WHERE comment_id = comments.id AND member_id = $1) AS "voted_by_reader!",
             (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)
                 AS "stored_replies!""#,
         "AND (comments.id = ANY($2) OR comments.replies_to = ANY($2))
          ORDER BY comments.number",
         &on_the_page,
+        post_hidden,
     ))
     .fetch_all(pool)
     .await?;

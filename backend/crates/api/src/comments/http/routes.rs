@@ -78,14 +78,15 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
 /// Comments directly under it, each with every one of its Replies, oldest first too, with how many
 /// pages there are and how many Comments, Replies included.
 ///
-/// Each says who posted it, with their Avatar, or nobody once they left the site, whether they
-/// are who posted the Problem, when it was written and last edited, and its text split into plain
-/// text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-/// else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
-/// leaves a place that says it is not available while a Reply under it is in view, and nothing
-/// otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
-/// the person asking. The count of Comments is the same for everyone, with no Hidden one and no
-/// place of a removed one.
+/// Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
+/// who posted the Problem, when it was written and last edited, and its text split into plain text
+/// and links. Each says too how many Votes it holds, never who cast them, and whether the Member
+/// asking holds one; the count is null while the Comment or the Problem is Hidden. A removed
+/// Comment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden
+/// Comment is read by its own Member alone, marked as such; to anyone else it leaves a place that
+/// says it is not available while a Reply under it is in view, and nothing otherwise. Either place
+/// takes one of the 20 for those who see it, so the pages are counted for the person asking. The
+/// count of Comments is the same for everyone, with no Hidden one and no place of a removed one.
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. `commenting` says whether the Member asking may write now, and is null when nobody is
@@ -141,15 +142,12 @@ async fn problem_thread(
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    let post = PostId::problem(problem.id);
-    thread(
-        &state,
-        post,
-        problem.posted_by.as_deref(),
-        member.as_ref(),
-        page,
-    )
-    .await
+    let post = ReadPost {
+        id: PostId::problem(problem.id),
+        posted_by: problem.posted_by.as_deref(),
+        hidden: problem.hidden,
+    };
+    thread(&state, &post, member.as_ref(), page).await
 }
 
 /// One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
@@ -205,15 +203,12 @@ async fn solution_thread(
     let solution = solutions::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoSolution)?;
-    let post = PostId::solution(solution.id);
-    thread(
-        &state,
-        post,
-        solution.posted_by.as_deref(),
-        member.as_ref(),
-        page,
-    )
-    .await
+    let post = ReadPost {
+        id: PostId::solution(solution.id),
+        posted_by: solution.posted_by.as_deref(),
+        hidden: solution.hidden,
+    };
+    thread(&state, &post, member.as_ref(), page).await
 }
 
 /// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
@@ -779,11 +774,18 @@ fn page_asked_for(
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
 }
 
-/// The page `page` of the thread of `post`, which `reader` sees and `post_posted_by` posted.
+/// What the read of a thread takes of its **Post**, of either kind, which the reader sees.
+struct ReadPost<'a> {
+    id: PostId,
+    /// The **Username** of the **Member** it was posted by; `None` once they left the site.
+    posted_by: Option<&'a str>,
+    hidden: bool,
+}
+
+/// The page `page` of the thread of `post`, which `reader` sees.
 async fn thread(
     state: &AppState,
-    post: PostId,
-    post_posted_by: Option<&str>,
+    post: &ReadPost<'_>,
     reader: Option<&CurrentMember>,
     page: PageRequest,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
@@ -794,13 +796,14 @@ async fn thread(
     };
     let reader = reader.map(|CurrentMember(member)| member.id());
     let (limit, offset) = (page.limit(), page.offset());
-    let comments = infrastructure::thread_page(pool, post, reader, limit, offset).await?;
-    let count = infrastructure::count_thread(pool, post, reader).await?;
+    let comments =
+        infrastructure::thread_page(pool, post.id, post.hidden, reader, limit, offset).await?;
+    let count = infrastructure::count_thread(pool, post.id, reader).await?;
     Ok(Json(ThreadPageResponse::new(
         page,
         comments,
         &count,
-        post_posted_by,
+        post.posted_by,
         commenting,
     )))
 }

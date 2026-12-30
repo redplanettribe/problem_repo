@@ -2310,7 +2310,7 @@
           "comments"
         ],
         "summary": "One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20\nComments directly under it, each with every one of its Replies, oldest first too, with how many\npages there are and how many Comments, Replies included.",
-        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they\nare who posted the Problem, when it was written and last edited, and its text split into plain\ntext and links. A removed Comment with a Reply in view leaves a place that says so, and nothing\nelse of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it\nleaves a place that says it is not available while a Reply under it is in view, and nothing\notherwise. Either place takes one of the 20 for those who see it, so the pages are counted for\nthe person asking. The count of Comments is the same for everyone, with no Hidden one and no\nplace of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
+        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they are\nwho posted the Problem, when it was written and last edited, and its text split into plain text\nand links. Each says too how many Votes it holds, never who cast them, and whether the Member\nasking holds one; the count is null while the Comment or the Problem is Hidden. A removed\nComment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden\nComment is read by its own Member alone, marked as such; to anyone else it leaves a place that\nsays it is not available while a Reply under it is in view, and nothing otherwise. Either place\ntakes one of the 20 for those who see it, so the pages are counted for the person asking. The\ncount of Comments is the same for everyone, with no Hidden one and no place of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
         "operationId": "readProblemThread",
         "parameters": [
           {
@@ -5232,6 +5232,8 @@
           "writtenAt",
           "editedAt",
           "hidden",
+          "votes",
+          "votedByMe",
           "text"
         ],
         "properties": {
@@ -5285,6 +5287,19 @@
               "$ref": "#/components/schemas/TextPiece"
             },
             "description": "Its text split into pieces, in order: put together they are the text exactly, its line\nbreaks included."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in, and whenever `votes` is null."
+          },
+          "votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,\nwhile it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.",
+            "minimum": 0
           },
           "writtenAt": {
             "type": "string",

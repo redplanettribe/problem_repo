@@ -11,6 +11,7 @@ mod common;
 
 use api::{MIGRATOR, SchemaError, check_schema, remove_votes_by_username};
 use axum::http::StatusCode;
+use serde_json::json;
 use sqlx::{PgPool, Row};
 
 use common::{
@@ -4296,6 +4297,24 @@ async fn the_cleanup_deletes_the_votes_the_release_before_them_leaves_on_a_place
 
     assert_eq!(count(&pool, "comments").await, 3);
     assert_eq!(voted_comments(&pool).await, [REPLY, SOLUTION_COMMENT]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn no_read_counts_a_vote_the_release_before_them_leaves_on_a_placeholder(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+    let comment = number_of(&pool, COMMENT).await;
+
+    older_release_removes(&pool, COMMENT, ("problem", 1), None, &[comment], &[]).await;
+
+    assert!(voted_comments(&pool).await.contains(&COMMENT.to_owned()));
+    let thread = read(&pool, "/api/v1/problems/1/comments", None).await.body;
+    let mut place = thread["comments"][0].clone();
+    // The Reply still in view keeps its own.
+    assert_eq!(place["replies"].take()[0]["votes"], 1);
+    assert_eq!(
+        place,
+        json!({ "kind": "removed", "number": comment, "takesReplies": true, "replies": null })
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

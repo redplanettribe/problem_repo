@@ -881,14 +881,15 @@ export interface paths {
          * One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
          *     Comments directly under it, each with every one of its Replies, oldest first too, with how many
          *     pages there are and how many Comments, Replies included.
-         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
-         *     are who posted the Problem, when it was written and last edited, and its text split into plain
-         *     text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-         *     else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
-         *     leaves a place that says it is not available while a Reply under it is in view, and nothing
-         *     otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
-         *     the person asking. The count of Comments is the same for everyone, with no Hidden one and no
-         *     place of a removed one.
+         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
+         *     who posted the Problem, when it was written and last edited, and its text split into plain text
+         *     and links. Each says too how many Votes it holds, never who cast them, and whether the Member
+         *     asking holds one; the count is null while the Comment or the Problem is Hidden. A removed
+         *     Comment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden
+         *     Comment is read by its own Member alone, marked as such; to anyone else it leaves a place that
+         *     says it is not available while a Reply under it is in view, and nothing otherwise. Either place
+         *     takes one of the 20 for those who see it, so the pages are counted for the person asking. The
+         *     count of Comments is the same for everyone, with no Hidden one and no place of a removed one.
          *
          *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
          *     one is. `commenting` says whether the Member asking may write now, and is null when nobody is
@@ -2121,6 +2122,17 @@ export interface components {
              *     breaks included.
              */
             text: components["schemas"]["TextPiece"][];
+            /**
+             * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+             *     logged in, and whenever `votes` is null.
+             */
+            votedByMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,
+             *     while it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.
+             */
+            votes: number | null;
             /**
              * Format: date-time
              * @description When it was written. RFC 3339.

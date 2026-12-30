@@ -282,6 +282,13 @@ pub struct CommentResponse {
     /// Whether it is **Hidden**: true only to the **Member** it was **posted by**, since nobody else
     /// is sent one.
     pub hidden: bool,
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,
+    /// while it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.
+    #[schema(required = true, minimum = 0)]
+    pub votes: Option<i64>,
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+    /// logged in, and whenever `votes` is null.
+    pub voted_by_me: bool,
     /// Its text split into pieces, in order: put together they are the text exactly, its line
     /// breaks included.
     pub text: Vec<TextPieceResponse>,
@@ -300,6 +307,8 @@ impl CommentResponse {
             written_at: comment.written_at,
             edited_at: comment.edited_at,
             hidden: comment.hidden,
+            votes: comment.votes.as_ref().map(|votes| votes.votes),
+            voted_by_me: comment.votes.is_some_and(|votes| votes.voted_by_reader),
             text: pieces_of(&comment.text),
         }
     }

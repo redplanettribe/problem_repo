@@ -1776,8 +1776,15 @@ fn the_thread_of_a_post_of_each_kind_is_read_by_page_without_needing_a_member() 
             "writtenAt",
             "editedAt",
             "hidden",
+            "votes",
+            "votedByMe",
             "text"
         ])
+    );
+    // Null, not 0, where the site shows no count.
+    assert_eq!(
+        schemas["Comment"]["properties"]["votes"]["type"],
+        json!(["integer", "null"])
     );
     assert_eq!(
         schemas["ThreadComment"]["allOf"][1]["required"],

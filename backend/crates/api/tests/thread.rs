@@ -1,6 +1,7 @@
-//! Reading a page of a **Post's** thread (spec #480, "The thread"; stories 1 to 6 and 8), through
-//! the router on a freshly migrated Postgres per test. What is the same for both kinds of **Post**
-//! is asked of both.
+//! Reading a page of a **Post's** thread (spec #480, "The thread"; stories 1 to 6 and 8), with the
+//! count of **Votes** on each **Comment** (spec #516, "The pill"; stories 10 and 20), through the
+//! router on a freshly migrated Postgres per test. What is the same for both kinds of **Post** is
+//! asked of both.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -17,9 +18,9 @@ use common::{
     LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block,
     consent_to_the_notice_in_force, consent_to_the_older_notice, end_first_day_of,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
-    read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command,
-    with_avatar_the_store_lacks, with_comment, with_comment_edited_at, with_comments_ago,
-    with_reply,
+    read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command, unhide_problem,
+    unhide_solution, with_avatar_the_store_lacks, with_comment, with_comment_edited_at,
+    with_comments_ago, with_reply, with_votes_on_comments,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
@@ -133,6 +134,8 @@ async fn a_comment_carries_who_posted_it_when_and_its_text_in_pieces(pool: PgPoo
             "writtenAt": null,
             "editedAt": null,
             "hidden": false,
+            "votes": 0,
+            "votedByMe": false,
             "text": [
                 { "kind": "plain", "text": "Mira " },
                 { "kind": "link", "text": "https://a.org" },
@@ -289,6 +292,168 @@ async fn a_comment_with_100_replies_takes_no_more_hidden_ones_counted(pool: PgPo
     assert_eq!(thread["comments"][0]["takesReplies"], false);
     assert_eq!(numbers_of(&thread["comments"][0]["replies"]), replies);
     assert_eq!(thread["comments"][1]["takesReplies"], true);
+}
+
+/// The number of each **Comment** and **Reply** of `thread`, in the order they are read, with its count
+/// of **Votes**, null where none is told, and whether the reader holds one. The line in the place of a
+/// **Comment** has neither field, which reads as null and false.
+fn votes_in(thread: &Value) -> Vec<(i64, Option<i64>, bool)> {
+    let told = |comment: &Value| {
+        (
+            comment["number"].as_i64().unwrap(),
+            comment["votes"].as_i64(),
+            comment["votedByMe"] == true,
+        )
+    };
+    let places = thread["comments"].as_array().unwrap().iter();
+    places
+        .flat_map(|place| {
+            let replies = place["replies"].as_array().unwrap().iter();
+            std::iter::once(told(place)).chain(replies.map(told))
+        })
+        .collect()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_comment_and_a_reply_carry_their_count_of_votes_and_whether_the_reader_holds_one(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &ana, post, "Uno").await;
+        let reply = with_reply(&pool, &ana, comment, "Dos").await;
+        let with_none = with_comment(&pool, &ana, post, "Tres").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment]).await;
+        with_votes_on_comments(&pool, &[&beto], &[reply]).await;
+
+        for (reader, held) in [
+            (None, [false, false]),
+            (Some(&carla), [false, false]),
+            (Some(&ana), [true, false]),
+            (Some(&beto), [true, true]),
+        ] {
+            let thread = page_of(&pool, post, 1, reader).await;
+
+            assert_eq!(
+                votes_in(&thread),
+                [
+                    (comment, Some(2), held[0]),
+                    (reply, Some(1), held[1]),
+                    (with_none, Some(0), false),
+                ]
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_members_votes_still_count(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    with_votes_on_comments(&pool, &[&beto], &[comment]).await;
+
+    block(&pool, &beto, "spam").await;
+
+    let thread = thread_of(&pool, PROBLEM).await;
+    assert_eq!(votes_in(&thread), [(comment, Some(1), false)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_comment_tells_nobody_its_votes_until_it_is_shown_again(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &beto, post, "Uno").await;
+        let in_view = with_reply(&pool, &ana, comment, "Dos").await;
+        let hidden_reply = with_reply(&pool, &beto, comment, "Tres").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment, in_view, hidden_reply]).await;
+        let before = page_of(&pool, post, 1, Some(&beto)).await;
+        for number in [comment, hidden_reply] {
+            hide_comment_by_command(&pool, number).await.unwrap();
+        }
+
+        let to_nobody = page_of(&pool, post, 1, None).await;
+        assert_eq!(
+            votes_in(&to_nobody),
+            [(comment, None, false), (in_view, Some(2), false)]
+        );
+        // Beto wrote both and voted for them, and is not told that either.
+        let to_beto = page_of(&pool, post, 1, Some(&beto)).await;
+        assert_eq!(
+            votes_in(&to_beto),
+            [
+                (comment, None, false),
+                (in_view, Some(2), true),
+                (hidden_reply, None, false),
+            ]
+        );
+        assert_eq!(to_beto["comments"][0]["votes"], Value::Null);
+
+        for number in [comment, hidden_reply] {
+            unhide_comment_by_command(&pool, number).await.unwrap();
+        }
+        assert_eq!(page_of(&pool, post, 1, Some(&beto)).await, before);
+        assert_eq!(
+            votes_in(&before),
+            [comment, in_view, hidden_reply].map(|number| (number, Some(2), true))
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_under_a_placeholder_carries_its_count_of_votes(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let removed = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let reply = with_reply(&pool, &ana, removed, "Dos").await;
+    with_votes_on_comments(&pool, &[&ana], &[removed, reply]).await;
+
+    remove_comment_by_command(&pool, removed).await.unwrap();
+
+    let thread = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    assert_eq!(
+        votes_in(&thread),
+        [(removed, None, false), (reply, Some(1), true)]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_of_a_hidden_post_tells_its_poster_no_votes_until_it_is_shown_again(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &ana, post, "Uno").await;
+        let reply = with_reply(&pool, &ana, comment, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana], &[comment, reply]).await;
+    }
+    let read = async || {
+        [
+            page_of(&pool, PROBLEM, 1, Some(&ana)).await,
+            page_of(&pool, SOLUTION, 1, Some(&ana)).await,
+        ]
+    };
+    // Without the numbers, which differ between the two threads.
+    let told_in = |thread: &Value| -> Vec<_> {
+        let told = votes_in(thread).into_iter();
+        told.map(|(_, votes, held)| (votes, held)).collect()
+    };
+    let before = read().await;
+    for thread in &before {
+        assert_eq!(told_in(thread), [(Some(1), true), (Some(1), true)]);
+    }
+    hide_problem(&pool, PROBLEM.number, "spam", None).await;
+    hide_solution(&pool, SOLUTION.number, "spam", None).await;
+
+    for thread in read().await {
+        assert_eq!(told_in(&thread), [(None, false), (None, false)]);
+    }
+
+    unhide_problem(&pool, PROBLEM.number).await;
+    unhide_solution(&pool, SOLUTION.number).await;
+    assert_eq!(read().await, before);
 }
 
 /// A place of a thread: what stands there, its number and its **Replies**, each with whether it is
