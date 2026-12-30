@@ -8,8 +8,8 @@ use crate::problems::ListedRemoval;
 ///
 /// It does for them what the Problems feature's use case of the same name does for **Problems**:
 /// every number up to the highest listed is kept taken first (ADR 0029), then each listed
-/// **Comment** the restored database holds is erased alone with its **Reports**, and its record
-/// written with the listed date and reason. A **Reply** that went with its **Comment** is listed
+/// **Comment** the restored database holds is erased alone with its **Votes** and its **Reports**, and
+/// its record written with the listed date and reason. A **Reply** that went with its **Comment** is listed
 /// itself, so a placeholder is left exactly where a **Reply** stays. A number already recorded is
 /// skipped, and so is one the backup does not hold, whose record cannot be written again: the list
 /// does not say when it was written. Applying the list twice changes nothing more. Answers how many

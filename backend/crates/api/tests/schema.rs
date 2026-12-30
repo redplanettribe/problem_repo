@@ -4277,6 +4277,8 @@ async fn the_cleanup_deletes_the_votes_the_release_before_them_leaves_on_a_place
 ) {
     a_problem_and_a_solution_with_voted_comments(&pool).await;
     let comment = number_of(&pool, COMMENT).await;
+    // A Hidden one is no placeholder, and keeps its own.
+    older_release_hides(&pool, SOLUTION_COMMENT, &[]).await;
 
     // It knows the table no more than the first release with Comments, and removes one as that does.
     older_release_removes(&pool, COMMENT, ("problem", 1), None, &[comment], &[]).await;
