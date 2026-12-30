@@ -2,6 +2,7 @@
 
 mod cast_vote;
 mod commenting_state;
+mod delete_votes_on_placeholders;
 mod edit_comment;
 #[cfg(test)]
 pub(crate) mod fakes;
@@ -16,6 +17,7 @@ mod write_comment;
 
 pub use cast_vote::cast_vote;
 pub use commenting_state::{CommentingState, commenting_state};
+pub use delete_votes_on_placeholders::delete_votes_on_placeholders;
 pub use edit_comment::{CommentEdited, EditCommentError, EditCommentRequest, edit_comment};
 pub use forget_old_posters::forget_old_posters;
 pub use hide_comment::{HideCommentError, hide_comment};

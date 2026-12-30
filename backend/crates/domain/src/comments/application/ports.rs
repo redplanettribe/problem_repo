@@ -211,10 +211,10 @@ pub trait CommentRepository {
 
     /// Removes the **Comment** numbered `number`, if `remover` may remove it, at `removed_at` and as
     /// far as `reach` says, in one step that takes the locks of [`Self::write`] in their order.
-    /// The **Reports** about each one removed go, a record of each is stored, as
+    /// The **Votes** on each one removed and the **Reports** about it go, a record of each is stored, as
     /// [`CommentRemovalRecord::new`](crate::comments::CommentRemovalRecord::new) builds it, and
     /// [`CommentWithReplies::after_removing`](crate::comments::CommentWithReplies::after_removing)
-    /// says which rows go and which stays as a placeholder.
+    /// says which rows go, which stays as a placeholder and whose **Votes** go.
     ///
     /// A **Member** may remove only a **Comment** they posted, **Hidden** or not and whether or not
     /// its **Post** is; a number whose record still names them answers
@@ -315,4 +315,8 @@ pub trait CommentVoteRepository {
         number: i64,
         member_id: MemberId,
     ) -> Result<Voting<()>, RepositoryError>;
+
+    /// Deletes every **Vote** on a placeholder. [`CommentRepository::remove`] leaves none there, so
+    /// what it finds was left by the release before **Votes** on **Comments**, after a rollback.
+    async fn delete_on_placeholders(&self) -> Result<(), RepositoryError>;
 }

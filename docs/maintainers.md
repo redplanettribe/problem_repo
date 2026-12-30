@@ -139,7 +139,7 @@ backend comment remove --number <n> --reason <reason> [--with-replies]
 ```
 
 The number is the last one in the **Comment's** address, `/problemas/<address>/comentarios/<n>` or the same under `/soluciones/`; **Comments** have one numbering for the whole site, so it says nothing of the **Post's**.
-It removes any **Comment**, **Hidden** or shown, **posted by** a **Member** or by nobody, and under a **Hidden** **Post** too, with its text and its **Reports**, in one transaction.
+It removes any **Comment**, **Hidden** or shown, **posted by** a **Member** or by nobody, and under a **Hidden** **Post** too, with its text, its **Votes** and its **Reports**, in one transaction.
 
 - **Without `--with-replies`** the **Replies** under it stay, since they are other **Members'** words.
   While one of them is in view, the thread says "Comentario eliminado" in its place, with no name and no date, and that line goes when the last **Reply** is removed.
@@ -765,6 +765,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** and no **Solution** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no post carries" with how many, when there were any.
 Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
 Three steps clear who posted it from the record of every **Removed** **Problem**, **Solution** and **Comment** posted more than 24 hours ago, which no cap counts any more; the records themselves stay.
+Its step for **Comments** also deletes any **Vote** on a **Removed** **Comment** whose line stays in the thread, which a removal leaves behind only when run by a release from before **Votes** on **Comments**, as after a rollback.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

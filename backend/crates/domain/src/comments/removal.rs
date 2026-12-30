@@ -1,6 +1,6 @@
 //! What a **Removed** **Comment** leaves behind (ADR 0022): which rows go, which one stays as a
-//! placeholder, and the record. Whatever removes **Comments** in a transaction of its own takes
-//! both from here, so that the rule is written once.
+//! placeholder, whose **Votes** go, and the record. Whatever removes **Comments** in a transaction
+//! of its own takes all of it from here, so that the rule is written once.
 
 use time::OffsetDateTime;
 
@@ -28,6 +28,9 @@ pub struct LeftBehind {
     pub placeholder: Option<i64>,
     /// The numbers whose rows go, a placeholder left with no **Reply** included.
     pub gone: Vec<i64>,
+    /// The numbers whose **Votes** go: every row that goes, and the one that becomes a placeholder,
+    /// which holds none.
+    pub votes_gone: Vec<i64>,
 }
 
 impl CommentWithReplies {
@@ -44,8 +47,9 @@ impl CommentWithReplies {
 
     /// What is left when the ones numbered `removed` are **Removed** at once: a **Reply** leaves no
     /// row, a **Comment** leaves a placeholder while a **Reply** stays under it and no row
-    /// otherwise, and a placeholder goes with its last **Reply**. The one place the rule is
-    /// written. A number of `removed` that is none of these is ignored.
+    /// otherwise, and a placeholder goes with its last **Reply**. The **Votes** on each one
+    /// **Removed** go, whether or not its row stays. The one place the rule is written. A number of
+    /// `removed` that is none of these is ignored.
     #[must_use]
     pub fn after_removing(&self, removed: &[i64]) -> LeftBehind {
         let mut gone: Vec<i64> = self
@@ -59,8 +63,10 @@ impl CommentWithReplies {
         if !a_reply_stays && (removed || self.placeholder) {
             gone.push(self.number);
         }
+        let placeholder = (a_reply_stays && removed && !self.placeholder).then_some(self.number);
         LeftBehind {
-            placeholder: (a_reply_stays && removed && !self.placeholder).then_some(self.number),
+            placeholder,
+            votes_gone: placeholder.iter().chain(&gone).copied().collect(),
             gone,
         }
     }
@@ -194,30 +200,35 @@ mod tests {
         }
     }
 
-    fn left(placeholder: Option<i64>, gone: &[i64]) -> LeftBehind {
+    fn left(placeholder: Option<i64>, gone: &[i64], votes_gone: &[i64]) -> LeftBehind {
         LeftBehind {
             placeholder,
             gone: gone.to_vec(),
+            votes_gone: votes_gone.to_vec(),
         }
     }
 
     #[test]
     fn what_stays_under_a_comment_decides_what_a_removal_leaves() {
         let cases = [
-            // A Comment, with no Replies and with some.
-            (comment(&[]), vec![4], left(None, &[4])),
-            (comment(&[7, 9]), vec![4], left(Some(4), &[])),
+            // A Comment, with no Replies and with some: its Votes go though a placeholder stays.
+            (comment(&[]), vec![4], left(None, &[4], &[4])),
+            (comment(&[7, 9]), vec![4], left(Some(4), &[], &[4])),
             // A Reply, the last one included: the Comment stays as it was.
-            (comment(&[7, 9]), vec![7], left(None, &[7])),
-            (comment(&[7]), vec![7], left(None, &[7])),
+            (comment(&[7, 9]), vec![7], left(None, &[7], &[7])),
+            (comment(&[7]), vec![7], left(None, &[7], &[7])),
             // Under a placeholder, a Reply and then the last one.
-            (placeholder(&[7, 9]), vec![9], left(None, &[9])),
-            (placeholder(&[9]), vec![9], left(None, &[9, 4])),
+            (placeholder(&[7, 9]), vec![9], left(None, &[9], &[9])),
+            (placeholder(&[9]), vec![9], left(None, &[9, 4], &[9, 4])),
             // Several at once: every one, and some with one that stays.
-            (comment(&[7, 9]), vec![4, 7, 9], left(None, &[7, 9, 4])),
-            (comment(&[7, 9]), vec![4, 9], left(Some(4), &[9])),
+            (
+                comment(&[7, 9]),
+                vec![4, 7, 9],
+                left(None, &[7, 9, 4], &[7, 9, 4]),
+            ),
+            (comment(&[7, 9]), vec![4, 9], left(Some(4), &[9], &[4, 9])),
             // A placeholder is not Removed twice.
-            (placeholder(&[7]), vec![4], left(None, &[])),
+            (placeholder(&[7]), vec![4], left(None, &[], &[])),
         ];
         for (rows, removed, left) in cases {
             assert_eq!(

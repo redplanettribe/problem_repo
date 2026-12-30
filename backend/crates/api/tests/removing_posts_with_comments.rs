@@ -20,10 +20,11 @@ use common::{
     CommentRecordRow, LoggedIn, NewProblem, NewReport, NewSolution, PROBLEM, SOLUTION,
     ana_and_two_posts, assert_sent_to, back_up, comment_hides, comment_records,
     commenting_state_of, count, hide_comment_by_command, leave_by_the_form, let_comments_age,
-    lock_post, logged_in_member, remove_comment_as, remove_problem, remove_problem_as,
-    remove_solution_as, restore, rows_in, stored_comments, until_a_statement_waits,
-    until_statements_wait, with_comment, with_comment_report, with_comments_ago, with_problem,
-    with_reply, with_report, with_solution, write_comment_as,
+    lock_post, lock_votes_on_comment, logged_in_member, remove_comment_as, remove_problem,
+    remove_problem_as, remove_solution_as, restore, rows_in, stored_comments,
+    until_a_statement_waits, until_statements_wait, voted_comments, with_comment,
+    with_comment_report, with_comments_ago, with_problem, with_reply, with_report, with_solution,
+    with_votes_on_comments, write_comment_as,
 };
 
 const BOTH: [PostNumber; 2] = [PROBLEM, SOLUTION];
@@ -208,6 +209,24 @@ async fn their_reports_go_and_those_about_another_post_stay(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_votes_on_them_go_and_those_under_another_post_stay(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let mut under_each = Vec::new();
+    for post in BOTH {
+        let comment = with_comment(&pool, &beto, post, "Uno").await;
+        let reply = with_reply(&pool, &ana, comment, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment, reply]).await;
+        under_each.push([comment, reply]);
+    }
+
+    remove_as(&pool, &ana, SOLUTION).await;
+    assert_eq!(voted_comments(&pool).await, under_each[0]);
+    remove_by_command(&pool, PROBLEM).await;
+    assert_eq!(count(&pool, "comment_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_caps_still_count_those_that_went_with_a_post(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
@@ -245,12 +264,18 @@ async fn the_caps_still_count_those_that_went_with_a_post(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_removal_applied_again_after_a_restore_takes_them_again(pool: PgPool) {
-    const TABLES: [&str; 3] = ["comments", "removed_comments", "removed_posts"];
+    const TABLES: [&str; 4] = [
+        "comments",
+        "comment_votes",
+        "removed_comments",
+        "removed_posts",
+    ];
     let ana = ana_and_two_posts(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     for post in BOTH {
         let comment = with_comment(&pool, &beto, post, "Uno").await;
-        with_reply(&pool, &ana, comment, "Dos").await;
+        let reply = with_reply(&pool, &ana, comment, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment, reply]).await;
     }
     let backup = back_up(&pool).await;
     remove_as(&pool, &ana, SOLUTION).await;
@@ -336,4 +361,25 @@ async fn two_members_who_commented_under_each_others_posts_remove_them_at_once(p
         posters(&comment_records(&pool).await),
         [(1, Some("Beto")), (2, Some("Ana"))]
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_takes_the_votes_on_them_in_the_order_of_their_key(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let first = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let second = with_comment(&pool, &ana, PROBLEM, "Dos").await;
+    // Stored in the other order, the one a table read from its start would give.
+    with_votes_on_comments(&pool, &[&ana], &[second, first]).await;
+    let mut held = pool.begin().await.unwrap();
+    lock_votes_on_comment(&mut held, first).await;
+
+    // Whoever leaves with Votes on both takes the first and then the second, as is done here: were
+    // the removal holding the second already, each would wait for the other.
+    tokio::join!(remove_by_command(&pool, PROBLEM), async {
+        until_a_statement_waits(&pool).await;
+        lock_votes_on_comment(&mut held, second).await;
+        held.commit().await.unwrap();
+    });
+
+    assert_eq!(count(&pool, "comment_votes").await, 0);
 }

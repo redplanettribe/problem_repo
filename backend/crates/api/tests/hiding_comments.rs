@@ -17,8 +17,9 @@ use common::{
     PROBLEM, SOLUTION, ana_and_two_posts, comment_hides, hide_comment_by_command,
     hide_comment_with_replies_by_command, hide_problem, hide_solution, leave_by_command,
     lock_comment, logged_in_member, remove_comment_by_command, unhide_comment_by_command,
-    unhide_comment_with_replies_by_command, until_a_statement_waits, until_statements_wait,
-    with_comment, with_reply, write_comment_as,
+    unhide_comment_with_replies_by_command, unhide_problem, unhide_solution,
+    until_a_statement_waits, until_statements_wait, votes_on_comments, with_comment, with_reply,
+    with_votes_on_comments, write_comment_as,
 };
 
 /// The number of each **Hidden** row, its reason and whether it was **Hidden** with the **Comment**
@@ -181,6 +182,42 @@ async fn each_command_refuses_what_it_cannot_change_and_changes_nothing(pool: Pg
     }
 
     assert_eq!(comment_hides(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn hiding_and_showing_a_comment_or_its_post_keeps_the_votes(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let mut comments = Vec::new();
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &ana, post, "Uno").await;
+        let reply = with_reply(&pool, &beto, comment, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment, reply]).await;
+        comments.push(comment);
+    }
+    let cast = votes_on_comments(&pool).await;
+    assert_eq!(cast.len(), 8);
+
+    for number in comments {
+        hide_comment_by_command(&pool, number).await.unwrap();
+        assert_eq!(votes_on_comments(&pool).await, cast);
+        unhide_comment_by_command(&pool, number).await.unwrap();
+        assert_eq!(votes_on_comments(&pool).await, cast);
+        hide_comment_with_replies_by_command(&pool, number)
+            .await
+            .unwrap();
+        assert_eq!(votes_on_comments(&pool).await, cast);
+        unhide_comment_with_replies_by_command(&pool, number)
+            .await
+            .unwrap();
+        assert_eq!(votes_on_comments(&pool).await, cast);
+    }
+    hide_problem(&pool, PROBLEM.number, "spam", None).await;
+    hide_solution(&pool, SOLUTION.number, "spam", None).await;
+    assert_eq!(votes_on_comments(&pool).await, cast);
+    unhide_problem(&pool, PROBLEM.number).await;
+    unhide_solution(&pool, SOLUTION.number).await;
+    assert_eq!(votes_on_comments(&pool).await, cast);
 }
 
 // With a Reply written at the same moment. Each test holds the Comment until both wait for it, so

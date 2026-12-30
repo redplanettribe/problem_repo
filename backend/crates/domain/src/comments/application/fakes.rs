@@ -124,6 +124,12 @@ impl InMemoryComments {
         self
     }
 
+    /// Stands a **Vote** of `voter` on the row numbered `number`, whatever its state.
+    pub fn with_vote(self, number: i64, voter: &Member) -> Self {
+        self.votes.borrow_mut().push((number, voter.id()));
+        self
+    }
+
     /// Has the **Member** `member_id` leave the site before anything is written.
     pub const fn without_member(mut self, member_id: MemberId) -> Self {
         self.departed = Some(member_id);
@@ -221,6 +227,8 @@ impl InMemoryComments {
             self.record(*number, reason, removed_at);
         }
         let left = rows.after_removing(&removed);
+        let mut votes = self.votes.borrow_mut();
+        votes.retain(|(number, _)| !left.votes_gone.contains(number));
         let mut comments = self.comments.borrow_mut();
         comments.retain(|kept| !left.gone.contains(&kept.number));
         for kept in comments.iter_mut() {
@@ -656,5 +664,16 @@ impl CommentVoteRepository for InMemoryComments {
             self.votes.borrow_mut().retain(|kept| *kept != vote);
         }
         Ok(voting)
+    }
+
+    async fn delete_on_placeholders(&self) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        self.votes.borrow_mut().retain(|(number, _)| {
+            let kept = self.numbered(*number);
+            kept.is_none_or(|kept| kept.state != CommentState::Placeholder)
+        });
+        Ok(())
     }
 }

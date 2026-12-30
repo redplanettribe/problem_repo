@@ -165,6 +165,39 @@ pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
     .unwrap()
 }
 
+/// Each of `voters` casts a **Vote** on each of the **Comments** `numbers`, in that order.
+pub async fn with_votes_on_comments(pool: &PgPool, voters: &[&LoggedIn], numbers: &[i64]) {
+    for number in numbers {
+        for voter in voters {
+            cast_vote_on_comment_as(pool, voter, *number)
+                .await
+                .unwrap_or_else(|refused| panic!("no Vote was cast on {number}: {refused}"));
+        }
+    }
+}
+
+/// The number of each **Comment**, or placeholder, that holds a **Vote**, by number.
+pub async fn voted_comments(pool: &PgPool) -> Vec<i64> {
+    let votes = votes_on_comments(pool).await.into_iter();
+    let mut numbers: Vec<_> = votes.map(|(number, _)| number).collect();
+    numbers.dedup();
+    numbers
+}
+
+/// Locks every **Vote** on the **Comment** numbered `number` on `transaction`, as whatever deletes
+/// them does, so that a test decides when what waits for them goes on.
+pub async fn lock_votes_on_comment(transaction: &mut PgConnection, number: i64) {
+    let locked = sqlx::query(
+        "SELECT FROM comment_votes
+         WHERE comment_id = (SELECT id FROM comments WHERE number = $1) FOR UPDATE",
+    )
+    .bind(number)
+    .execute(transaction)
+    .await
+    .unwrap();
+    assert_ne!(locked.rows_affected(), 0, "no Vote on {number}");
+}
+
 /// Whether `member` may write a **Comment** now, as the thread asks before it shows the form.
 pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
     commenting_state(

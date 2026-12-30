@@ -20,8 +20,9 @@ use common::{
     consent_to_the_older_notice, count, hide_comment_by_command, hide_problem, hide_solution,
     leave_by_command, let_comments_age, lock_comment, logged_in_member, remove_comment_as,
     remove_comment_by_command, remove_comment_with_replies_by_command, stored_comments,
-    until_a_statement_waits, until_statements_wait, with_comment, with_comment_edited_at,
-    with_comment_report, with_reply, write_comment_as,
+    until_a_statement_waits, until_statements_wait, voted_comments, with_comment,
+    with_comment_edited_at, with_comment_report, with_reply, with_votes_on_comments,
+    write_comment_as,
 };
 
 /// What a removal answers when it took `reports` **Reports** and no **Reply** with it.
@@ -200,6 +201,30 @@ async fn its_reports_go_with_it_and_those_of_others_stay(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn its_votes_go_with_it_under_a_placeholder_too_and_those_on_others_stay(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &ana, post, "Uno").await;
+        let first = with_reply(&pool, &beto, comment, "Dos").await;
+        let last = with_reply(&pool, &ana, comment, "Tres").await;
+        let other = with_comment(&pool, &beto, post, "Cuatro").await;
+        let all = [comment, first, last, other];
+        with_votes_on_comments(&pool, &[&ana, &beto], &all).await;
+
+        // Its row stays as a placeholder, which holds none.
+        remove_comment_as(&pool, &ana, comment).await.unwrap();
+        assert_eq!(voted_comments(&pool).await, [first, last, other]);
+        remove_comment_as(&pool, &beto, first).await.unwrap();
+        assert_eq!(voted_comments(&pool).await, [last, other]);
+        remove_comment_as(&pool, &ana, last).await.unwrap();
+        assert_eq!(voted_comments(&pool).await, [other]);
+        remove_comment_as(&pool, &beto, other).await.unwrap();
+        assert_eq!(count(&pool, "comment_votes").await, 0);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_record_tells_when_it_was_written_hidden_and_removed(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
@@ -271,6 +296,31 @@ async fn the_command_with_replies_removes_them_all_and_leaves_no_placeholder(poo
             .all(|record| record.removed_reason.as_deref() == Some("spam")),
         "{records:?}"
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_command_takes_the_votes_on_what_it_removes_and_no_others(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let alone = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let stays = with_reply(&pool, &beto, alone, "Dos").await;
+    let with_replies = with_comment(&pool, &ana, SOLUTION, "Tres").await;
+    let hidden = with_reply(&pool, &beto, with_replies, "Cuatro").await;
+    let other = with_comment(&pool, &ana, SOLUTION, "Cinco").await;
+    let all = [alone, stays, with_replies, hidden, other];
+    with_votes_on_comments(&pool, &[&ana, &beto], &all).await;
+    // A Hidden one keeps its Votes until it is Removed.
+    hide_comment_by_command(&pool, hidden).await.unwrap();
+
+    remove_comment_by_command(&pool, alone).await.unwrap();
+    assert_eq!(
+        voted_comments(&pool).await,
+        [stays, with_replies, hidden, other]
+    );
+    remove_comment_with_replies_by_command(&pool, with_replies)
+        .await
+        .unwrap();
+    assert_eq!(voted_comments(&pool).await, [stays, other]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

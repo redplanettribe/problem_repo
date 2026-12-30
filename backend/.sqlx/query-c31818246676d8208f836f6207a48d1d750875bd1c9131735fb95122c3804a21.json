@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH on_placeholders AS (\n                 SELECT comment_id, member_id FROM comment_votes\n                 WHERE EXISTS (SELECT 1 FROM comments\n                               WHERE comments.id = comment_votes.comment_id\n                                 AND comments.text IS NULL)\n                 ORDER BY comment_id, member_id FOR UPDATE\n             )\n             DELETE FROM comment_votes USING on_placeholders\n             WHERE comment_votes.comment_id = on_placeholders.comment_id\n               AND comment_votes.member_id = on_placeholders.member_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "c31818246676d8208f836f6207a48d1d750875bd1c9131735fb95122c3804a21"
+}

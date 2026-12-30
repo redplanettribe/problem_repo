@@ -13,7 +13,7 @@ use api::{MIGRATOR, SchemaError, check_schema};
 use axum::http::StatusCode;
 use sqlx::{PgPool, Row};
 
-use common::{count, read};
+use common::{block_list_key, count, empty_store, read};
 
 fn embedded_versions() -> Vec<i64> {
     MIGRATOR
@@ -4269,6 +4269,28 @@ async fn a_leave_of_the_release_before_that_removes_their_comments_takes_the_vot
     assert_eq!(count(&pool, "members").await, 0);
     assert_eq!(count(&pool, "comments").await, 0);
     assert_eq!(count(&pool, "comment_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_deletes_the_votes_the_release_before_them_leaves_on_a_placeholder(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+    let comment = number_of(&pool, COMMENT).await;
+
+    // It knows the table no more than the first release with Comments, and removes one as that does.
+    older_release_removes(&pool, COMMENT, ("problem", 1), None, &[comment], &[]).await;
+    assert_eq!(
+        voted_comments(&pool).await,
+        [COMMENT, REPLY, SOLUTION_COMMENT]
+    );
+
+    api::clean_up(&pool, &empty_store(), &block_list_key())
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "comments").await, 3);
+    assert_eq!(voted_comments(&pool).await, [REPLY, SOLUTION_COMMENT]);
 }
 
 /// The destinations of a login on the way to commenting (spec #480, "Writing").

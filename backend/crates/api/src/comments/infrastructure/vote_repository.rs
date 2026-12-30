@@ -113,4 +113,28 @@ impl CommentVoteRepository for PgCommentVoteRepository<'_> {
             (true, true) => Voting::Done(()),
         })
     }
+
+    async fn delete_on_placeholders(&self) -> Result<(), RepositoryError> {
+        // Locked in the order of their key, as a removal and a leave lock those they delete, so that
+        // none of them deadlocks with this.
+        sqlx::query!(
+            "WITH on_placeholders AS (
+                 SELECT comment_id, member_id FROM comment_votes
+                 WHERE EXISTS (SELECT 1 FROM comments
+                               WHERE comments.id = comment_votes.comment_id
+                                 AND comments.text IS NULL)
+                 ORDER BY comment_id, member_id FOR UPDATE
+             )
+             DELETE FROM comment_votes USING on_placeholders
+             WHERE comment_votes.comment_id = on_placeholders.comment_id
+               AND comment_votes.member_id = on_placeholders.member_id",
+        )
+        .execute(self.pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot delete the Votes on placeholders");
+            RepositoryError
+        })?;
+        Ok(())
+    }
 }

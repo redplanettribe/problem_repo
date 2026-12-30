@@ -30,7 +30,7 @@ use common::{
     leave_by_the_form, let_comments_age, logged_in_member, remove_comment_as,
     remove_comment_by_command, remove_comment_with_replies_by_command, remove_problem,
     remove_solution_as, restore, rows_in, stored_comments, with_comment, with_comment_report,
-    with_problem, with_reply,
+    with_problem, with_reply, with_votes_on_comments,
 };
 
 /// What `backend comment removals --since <since>` prints.
@@ -49,7 +49,7 @@ async fn reapply(pool: &PgPool, list: &str) -> (usize, usize) {
 }
 
 /// The tables the removal of a **Comment** touches.
-const TABLES: [&str; 3] = ["comments", "removed_comments", "reports"];
+const TABLES: [&str; 4] = ["comments", "comment_votes", "removed_comments", "reports"];
 
 /// The sequence that numbers the **Comments**.
 const NUMBERS: &str = "comments_number_seq";
@@ -110,6 +110,8 @@ async fn reapplying_the_list_to_a_restored_backup_leaves_the_database_as_the_rem
     let placeholder = with_comment(&pool, &beto, PROBLEM, "Cinco").await;
     let last_reply = with_reply(&pool, &ana, placeholder, "Seis").await;
     let untouched = with_comment(&pool, &ana, SOLUTION, "Siete").await;
+    let voted = [over_a_reply, stays, with_replies, last_reply, untouched];
+    with_votes_on_comments(&pool, &[&ana, &beto], &voted).await;
     hide_comment_by_command(&pool, with_replies).await.unwrap();
     for number in [over_a_reply, stays] {
         with_comment_report(&pool, number).await;

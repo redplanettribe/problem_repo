@@ -112,8 +112,8 @@ crates/domain/src/
     removal.rs             what a removed Comment leaves behind (ADR 0022), for whatever removes
                            Comments in a transaction of its own: CommentWithReplies, whose
                            reached_from() says which a removal takes and whose
-                           after_removing() says which rows go and which stays as a placeholder
-                           (LeftBehind); and CommentRemovalRecord, made from a CommentToRecord,
+                           after_removing() says which rows go, which stays as a placeholder and
+                           whose Votes go (LeftBehind); and CommentRemovalRecord, made from a CommentToRecord,
                            with who posted it only while a cap may count it; and their unit tests
     reply.rs               where a Reply hangs and when one may be written (ADR 0029): AnsweredComment,
                            the Comment a Reply is sent to with the one above it when it is a
@@ -161,6 +161,10 @@ crates/domain/src/
                            checks of the Problems feature's vote_request.rs; and its unit tests
       withdraw_vote.rs     withdraw_vote: a Member withdraws it, or holds none already; and its
                            unit tests
+      delete_votes_on_placeholders.rs
+                           delete_votes_on_placeholders: the hourly cleanup's step that deletes
+                           the Votes a release from before them left on a placeholder after a
+                           rollback; and its unit tests
       ports.rs             CommentRepository, whose write stores a Comment where its SentTo says,
                            a Post by its PostNumber or a Comment by its number, in one step
                            under its locks, and answers the WrittenComment, with the ReplyPlace
@@ -176,7 +180,8 @@ crates/domain/src/
                            forget_posters_before, which the cleanup calls; and
                            counted_comments, what the caps count; and CommentVoteRepository,
                            where Votes on Comments are kept: cast and withdraw act only on one
-                           anyone can read and answer Voting, which names nothing
+                           anyone can read and answer Voting, which names nothing, and
+                           delete_on_placeholders, which the cleanup calls
       fakes.rs             the in-memory fake of both ports, compiled for tests only
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
     mod.rs                 re-exports what limits.rs and image.rs hold
@@ -709,7 +714,7 @@ crates/api/src/
                            list of either kind, and count_posted_by_member, for the read of the
                            Member who is logged in
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
-                           forget_old_posters
+                           forget_old_posters and delete_votes_on_placeholders
     operator.rs            what `backend comment hide`, `unhide` and `remove` read (CommentToHide,
                            CommentToUnhide, CommentToRemove) and run (hide_comment_by_number,
                            unhide_comment_by_number, remove_comment_by_number), and the log line
@@ -786,7 +791,8 @@ crates/api/src/
       vote_repository.rs   PgCommentVoteRepository, the sqlx implementation of
                            CommentVoteRepository: a cast locks the Member, the Post, then the
                            Comment, so that none outlives a removal that leaves a placeholder; a
-                           withdraw is one statement and locks nothing first
+                           withdraw is one statement and locks nothing first, and the cleanup's
+                           delete one that locks what it deletes in the order of their key
       by_member.rs         hide_comments_of(), which hides every Comment of a Member within the
                            transaction that blocks them, forget_who_commented(), which leaves
                            them and the records posted by nobody within the one in which the
@@ -795,8 +801,8 @@ crates/api/src/
       erasure.rs           lock_with_replies(), which locks a Comment, then its Replies, for a
                            removal and a hide alike; and what a removal does within its
                            transaction: erase() stores the records in
-                           removed_comments, deletes the Reports and leaves of the rows what the
-                           domain crate says; erase_comments_under(), which does so to every
+                           removed_comments, deletes the Reports and leaves of the rows and of
+                           the Votes on them what the domain crate says; erase_comments_under(), which does so to every
                            Comment under a Post within the transaction that removes it;
                            erase_comments_of(), to every Comment of a Member within the one in
                            which they leave, with the threads around them locked; and
@@ -2471,7 +2477,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` for the **Problems** and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, `forget_old_statements` and the same `forget_old_posters` for the **Solutions**, `comments::clean_up` drives the Comments feature's use case of that name, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `comments::reapply_comment_removals`, run after the leaves, drives the Comments feature's `reapply_removals` once for its whole list, then `problems::reapply_removals` and `solutions::reapply_solution_removals` the use case of that name of each feature, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
+A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` for the **Problems** and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, `forget_old_statements` and the same `forget_old_posters` for the **Solutions**, `comments::clean_up` drives the Comments feature's use case of that name and `delete_votes_on_placeholders`, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `comments::reapply_comment_removals`, run after the leaves, drives the Comments feature's `reapply_removals` once for its whole list, then `problems::reapply_removals` and `solutions::reapply_solution_removals` the use case of that name of each feature, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
 The moderation commands a maintainer runs do the same: `problems::hide_post_by_number` and `problems::unhide_post_by_number` drive `hide_post` and `unhide_post` for a post of either kind, `problems::remove_problem_by_number` drives `remove_problem`, the use case the "Sí, eliminar" button calls, as a maintainer with a reason, `solutions::remove_solution_by_number` drives `remove_solution` as a maintainer, `solutions::stop_addressing` the use case of that name, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
 `members::remove_votes_by_username` drives `remove_votes` of the Problems feature, with `problems::PgVoteRepository` from its surface, since it reads the **Username** as the Members feature does.
 A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository` and `TagRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, or, for a **Vote** on a **Solution**, beside a `SolutionVoteRepository`, or, on a **Comment**, beside a `CommentVoteRepository`, and `check_repository` and `check_standalone_repository` one beside their `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution`, `post_solution_with_new_problem` and `say_it_addresses` one beside their `RepositoryCheckRepository` and `SolutionRepository`, `edit_solution` one beside its `SolutionRepository`, and `write_comment` and `edit_comment` one beside their `CommentRepository`, to ask `may_write`; `post_solution`, `post_solution_with_new_problem` and `edit_solution` take the Problems feature's `TagRepository` too, with `problems::PgTagRepository` from its surface, since the pool of **Tags** is one, and `stop_addressing` its `PostRepository` beside a `SolutionRepository`, with `problems::PgPostRepository`, which the Solutions' cleanup hands to `forget_old_posters` too; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
@@ -2508,9 +2514,10 @@ So is `SolutionRepository::remove`: it locks the rows of the **Members** its rec
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then those its records will name, as a **Solution's** does, then locks the **Problem's**, erases the **Comments** under it, deletes its **Votes**, its **Reports**, every statement that a **Solution** addresses it and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
 So is `CommentRepository::write`: it locks the **Member's** row, then the **Post's**, shared, so that a hide or a removal of it waits while other **Members** write there, then the **Comment** answered and the one above it by ascending number, a **Reply's** number being always higher than its **Comment's**; once it holds those, so that no **Reply** is left with nothing above it, it looks for the same text by the **Member** in the same place, then counts the **Replies**, so two at once never pass the cap of 100 and that last one sent twice is a repeat, and has the caps on commenting judge, and answers `NotWritten` by name.
 So is `CommentRepository::edit`: it takes the same locks in the same order, but of the **Comments** only that of the one edited, then judges whose it is, the **Post**, the hide and the text, and writes the new text over the old one.
-So is `CommentRepository::remove`: it takes the same locks in the same order, for a maintainer those of the **Members** its records will name, then the **Post's**, **Hidden** or not, the **Comment** directly under it and, by a statement of its own so that a **Reply** stored meanwhile is seen, every **Reply** under that; then `erase` stores a record of each one removed, deletes their **Reports**, and leaves a placeholder or no row as `CommentWithReplies::after_removing` says; `remove_again` is the same transaction, as a maintainer's of one **Comment** alone.
+So is `CommentRepository::remove`: it takes the same locks in the same order, for a maintainer those of the **Members** its records will name, then the **Post's**, **Hidden** or not, the **Comment** directly under it and, by a statement of its own so that a **Reply** stored meanwhile is seen, every **Reply** under that; then `erase` stores a record of each one removed, deletes their **Votes** and their **Reports**, and leaves a placeholder or no row as `CommentWithReplies::after_removing` says; `remove_again` is the same transaction, as a maintainer's of one **Comment** alone.
 So are `CommentRepository::hide` and `unhide`: they take the locks of a removal but the **Member's**, since they name nobody and count toward no cap, and write the columns of the hide on the rows that `CommentWithStates` of the `domain` crate says; a **Reply** that an `unhide` leaves **Hidden** loses its mark of having been **Hidden** with the **Comment**.
 Removing a **Post** calls `erase` for every **Comment** under it at once, by `erase_comments_under`, and so does leaving the site with the box ticked, by `erase_comments_of`, for every one of the **Member's**, so what a removed one leaves is decided by that rule and `CommentRemovalRecord` of the `domain` crate alone.
+`erase` locks the **Votes** it deletes in the order of their key first, and a leave with the box ticked locks at once, in that order and before it erases any **Comment**, those on the **Member's** and those they cast on anyone's, so that a leave and a removal at once never deadlock over them.
 Those locks, in that order, are what every other write on **Comments** must take too (spec #480, "Locks"), as a block, a **Member's** leaving and the removal of a **Post** do.
 So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a post of theirs run one after the other for the duplicate check, then the **Problem's** row when it is theirs, and answers `Editing::Hidden`, `Refused`, `Unchanged` or `Duplicate` by name before it writes; a saved edit sets `edited_at` and `updated_at` to the same instant.
 
