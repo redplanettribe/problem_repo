@@ -23,7 +23,7 @@ pub use erasure::{
 };
 pub use queries::{
     count_before, count_of_each_post, count_posted_by_member, count_thread, own_comment,
-    posted_by_member, single_comment, thread_page,
+    posted_by_member, single_comment, stored_votes_on_own, thread_page,
 };
 pub use read_models::{
     CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,

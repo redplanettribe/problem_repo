@@ -74,8 +74,9 @@ export interface paths {
         };
         /**
          * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-         *     that Post's thread, in its default order, that holds it for the person asking, and its text
-         *     split into plain text and links.
+         *     that Post's thread, in its default order, that holds it for the person asking, its text split into
+         *     plain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they
+         *     remove it.
          * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
          *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
          *     thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
@@ -504,8 +505,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
-         *     that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
+         * One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how many
+         *     Votes go with it, for the page that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
          *     nowhere else.
          */
         get: operations["readOwnComment"];
@@ -2494,6 +2495,18 @@ export interface components {
             title: string;
         };
         /**
+         * @description One of a **Member's** own **Comments**, as their list has it, with what the page that confirms
+         *     removing it says besides.
+         */
+        OwnCommentToRemove: components["schemas"]["OwnComment"] & {
+            /**
+             * Format: int64
+             * @description How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+             *     **Post** is **Hidden** too.
+             */
+            storedVotes: number;
+        };
+        /**
          * @description What was done to a **Comment** just before the browser was sent to its **Member's** own list of the
          *     **Comments** they wrote.
          * @enum {string}
@@ -3308,6 +3321,12 @@ export interface components {
             page: number;
             /** @description The **Post** it is under. */
             post: components["schemas"]["CommentedPost"];
+            /**
+             * Format: int64
+             * @description How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+             *     **Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.
+             */
+            storedVotes: number | null;
             /** @description Its text split into pieces, as `Comment` carries it. */
             text: components["schemas"]["TextPiece"][];
         };
@@ -4762,7 +4781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OwnComment"];
+                    "application/json": components["schemas"]["OwnCommentToRemove"];
                 };
             };
             /** @description Nobody is logged in */

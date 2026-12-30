@@ -197,7 +197,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread, in its default order, that holds it for the person asking, and its text\nsplit into plain text and links.",
+        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread, in its default order, that holds it for the person asking, its text split into\nplain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they\nremove it.",
         "description": "A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers\n`404`, and the same `404` answers for a removed Comment, though its place may stand in the\nthread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a\nHidden Post, to anyone but the logged-in Member who posted the Post.",
         "operationId": "readComment",
         "parameters": [
@@ -1372,7 +1372,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page\nthat confirms removing it from there: one under a Hidden Post somebody else posted is read here and\nnowhere else.",
+        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how many\nVotes go with it, for the page that confirms removing it from there: one under a Hidden Post somebody else posted is read here and\nnowhere else.",
         "operationId": "readOwnComment",
         "parameters": [
           {
@@ -1392,7 +1392,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OwnComment"
+                  "$ref": "#/components/schemas/OwnCommentToRemove"
                 }
               }
             }
@@ -5960,6 +5960,28 @@
         ],
         "description": "The **Post** one of a **Member's** own **Comments** is under, which they see."
       },
+      "OwnCommentToRemove": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OwnComment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "storedVotes"
+            ],
+            "properties": {
+              "storedVotes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many **Votes** are stored on it, from 0, which go when it is removed: while it or its\n**Post** is **Hidden** too.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "One of a **Member's** own **Comments**, as their list has it, with what the page that confirms\nremoving it says besides."
+      },
       "OwnCommentsPageNotice": {
         "type": "string",
         "description": "What was done to a **Comment** just before the browser was sent to its **Member's** own list of the\n**Comments** they wrote.",
@@ -7495,6 +7517,7 @@
         "required": [
           "post",
           "page",
+          "storedVotes",
           "text"
         ],
         "properties": {
@@ -7507,6 +7530,15 @@
           "post": {
             "$ref": "#/components/schemas/CommentedPost",
             "description": "The **Post** it is under."
+          },
+          "storedVotes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many **Votes** are stored on it, from 0, which go when it is removed: while it or its\n**Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.",
+            "minimum": 0
           },
           "text": {
             "type": "array",

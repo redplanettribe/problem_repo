@@ -4791,6 +4791,17 @@ age_comments() {
              WHERE posted_by = members.id AND username = '${username}'" "making the run's Comments older"
 }
 
+# Stores a Vote on the Comment $1 of each of the seed's Members whose Usernames follow.
+store_votes_on_comment() {
+    local number="$1" voter
+    shift
+    for voter in "$@"; do
+        run_sql "INSERT INTO comment_votes (comment_id, member_id, cast_at)
+                 SELECT comments.id, members.id, now() FROM comments, members
+                 WHERE comments.number = ${number} AND username = '${voter}'" "storing the Vote of ${voter} on the Comment ${number}"
+    done
+}
+
 # Narrows the page fetched last to the form at the end of its thread.
 look_within_new_comment() {
     look_within '<div id="comentar"' '</form>' 'form for a new Comment'
@@ -5069,7 +5080,7 @@ look_within 'id="solucion-3"' '</article>' "card of Solution 3"
 expect_page "<a href=\"${commented_solution}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Solution's card"
 pass
 
-check "a Member removes a Comment from the thread, whose Reply stays under a line with nothing of theirs, and then the Reply"
+check "a Member removes a Comment from the thread, told how many Replies stay and Votes go, whose Reply stays under a line with nothing of theirs, and then the Reply"
 age_comments 15
 open_page "${commented_solution}"
 look_within_reply_form "${solution_comment}" folded
@@ -5083,6 +5094,8 @@ follow
 age_comments 15
 expect_page "<a href=\"${commented_solution}/comentarios/${solution_comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${solution_comment}"
 expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+store_votes_on_comment "${solution_comment}" vecina tendera
+expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. Tiene 2 votos, que se borran. No se puede deshacer."
 expect_page "<a href=\"${commented_solution}#comentario-${solution_comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
 read_form post
 press
@@ -5094,7 +5107,8 @@ look_within "<li id=\"comentario-${solution_comment}\">" '<ol class="replies">' 
 expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
 [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
     fail "the place of the Comment ${solution_comment} shows a link, a date or an Avatar"
-expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "No se puede deshacer."
+store_votes_on_comment "${solution_reply}" vecina
+expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "Tiene 1 voto, que se borra. No se puede deshacer."
 read_form post
 press
 follow
@@ -5311,7 +5325,8 @@ open_page /perfil/comentarios
 look_within_own_comment "${unseen_place_comment}"
 expect_page '<span>en una publicación que ya no está visible</span>' 'sentence in place of the title'
 [[ "${E2E_BODY}" != *'>Editar<'* && "${E2E_BODY}" != *'/soluciones/'* ]] || fail "the list offers an edit or a link under a Hidden Solution"
-expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "No se puede deshacer."
+store_votes_on_comment "${unseen_place_comment}" vecina tendera ciclista
+expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "Tiene 3 votos, que se borran. No se puede deshacer."
 [[ "${E2E_BODY%%</main>*}" != *'/soluciones/'* ]] || fail "${E2E_PAGE} links to the Hidden Solution"
 read_form page
 press

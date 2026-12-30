@@ -16,9 +16,14 @@ export type TextPiece = components["schemas"]["TextPiece"];
 export type CommentedPost = components["schemas"]["CommentedPost"];
 /** A Comment as its Member finds it on their own list; `post` is null when they see it no more. */
 export type OwnComment = components["schemas"]["OwnComment"];
+/** One of them, with how many Votes go when they remove it, which the list does not say. */
+export type OwnCommentToRemove = components["schemas"]["OwnCommentToRemove"];
 /** One page of that list, with how many Comments it holds across every page. */
 export type OwnCommentsPage = components["schemas"]["Page_OwnComment"];
-/** One Comment read by its number: its Post, the page of the thread that holds it, its text. */
+/**
+ * One Comment read by its number: its Post, the page of the thread that holds it, its text, and the
+ * Votes stored on it, which only its own Member is told: null to anyone else.
+ */
 export type SingleComment = components["schemas"]["SingleComment"];
 
 /**
@@ -242,12 +247,12 @@ export async function readOwnComments(
 }
 
 /**
- * The Comment with the public `number` as that list has it, or null when the Member logged in wrote
- * none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
+ * The Comment with the public `number` as that list has it, with its Votes, or null when the Member
+ * logged in wrote none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
  */
 export async function readOwnComment(
   number: number,
-): Promise<OwnComment | null> {
+): Promise<OwnCommentToRemove | null> {
   const { data, response } = await api.GET("/api/v1/me/comments/{number}", {
     params: { path: { number } },
     cache: "no-store",

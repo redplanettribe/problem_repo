@@ -1,5 +1,5 @@
-//! Reading one **Comment** by its number (spec #480, "The redirecting address", and
-//! #516, "Where the browser lands"; ADR 0029), through the router on a freshly migrated Postgres per test.
+//! Reading one **Comment** by its number (spec #480, "The redirecting address", and #516, "Where the
+//! browser lands" and "Removing, hiding, leaving and blocking"; ADR 0029), through the router on a freshly migrated Postgres per test.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -62,9 +62,10 @@ async fn a_comment_names_its_post_its_page_and_its_text_in_pieces(pool: PgPool) 
     ];
     for (post, named) in posts {
         let number = with_comment(&pool, &ana, post, "Mira https://a.org.").await;
-        let expected = json!({
+        let mut expected = json!({
             "post": named,
             "page": 1,
+            "storedVotes": null,
             "text": [
                 { "kind": "plain", "text": "Mira " },
                 { "kind": "link", "text": "https://a.org" },
@@ -72,9 +73,58 @@ async fn a_comment_names_its_post_its_page_and_its_text_in_pieces(pool: PgPool) 
             ],
         });
 
-        for reader in [None, Some(&ana)] {
-            assert_eq!(comment_read_by(&pool, number, reader).await, expected);
+        assert_eq!(comment_read_by(&pool, number, None).await, expected);
+        expected["storedVotes"] = json!(0);
+        assert_eq!(comment_read_by(&pool, number, Some(&ana)).await, expected);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn only_its_own_member_is_told_the_votes_stored_on_a_comment_hidden_or_not(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &beto, post, "Uno").await;
+        let reply = with_reply(&pool, &beto, comment, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment]).await;
+        with_votes_on_comments(&pool, &[&ana], &[reply]).await;
+
+        for (number, votes) in [(comment, 2), (reply, 1)] {
+            for reader in [None, Some(&ana)] {
+                let read = comment_read_by(&pool, number, reader).await;
+                assert_eq!(read["storedVotes"], Value::Null);
+            }
+            let own = comment_read_by(&pool, number, Some(&beto)).await;
+            assert_eq!(own["storedVotes"], votes);
         }
+
+        hide_comment_by_command(&pool, comment).await.unwrap();
+        let own = comment_read_by(&pool, comment, Some(&beto)).await;
+        assert_eq!(own["storedVotes"], 2);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn under_a_hidden_post_its_poster_is_told_the_votes_stored_on_their_own_comments_alone(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let mut written = Vec::new();
+    for post in [PROBLEM, SOLUTION] {
+        let anas = with_comment(&pool, &ana, post, "Uno").await;
+        let betos = with_comment(&pool, &beto, post, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[anas, betos]).await;
+        written.push((anas, betos));
+    }
+    hide_problem(&pool, PROBLEM.number, "spam", None).await;
+    hide_solution(&pool, SOLUTION.number, "spam", None).await;
+
+    for (anas, betos) in written {
+        let own = comment_read_by(&pool, anas, Some(&ana)).await;
+        assert_eq!(own["storedVotes"], 2);
+        let another = comment_read_by(&pool, betos, Some(&ana)).await;
+        assert_eq!(another["storedVotes"], Value::Null);
     }
 }
 

@@ -355,16 +355,27 @@ pub struct SingleCommentResponse {
     /// **Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.
     #[schema(minimum = 1)]
     pub page: i64,
+    /// How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+    /// **Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.
+    #[schema(required = true, minimum = 0)]
+    pub stored_votes: Option<i64>,
     /// Its text split into pieces, as `Comment` carries it.
     pub text: Vec<TextPieceResponse>,
 }
 
 impl SingleCommentResponse {
-    /// `comment`, on the page `page` of the thread of `post`.
-    pub fn new(comment: &SingleCommentReadModel, post: CommentedPostResponse, page: i64) -> Self {
+    /// `comment`, on the page `page` of the thread of `post`, with its `stored_votes` when its own
+    /// **Member** asks.
+    pub fn new(
+        comment: &SingleCommentReadModel,
+        post: CommentedPostResponse,
+        page: i64,
+        stored_votes: Option<i64>,
+    ) -> Self {
         Self {
             post,
             page,
+            stored_votes,
             text: pieces_of(&comment.text),
         }
     }
@@ -434,6 +445,21 @@ impl OwnCommentResponse {
             text: pieces_of(&comment.text),
         }
     }
+}
+
+/// One of a **Member's** own **Comments**, as their list has it, with what the page that confirms
+/// removing it says besides.
+// Named `OwnCommentToRemove` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnCommentToRemove)]
+pub struct OwnCommentToRemoveResponse {
+    #[serde(flatten)]
+    pub comment: OwnCommentResponse,
+    /// How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+    /// **Post** is **Hidden** too.
+    #[schema(minimum = 0)]
+    pub stored_votes: i64,
 }
 
 /// The **Post** one of a **Member's** own **Comments** is under, which they see.

@@ -18,7 +18,7 @@ export async function commentRemovalMetadata(): Promise<Metadata> {
 
 /** The page that confirms removing a Comment, a Reply or not, reached from the thread of its Post. */
 export function CommentRemoval({
-  removed: { post, page, comment, replyCount },
+  removed: { post, page, comment, replyCount, storedVotes },
 }: {
   removed: RemovableComment;
 }) {
@@ -26,6 +26,7 @@ export function CommentRemoval({
     <CommentRemovalConfirmation
       number={comment.number}
       replyCount={replyCount}
+      storedVotes={storedVotes}
       pressedFrom={<ThreadOfTheForm post={post} page={page} />}
       cancelHref={commentInThreadPath(post, page, comment.number)}
     >
@@ -35,19 +36,21 @@ export function CommentRemoval({
 }
 
 /**
- * What both confirmation pages show: how many Replies stay, when there are any, that removing cannot be
- * undone, and the Comment itself, as `children`, so its Member sees it is the one they meant. Opening it
+ * What both confirmation pages show: how many Replies stay and how many Votes go, when there are any, that
+ * removing cannot be undone, and the Comment itself, as `children`, so its Member sees it is the one they meant. Opening it
  * changes nothing; "Sí, eliminar" does.
  */
 export async function CommentRemovalConfirmation({
   number,
   replyCount,
+  storedVotes,
   pressedFrom,
   cancelHref,
   children,
 }: {
   number: number;
   replyCount: number;
+  storedVotes: number;
   /** The hidden fields that say where "Eliminar" was pressed, which the API returns to. */
   pressedFrom: ReactNode;
   cancelHref: string;
@@ -61,7 +64,7 @@ export async function CommentRemovalConfirmation({
     <main className="page">
       <header className="page-header">
         <h1>{t("title")}</h1>
-        <p>{t("consequences", { replies: replyCount })}</p>
+        <p>{t("consequences", { replies: replyCount, votes: storedVotes })}</p>
       </header>
       <div className="comment-to-remove">{children}</div>
       {/* A plain form the browser itself posts to the Rust API, which erases the Comment and answers

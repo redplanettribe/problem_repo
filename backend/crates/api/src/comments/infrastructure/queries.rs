@@ -324,6 +324,31 @@ pub async fn own_comment(
     Ok(found.pop())
 }
 
+/// How many **Votes** are stored on the **Comment** numbered `number`, or `None` when `member` posted
+/// none with it: what goes when they remove it.
+///
+/// Unlike `seen.votes` of `visible_comments!`, it counts those on a **Hidden** one, and says nothing of
+/// whether the **Post** is **Hidden**, so it is for the **Comment's** own **Member** alone.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn stored_votes_on_own(
+    pool: &PgPool,
+    member: MemberId,
+    number: i64,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT (SELECT count(*) FROM comment_votes WHERE comment_id = comments.id) AS "votes!"
+           FROM comments
+           WHERE number = $1 AND posted_by = $2 AND text IS NOT NULL"#,
+        number,
+        member.as_uuid(),
+    )
+    .fetch_optional(pool)
+    .await
+}
+
 /// How many **Comments** `member` wrote, across every page of [`posted_by_member`].
 ///
 /// # Errors

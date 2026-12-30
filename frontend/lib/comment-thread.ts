@@ -124,6 +124,8 @@ type CommentShown = {
   comment: Comment;
   /** How many Replies the person asking reads under it; a Reply has none. */
   replyCount: number;
+  /** How many Votes are stored on it, which only its own Member is told: null to anyone else. */
+  storedVotes: number | null;
   /** Whether the person asking may write, as the thread says it. */
   commenting: ThreadPage["commenting"];
 };
@@ -139,7 +141,7 @@ async function commentShownAt(
   commentSegment: string,
   pathOf: (post: CommentedPost, number: number) => string,
 ): Promise<CommentShown> {
-  const { post, page, number } = await commentAt(
+  const { post, page, number, storedVotes } = await commentAt(
     kind,
     postSegment,
     commentSegment,
@@ -166,6 +168,7 @@ async function commentShownAt(
     page,
     comment,
     replyCount: directlyUnderThePost ? place.replies.length : 0,
+    storedVotes,
     commenting: thread.commenting,
   };
 }
@@ -246,11 +249,11 @@ export const editableCommentAt = cache(
   },
 );
 
-/** A Comment of the Member asking, and how many Replies stay when it is removed. */
+/** A Comment of the Member asking, and how many Replies stay and Votes go when it is removed. */
 export type RemovableComment = Pick<
   CommentShown,
   "post" | "page" | "comment" | "replyCount"
->;
+> & { storedVotes: number };
 
 /**
  * The Comment that a confirmation page is for, at its address followed by /eliminar; read once per
@@ -269,12 +272,14 @@ export const removableCommentAt = cache(
     postSegment: string,
     commentSegment: string,
   ): Promise<RemovableComment> => {
-    const [{ post, page, comment, replyCount }, member] = await Promise.all([
+    const [shown, member] = await Promise.all([
       commentShownAt(kind, postSegment, commentSegment, commentRemovalFormPath),
       currentMember(),
     ]);
+    const { post, page, comment, replyCount, storedVotes } = shown;
     if (!member) redirect(logInToReplyPath(post, comment.number));
-    if (!comment.postedByMe) notFound();
-    return { post, page, comment, replyCount };
+    // The API tells the count to its own Member, so it is null only with the first.
+    if (!comment.postedByMe || storedVotes === null) notFound();
+    return { post, page, comment, replyCount, storedVotes };
   },
 );

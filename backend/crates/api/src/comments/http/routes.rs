@@ -20,7 +20,8 @@ use super::requests::{
     ThreadOrderParams,
 };
 use super::responses::{
-    CommentedPostResponse, OwnCommentResponse, SingleCommentResponse, ThreadPageResponse,
+    CommentedPostResponse, OwnCommentResponse, OwnCommentToRemoveResponse, SingleCommentResponse,
+    ThreadPageResponse,
 };
 use super::seen_comment::comment_seen_by;
 use super::writing::{self, SentForm};
@@ -225,8 +226,9 @@ async fn solution_thread(
 }
 
 /// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-/// that Post's thread, in its default order, that holds it for the person asking, and its text
-/// split into plain text and links.
+/// that Post's thread, in its default order, that holds it for the person asking, its text split into
+/// plain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they
+/// remove it.
 ///
 /// A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
 /// `404`, and the same `404` answers for a removed Comment, though its place may stand in the
@@ -272,8 +274,13 @@ async fn read_comment(
     let page = seen
         .page_for(&state.pool, reader, ThreadOrder::default())
         .await?;
+    let stored_votes = match reader {
+        Some(reader) => infrastructure::stored_votes_on_own(&state.pool, reader, number).await?,
+        None => None,
+    };
     let post = CommentedPostResponse::new(seen.comment.post, &seen.post_title);
-    Ok(Json(SingleCommentResponse::new(&seen.comment, post, page)))
+    let comment = SingleCommentResponse::new(&seen.comment, post, page, stored_votes);
+    Ok(Json(comment))
 }
 
 /// A logged-in Member writes a Comment directly under a Problem, which appears on the site at once,
@@ -719,8 +726,8 @@ async fn read_own_comments(
     Ok(Json(comments))
 }
 
-/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
-/// that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
+/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how many
+/// Votes go with it, for the page that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
 /// nowhere else.
 #[utoipa::path(
     get,
@@ -730,7 +737,7 @@ async fn read_own_comments(
     security(("sessionCookie" = [])),
     params(("number" = i64, Path, description = "The Comment's public number, from 1")),
     responses(
-        (status = OK, description = "The Comment", body = OwnCommentResponse),
+        (status = OK, description = "The Comment", body = OwnCommentToRemoveResponse),
         (
             status = UNAUTHORIZED,
             description = "Nobody is logged in",
@@ -756,7 +763,7 @@ async fn read_own_comment(
     State(state): State<AppState>,
     CurrentMember(member): CurrentMember,
     number: Result<Path<String>, PathRejection>,
-) -> Result<Json<OwnCommentResponse>, AppError> {
+) -> Result<Json<OwnCommentToRemoveResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))

@@ -583,7 +583,7 @@
   },
   "CommentRemovalPage": {
     "title": "¿Eliminar este comentario?",
-    "consequences": "{replies, plural, =0 {} one {Tiene # respuesta, que se queda. } other {Tiene # respuestas, que se quedan. }}No se puede deshacer."
+    "consequences": "{replies, plural, =0 {} one {Tiene # respuesta, que se queda. } other {Tiene # respuestas, que se quedan. }}{votes, plural, =0 {} one {Tiene # voto, que se borra. } other {Tiene # votos, que se borran. }}No se puede deshacer."
   },
   "OwnCommentsPage": {
     "title": "Tus comentarios",

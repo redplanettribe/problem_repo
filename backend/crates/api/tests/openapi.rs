@@ -1840,7 +1840,7 @@ fn one_comment_is_read_by_its_number_without_needing_a_member() {
     );
     assert_eq!(
         schemas["SingleComment"]["required"],
-        json!(["post", "page", "text"])
+        json!(["post", "page", "storedVotes", "text"])
     );
     assert_eq!(
         schemas["CommentedPost"]["required"],
@@ -1858,7 +1858,7 @@ fn a_members_own_comments_are_read_with_the_session_cookie_a_page_or_one_at_a_ti
         (
             "/api/v1/me/comments/{number}",
             "readOwnComment",
-            "OwnComment",
+            "OwnCommentToRemove",
         ),
     ] {
         let read = &document["paths"][path]["get"];
@@ -1880,6 +1880,9 @@ fn a_members_own_comments_are_read_with_the_session_cookie_a_page_or_one_at_a_ti
             "text"
         ])
     );
+    let to_remove = &schemas["OwnCommentToRemove"]["allOf"];
+    assert_eq!(to_remove[0]["$ref"], "#/components/schemas/OwnComment");
+    assert_eq!(to_remove[1]["required"], json!(["storedVotes"]));
     let post = &schemas["OwnCommentPost"]["allOf"];
     assert_eq!(post[0]["$ref"], "#/components/schemas/CommentedPost");
     assert_eq!(post[1]["required"], json!(["title", "hidden"]));
