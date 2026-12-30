@@ -1,7 +1,7 @@
 //! A **Member** casting and withdrawing a **Vote**, on a freshly migrated Postgres per test: the
 //! two form routes, where they send the browser, and what the `votes` table keeps; then what
 //! the reads say of **Votes**, and the list ordered by them; then the Operator's command that
-//! removes a **Blocked** **Member's** **Votes**, those on **Solutions** too.
+//! removes a **Blocked** **Member's** **Votes**, those on **Solutions** and on **Comments** too.
 //!
 //! The casting tests read the table itself, for who holds each **Vote**, which no read shows.
 //! What a **Vote** leaves in the logs is in `vote_logging.rs`.
@@ -13,6 +13,7 @@ mod common;
 use api::{MemberCommandError, remove_votes_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::problems::PostNumber;
 use domain::problems::application::RemovedVotes;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -20,11 +21,13 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, count, from_the_site, hide_problem, hide_solution,
-    leave_by_command, leave_the_site_as, let_blocks_lapse_in, logged_in_member, press,
-    press_from_another_site, read_the_first, unhide_problem, vote_as, vote_on_solution_as,
-    with_problem, with_solutions, withdraw_vote_as, without_vote,
+    LoggedIn, NODE_PEER, NewProblem, NewSolution, PROBLEM, SOLUTION, Site, TestResponse,
+    assert_sent_to, block, consent_to_the_older_notice, count, from_the_site,
+    hide_comment_by_command, hide_problem, hide_solution, leave_by_command, leave_the_site_as,
+    let_blocks_lapse_in, lock_votes_on_comment, logged_in_member, press, press_from_another_site,
+    read_the_first, unhide_problem, unlocked, until_a_statement_waits, vote_as,
+    vote_on_solution_as, votes_on_comments, with_comment, with_problem, with_reply, with_solutions,
+    with_votes_on_comments, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -671,7 +674,7 @@ async fn remove_votes_of(
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn removing_a_blocked_members_votes_removes_all_of_theirs_on_both_kinds_hidden_ones_included(
+async fn removing_a_blocked_members_votes_removes_all_of_theirs_on_every_kind_hidden_ones_included(
     pool: PgPool,
 ) {
     let [ana, jose, bea] = four_problems_with_votes(&pool).await;
@@ -681,18 +684,33 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_on_both_kinds_hi
         vote_on_solution_as(&pool, &jose, number, "").await;
     }
     vote_on_solution_as(&pool, &bea, 2, "").await;
+    // Both of them on a Comment, its Reply and one that is Hidden, his own, and on one under the
+    // Solution that is Hidden.
+    let comment = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let reply = with_reply(&pool, &ana, comment, "Dos").await;
+    let hidden = with_comment(&pool, &jose, PROBLEM, "Tres").await;
+    let under_a_hidden_post = PostNumber::solution(2);
+    let under_it = with_comment(&pool, &ana, under_a_hidden_post, "Cuatro").await;
+    let comments = [comment, reply, hidden, under_it];
+    with_votes_on_comments(&pool, &[&jose, &bea], &comments).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
     hide_problem(&pool, 3, "spam", None).await;
     hide_solution(&pool, 2, "spam", None).await;
     block(&pool, &jose, "spam").await;
+    // The block alone removes none.
+    assert_eq!(votes_on_comments(&pool).await.len(), 8);
 
     let removed = remove_votes_of(&pool, "JOSÉ").await;
 
-    let both = RemovedVotes {
+    let of_each_kind = RemovedVotes {
         on_problems: 2,
         on_solutions: 3,
+        on_comments: 4,
     };
-    assert_eq!(removed, Ok(both));
+    assert_eq!(removed, Ok(of_each_kind));
     assert_eq!(every_vote_on_solutions(&pool).await, [(2, id_of(&bea))]);
+    let beas = comments.map(|number| (number, "bea".to_owned()));
+    assert_eq!(votes_on_comments(&pool).await, beas);
     let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
     expected.sort_unstable();
     assert_eq!(every_vote(&pool).await, expected);
@@ -715,6 +733,7 @@ async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(poo
     let none = RemovedVotes {
         on_problems: 0,
         on_solutions: 0,
+        on_comments: 0,
     };
     assert_eq!(removed, Ok(none));
     assert_eq!(every_vote(&pool).await, before);
@@ -724,7 +743,9 @@ async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(poo
 async fn removing_the_votes_of_a_member_who_is_not_blocked_says_so_and_changes_nothing(
     pool: PgPool,
 ) {
-    four_problems_with_votes(&pool).await;
+    let [_, jose, _] = four_problems_with_votes(&pool).await;
+    let comment = with_comment(&pool, &jose, PROBLEM, "Uno").await;
+    with_votes_on_comments(&pool, &[&jose], &[comment]).await;
     let before = every_vote(&pool).await;
 
     let removed = remove_votes_of(&pool, "jose").await;
@@ -736,6 +757,7 @@ async fn removing_the_votes_of_a_member_who_is_not_blocked_says_so_and_changes_n
         "{said}"
     );
     assert_eq!(every_vote(&pool).await, before);
+    assert_eq!(count(&pool, "comment_votes").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -766,4 +788,30 @@ async fn removing_the_votes_of_a_username_nobody_has_says_so_and_changes_nothing
         "no Member has that Username; nothing changed"
     );
     assert_eq!(every_vote(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_the_votes_takes_those_on_comments_first_and_in_the_order_of_their_key(
+    pool: PgPool,
+) {
+    let [ana, jose, _] = four_problems_with_votes(&pool).await;
+    with_solutions(&pool, &ana, 1, &NewSolution::named("Mapa"), 1).await;
+    let first = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let second = with_comment(&pool, &ana, SOLUTION, "Dos").await;
+    // Cast the other way round, so that the order they are stored in is not that of their key.
+    with_votes_on_comments(&pool, &[&jose], &[second, first]).await;
+    block(&pool, &jose, "spam").await;
+    let mut held = pool.begin().await.unwrap();
+    lock_votes_on_comment(&mut held, first).await;
+
+    // The removal of a Post holds the first of them, then takes the next and the Votes on the Post.
+    let (removed, ()) = tokio::join!(remove_votes_of(&pool, "jose"), async {
+        until_a_statement_waits(&pool).await;
+        assert_eq!(unlocked(&pool, "comment_votes").await, 1);
+        assert_eq!(unlocked(&pool, "votes").await, 5);
+        held.commit().await.unwrap();
+    });
+
+    assert_eq!(removed.unwrap().on_comments, 2);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
 }

@@ -188,15 +188,17 @@ async fn leave_what_they_posted_by_nobody(
     Ok(())
 }
 
-/// Deletes the **Votes** of the **Member** `member_id`, on **Problems** and on **Solutions**, so
-/// the counts drop at once (ADR 0017). Done here, as for every other reference to a Member; the
-/// references' ON DELETE CASCADE is for an older release after a rollback, which does not know
-/// `votes` or `solution_votes`.
+/// Deletes the **Votes** of the **Member** `member_id`, on **Comments**, on **Problems** and on
+/// **Solutions**, so the counts drop at once (ADR 0017). Done here, as for every other reference to
+/// a Member; the references' ON DELETE CASCADE is for an older release after a rollback, which does
+/// not know `votes`, `solution_votes` or `comment_votes`.
 async fn delete_their_votes(
     connection: &mut PgConnection,
     member_id: MemberId,
 ) -> Result<(), sqlx::Error> {
     let id = member_id.as_uuid();
+    // Before those on the Posts, the order in which the removal of a Post takes them.
+    comments::delete_votes_cast_by(connection, member_id).await?;
     sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;

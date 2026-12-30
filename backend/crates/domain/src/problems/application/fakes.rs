@@ -198,8 +198,10 @@ pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, PostState>>,
     posts: RefCell<Vec<Post>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
-    /// Held only for the removal of a **Member's**, which takes those of both kinds.
+    /// Held, as those on **Comments** are, only for the removal of a **Member's**, which takes those
+    /// of every kind.
     votes_on_solutions: RefCell<Vec<(i64, MemberId)>>,
+    votes_on_comments: RefCell<Vec<(i64, MemberId)>>,
     reports: RefCell<Vec<i64>>,
     records: RefCell<Vec<RemovalRecord>>,
     /// The key of each **Image**, by the number of the **Problem** it is on.
@@ -238,6 +240,14 @@ impl InMemoryProblems {
     /// Keeps a **Vote** by `member_id` on the **Solution** numbered `number`.
     pub fn with_vote_on_solution(self, number: i64, member_id: MemberId) -> Self {
         self.votes_on_solutions
+            .borrow_mut()
+            .push((number, member_id));
+        self
+    }
+
+    /// Keeps a **Vote** by `member_id` on the **Comment** numbered `number`.
+    pub fn with_vote_on_comment(self, number: i64, member_id: MemberId) -> Self {
+        self.votes_on_comments
             .borrow_mut()
             .push((number, member_id));
         self
@@ -289,6 +299,11 @@ impl InMemoryProblems {
     /// Each **Vote** kept on a **Solution**, as its number and who holds it.
     pub fn votes_on_solutions(&self) -> Vec<(i64, MemberId)> {
         self.votes_on_solutions.borrow().clone()
+    }
+
+    /// Each **Vote** kept on a **Comment**, as its number and who holds it.
+    pub fn votes_on_comments(&self) -> Vec<(i64, MemberId)> {
+        self.votes_on_comments.borrow().clone()
     }
 
     /// Keeps a row for the **Tag** folded as `folded`, whether or not a **Problem** carries it.
@@ -904,6 +919,9 @@ impl VoteRepository for InMemoryProblems {
                 *voter == member_id
             }),
             on_solutions: drop_where(&mut self.votes_on_solutions.borrow_mut(), |(_, voter)| {
+                *voter == member_id
+            }),
+            on_comments: drop_where(&mut self.votes_on_comments.borrow_mut(), |(_, voter)| {
                 *voter == member_id
             }),
         })

@@ -2,10 +2,15 @@
 //! feature owns: the block that hides them (ADR 0020), and the leave after which they are posted by
 //! nobody (ADR 0017). A leave that removes them instead does it through `erasure`, between the locks
 //! taken here and forgetting who posted what is left.
+//!
+//! And what deletes every **Vote** a **Member** cast on a **Comment**, for that leave and for the
+//! maintainer's removal of their **Votes**, whose transaction the Problems feature owns.
 
 use domain::members::MemberId;
 use domain::problems::Hiding;
 use sqlx::PgConnection;
+
+use super::erasure::lock_votes;
 
 /// Locks every **Post** that the **Member** `member_id` posted or wrote a **Comment** under,
 /// **Hidden** or not, until the transaction ends. It goes before [`hide_comments_of`],
@@ -104,4 +109,24 @@ pub async fn forget_who_commented(
     .execute(transaction)
     .await?;
     Ok(())
+}
+
+/// Deletes every **Vote** the **Member** `member_id` cast on a **Comment**, **Hidden** ones
+/// included, and answers how many. Those of others on the **Comments** of the Member stay.
+///
+/// It goes before the caller deletes their **Votes** on the **Posts**: the removal of a **Post**
+/// takes those on the **Comments** under it first, so the two at once wait for each other and never
+/// deadlock.
+pub async fn delete_votes_cast_by(
+    transaction: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<u64, sqlx::Error> {
+    lock_votes(transaction, &[], Some(member_id)).await?;
+    let deleted = sqlx::query!(
+        "DELETE FROM comment_votes WHERE member_id = $1",
+        member_id.as_uuid(),
+    )
+    .execute(transaction)
+    .await?;
+    Ok(deleted.rows_affected())
 }

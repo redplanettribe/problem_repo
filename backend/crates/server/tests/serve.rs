@@ -1094,7 +1094,7 @@ async fn member_leave_removes_the_comments_when_asked_and_member_departures_says
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn member_remove_votes_removes_those_on_both_kinds_and_logs_how_many_on_each(pool: PgPool) {
+async fn member_remove_votes_removes_those_on_every_kind_and_logs_how_many_on_each(pool: PgPool) {
     let database_url = pool.connect_options().to_url_lossy().to_string();
     let mut env = vec![
         ("DATABASE_URL", database_url.as_str()),
@@ -1109,7 +1109,23 @@ async fn member_remove_votes_removes_those_on_both_kinds_and_logs_how_many_on_ea
         assert!(output.status.success(), "{log}");
         log
     };
-    // The seed's `vecina` voted for the Problems 1 and 4 and the Solutions 4, 12 and 20.
+    // The seed's `vecina` voted for the Problems 1 and 4 and the Solutions 4, 12 and 20. Here she
+    // votes on every Comment too, Hidden ones included.
+    sqlx::query(
+        "INSERT INTO comment_votes (comment_id, member_id, cast_at)
+         SELECT comments.id, members.id, now() FROM comments, members
+         WHERE text IS NOT NULL AND username = 'vecina'
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let on_comments: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM comments WHERE text IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_ne!(on_comments, 0);
     run(&[
         "member",
         "block",
@@ -1132,15 +1148,22 @@ async fn member_remove_votes_removes_those_on_both_kinds_and_logs_how_many_on_ea
         "{removed}"
     );
     assert!(
+        removed.contains(&format!(r#""comment_votes_removed":{on_comments}"#)),
+        "{removed}"
+    );
+    assert!(
         again.contains("the Member held no Votes; nothing changed"),
         "{again}"
     );
     assert!(again.contains(r#""votes_removed":0"#), "{again}");
     assert!(again.contains(r#""solution_votes_removed":0"#), "{again}");
+    assert!(again.contains(r#""comment_votes_removed":0"#), "{again}");
     let left: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM votes JOIN members ON id = member_id
                  WHERE username = 'vecina')
               + (SELECT count(*) FROM solution_votes JOIN members ON id = member_id
+                 WHERE username = 'vecina')
+              + (SELECT count(*) FROM comment_votes JOIN members ON id = member_id
                  WHERE username = 'vecina')",
     )
     .fetch_one(&pool)

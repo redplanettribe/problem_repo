@@ -283,17 +283,18 @@ pub async fn unblock_by_username(
 }
 
 /// Removes every **Vote** of the **Member** known by `username`, in any capitals or accents,
-/// on every **Problem** and every **Solution**, **Hidden** ones included, in one transaction: what
-/// a maintainer runs on a **Blocked** Member whose Votes were the abuse (specs #237 and #402).
-/// Answers how many were removed on each kind, 0 when they held none.
+/// on every **Problem**, every **Solution** and every **Comment**, **Hidden** ones included, in one
+/// transaction: what a maintainer runs on a **Blocked** Member whose Votes were the abuse (specs
+/// #237, #402 and #516). Answers how many were removed on each, 0 when they held none.
 ///
 /// It refuses a Member who may write, so a mistyped **Username** cannot erase an honest
 /// Member's Votes: a maintainer blocks first, then removes. A command of its own rather than
 /// an option of `backend member block`, since blocking again would renew the block.
 ///
-/// It logs the Member's id and how many Votes were removed, `votes_removed` on Problems and
-/// `solution_votes_removed` on Solutions, and never the name, as the other
-/// commands on a Member do; a refusal is logged by the binary with the error alone.
+/// It logs the Member's id and how many Votes were removed, `votes_removed` on Problems,
+/// `solution_votes_removed` on Solutions and `comment_votes_removed` on Comments, and never the
+/// name, as the other commands on a Member do; a refusal is logged by the binary with the error
+/// alone.
 ///
 /// # Errors
 ///
@@ -318,12 +319,14 @@ pub async fn remove_votes_by_username(
     let RemovedVotes {
         on_problems,
         on_solutions,
+        on_comments,
     } = removed;
-    if on_problems == 0 && on_solutions == 0 {
+    if on_problems + on_solutions + on_comments == 0 {
         tracing::info!(
             %member_id,
             votes_removed = on_problems,
             solution_votes_removed = on_solutions,
+            comment_votes_removed = on_comments,
             "the Member held no Votes; nothing changed"
         );
     } else {
@@ -331,6 +334,7 @@ pub async fn remove_votes_by_username(
             %member_id,
             votes_removed = on_problems,
             solution_votes_removed = on_solutions,
+            comment_votes_removed = on_comments,
             "the Member's Votes are removed"
         );
     }

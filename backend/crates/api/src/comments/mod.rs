@@ -23,7 +23,9 @@
 //! **Member** who is logged in.
 //!
 //! A **Member** casts a **Vote** on one and withdraws it through two use cases more, over
-//! `PgCommentVoteRepository`. No route reaches them yet, so only the tests call them.
+//! `PgCommentVoteRepository`. No route reaches them yet, so only the tests call them. All those a
+//! **Member** cast go when they leave, and when a maintainer removes the **Votes** of a **Blocked**
+//! one, each in the transaction of the feature that owns it, through what is re-exported here.
 
 mod cleanup;
 mod http;
@@ -41,8 +43,9 @@ pub use http::{
 };
 pub use infrastructure::{PgCommentRepository, PgCommentVoteRepository};
 pub(crate) use infrastructure::{
-    count_of_each_post, count_posted_by_member, erase_comments_of, erase_comments_under,
-    forget_who_commented, hide_comments_of, lock_member, lock_members_recorded_with, lock_posts_of,
+    count_of_each_post, count_posted_by_member, delete_votes_cast_by, erase_comments_of,
+    erase_comments_under, forget_who_commented, hide_comments_of, lock_member,
+    lock_members_recorded_with, lock_posts_of,
 };
 pub use operator::{
     CommentCommandError, CommentRemovals, CommentToHide, CommentToRemove, CommentToUnhide,

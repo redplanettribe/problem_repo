@@ -9,11 +9,14 @@
 
 mod common;
 
-use api::{MIGRATOR, SchemaError, check_schema};
+use api::{MIGRATOR, SchemaError, check_schema, remove_votes_by_username};
 use axum::http::StatusCode;
 use sqlx::{PgPool, Row};
 
-use common::{block_list_key, count, empty_store, read};
+use common::{
+    ana_and_two_posts, block, block_list_key, count, empty_store, logged_in_member, read,
+    with_comment, with_votes_on_comments,
+};
 
 fn embedded_versions() -> Vec<i64> {
     MIGRATOR
@@ -4293,6 +4296,33 @@ async fn the_cleanup_deletes_the_votes_the_release_before_them_leaves_on_a_place
 
     assert_eq!(count(&pool, "comments").await, 3);
     assert_eq!(voted_comments(&pool).await, [REPLY, SOLUTION_COMMENT]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_votes_on_comments_the_release_before_them_leaves_go_when_the_command_runs_again(
+    pool: PgPool,
+) {
+    ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    let comment = with_comment(&pool, &jose, common::PROBLEM, "Uno").await;
+    with_votes_on_comments(&pool, &[&jose], &[comment]).await;
+    block(&pool, &jose, "spam").await;
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM solution_votes WHERE member_id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, &jose.member.id().to_string()).await;
+    }
+    transaction.commit().await.unwrap();
+    assert_eq!(count(&pool, "comment_votes").await, 1);
+
+    let removed = remove_votes_by_username(&pool, &block_list_key(), "jose")
+        .await
+        .unwrap();
+
+    assert_eq!(removed.on_comments, 1);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
 }
 
 /// The destinations of a login on the way to commenting (spec #480, "Writing").

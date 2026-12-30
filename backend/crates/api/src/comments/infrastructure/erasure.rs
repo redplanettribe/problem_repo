@@ -314,10 +314,10 @@ pub async fn erase_comments_of(
 /// Locks every **Vote** on the rows `comment_ids`, and every one cast by `cast_by`, until the
 /// transaction ends.
 ///
-/// In the order of their key: the **Votes** of one **Member** are on **Comments** of many, so a leave
-/// that removes theirs and another removal at once may both take some, and two that each held one the
-/// other waits for would deadlock.
-async fn lock_votes(
+/// In the order of their key: the **Votes** of one **Member** are on **Comments** of many, so a leave,
+/// or a maintainer's removal of theirs, and the removal of a **Comment** at once may both take some,
+/// and two that each held one the other waits for would deadlock.
+pub async fn lock_votes(
     transaction: &mut PgConnection,
     comment_ids: &[Uuid],
     cast_by: Option<MemberId>,

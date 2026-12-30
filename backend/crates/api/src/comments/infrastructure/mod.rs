@@ -4,8 +4,8 @@
 //! lock on a **Comment** and its **Replies** and what a removal does to the rows, within the
 //! transaction of whoever takes it, that of a whole **Post** and that of a **Member** who leaves and
 //! asks for it included, and `by_member` hides all
-//! those of one **Member** within the transaction that blocks them, and leaves them posted by nobody
-//! within the one in which they leave.
+//! those of one **Member** within the transaction that blocks them, leaves them posted by nobody
+//! within the one in which they leave, and deletes the **Votes** they cast.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one.
 
@@ -16,7 +16,7 @@ mod queries;
 mod read_models;
 mod vote_repository;
 
-pub use by_member::{forget_who_commented, hide_comments_of, lock_posts_of};
+pub use by_member::{delete_votes_cast_by, forget_who_commented, hide_comments_of, lock_posts_of};
 pub use comment_repository::{PgCommentRepository, lock_member};
 pub use erasure::{
     erase_comments_of, erase_comments_under, lock_members_recorded_with, removals_since, removed,

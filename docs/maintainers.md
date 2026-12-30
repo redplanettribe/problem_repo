@@ -64,7 +64,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
 | `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted, their **Comments** included |
 | `backend member leave --username <name> [--remove-comments]` | [Makes a **Member** who asked by email leave the site](#a-member-who-asks-by-email-to-leave-the-site), and removes all their **Comments** when they asked for it; it cannot be taken back |
-| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems** and on **Solutions** |
+| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems**, on **Solutions** and on **Comments** |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
@@ -527,23 +527,24 @@ It also undoes the unblocks made after it, by **Username** or by address, since 
 #### Removing a Blocked Member's Votes
 
 A block stops a **Member** casting or withdrawing a **Vote**, but the **Votes** they already cast keep counting, so a block for something else does not rewrite the counts.
-When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** or one **Solution** up the list ordered by **Votes**, block each of them first, then remove their **Votes**.
-Each **Vote** records when it was cast, in `votes.cast_at` for one on a **Problem** and `solution_votes.cast_at` for one on a **Solution**, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
+When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** or one **Solution** up the list ordered by **Votes**, or one **Comment** up a thread, block each of them first, then remove their **Votes**.
+Each **Vote** records when it was cast, in `votes.cast_at` for one on a **Problem**, `solution_votes.cast_at` for one on a **Solution** and `comment_votes.cast_at` for one on a **Comment**, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
 Then, for each **Member**:
 
 ```sh
 backend member remove-votes --username <name>
 ```
 
-It deletes every **Vote** of that **Member**, on every **Problem** and every **Solution**, **Hidden** ones included, in one transaction, and the counts drop at once.
+It deletes every **Vote** of that **Member**, on every **Problem**, every **Solution** and every **Comment**, **Hidden** ones included, in one transaction, and the counts drop at once.
 It refuses a **Member** who is not **Blocked**, with a failure that says to block them first with `backend member block`, and changes nothing, so a mistyped **Username** cannot erase an honest **Member's** **Votes**.
 A block that has passed its date stops nobody, so the command refuses its **Member** too, even before the hourly cleanup lifts it.
 It is a command of its own rather than an option of `member block`, as `--hide-posts` is: that the **Votes** were the abuse is often seen only after the block, and blocking again would renew it.
 A **Blocked** **Member** who holds no **Votes** is answered that nothing changed, with success; no **Member** with that **Username** is a failure.
 The name is matched as the site matches one, so its capitals and accents do not matter.
-The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed` for those on **Problems** and `solution_votes_removed` for those on **Solutions**, never the **Username**.
+The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed` for those on **Problems**, `solution_votes_removed` for those on **Solutions** and `comment_votes_removed` for those on **Comments**, never the **Username**.
 Unblocking gives none of the **Votes** back; a **Member** who left the site while **Blocked** has none left to remove, since leaving erased them.
 A database backup restored later brings back the **Votes** removed after it was taken: run the command again for each of those **Members**.
+After a rollback to a release from before **Votes** on **Comments**, the command leaves those: run it again once the newer release is back.
 
 #### When a Blocked Member leaves the site
 
