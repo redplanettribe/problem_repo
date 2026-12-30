@@ -20,7 +20,7 @@ impl VoteFound {
             return Voting::NoMember;
         }
         self.title
-            .map_or(Voting::NoPost, |title| Voting::Done(post(title)))
+            .map_or(Voting::NotFound, |title| Voting::Done(post(title)))
     }
 }
 
@@ -38,7 +38,7 @@ pub fn cast_failed<P>(
     if broken == Some(to_the_member) {
         Ok(Voting::NoMember)
     } else if broken == Some(to_the_post) {
-        Ok(Voting::NoPost)
+        Ok(Voting::NotFound)
     } else {
         Err(failed("cast the Vote")(error))
     }

@@ -21,6 +21,9 @@
 //! `PgCommentRepository`, which is re-exported for the tests that arrange one. They find all of theirs on
 //! a private list, read by queries too, whose count the Members feature takes for the read of the
 //! **Member** who is logged in.
+//!
+//! A **Member** casts a **Vote** on one and withdraws it through two use cases more, over
+//! `PgCommentVoteRepository`. No route reaches them yet, so only the tests call them.
 
 mod cleanup;
 mod http;
@@ -36,7 +39,7 @@ pub use http::{
     comment_path, comment_routes, comment_seen_by, own_comment_routes, routes, solution_routes,
     thread_page_path,
 };
-pub use infrastructure::PgCommentRepository;
+pub use infrastructure::{PgCommentRepository, PgCommentVoteRepository};
 pub(crate) use infrastructure::{
     count_of_each_post, count_posted_by_member, erase_comments_of, erase_comments_under,
     forget_who_commented, hide_comments_of, lock_member, lock_members_recorded_with, lock_posts_of,

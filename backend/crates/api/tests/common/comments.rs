@@ -1,18 +1,19 @@
 //! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
-//! stored of them, and of the removed ones. SQL that writes is left only for a hide under way, which
+//! stored of them, of the **Votes** on them and of the removed ones. SQL that writes is left only for a hide under way, which
 //! the maintainer's command commits by itself.
 
 use api::{
     CONSENT_VERSION, CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide,
-    PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
-    hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
+    PgCommentRepository, PgCommentVoteRepository, PgMemberRepository, RecordingSender,
+    SenderAdapter, hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
 };
 use domain::comments::CommentText;
 use domain::comments::application::{
     CommentEditing, CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
-    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
-    remove_comment, write_comment,
+    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, cast_vote,
+    commenting_state, remove_comment, withdraw_vote, write_comment,
 };
+use domain::problems::application::{VoteError, VoteRequest};
 use domain::problems::{PostKind, PostNumber, Remover};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
@@ -106,6 +107,62 @@ pub async fn write_comment_telling(
         OffsetDateTime::now_utc(),
     )
     .await
+}
+
+/// What the use case of either action is asked when `member` votes on the **Comment** numbered
+/// `number`.
+const fn vote_request(member: &LoggedIn, number: i64) -> VoteRequest<'_> {
+    VoteRequest {
+        member: &member.member,
+        consent_version: CONSENT_VERSION,
+        number,
+    }
+}
+
+/// `member` casts a **Vote** on the **Comment** numbered `number`, now: the use case, over the
+/// adapters production uses, for a test about what it answers or one that arranges a **Vote**.
+pub async fn cast_vote_on_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<(), VoteError> {
+    cast_vote(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentVoteRepository::new(pool),
+        vote_request(member, number),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// `member` withdraws their **Vote** on the **Comment** numbered `number`, as
+/// [`cast_vote_on_comment_as`] casts one.
+pub async fn withdraw_vote_on_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<(), VoteError> {
+    withdraw_vote(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentVoteRepository::new(pool),
+        vote_request(member, number),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// Every **Vote** on a **Comment**: the number of that one and the **Username** of who holds it, in
+/// that order.
+pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
+    sqlx::query_as(
+        "SELECT number, username FROM comment_votes
+         JOIN comments ON comments.id = comment_id
+         JOIN members ON members.id = member_id
+         ORDER BY number, username",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
 }
 
 /// Whether `member` may write a **Comment** now, as the thread asks before it shows the form.

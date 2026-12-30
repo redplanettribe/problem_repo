@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::comments::{CommentText, NotAnswerable, NotHideable, NotShowable, Reach};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
+use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{
     CapReached, CapsInForce, Hiding, ListedRemoval, PostNumber, PostingCap, Remover,
 };
@@ -280,4 +280,39 @@ pub trait CommentRepository {
         member_id: MemberId,
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError>;
+}
+
+/// Where the **Votes** on **Comments** are kept, a **Reply** being one. A **Comment** is named by its
+/// public number (ADR 0029).
+///
+/// Casting and withdrawing are one step each, which acts only on a **Comment** anyone can read: it
+/// has a text, it is not **Hidden** and its **Post** is not. Anything else answers
+/// [`Voting::NotFound`], even to the **Member** it is **posted by**. What is above a **Reply** is not
+/// asked: one in view under the line of a **Hidden** **Comment** or under a placeholder takes
+/// **Votes**.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait CommentVoteRepository {
+    /// Stores a **Vote** by the **Member** `member_id` on the **Comment** numbered `number`, cast
+    /// at `cast_at`, unless they already hold one, which is left as it was.
+    ///
+    /// It takes the locks of [`CommentRepository::write`] in their order, of the **Comments** that
+    /// one alone, so that a **Vote** cast while its **Comment** is removed is either there before
+    /// the removal or refused: a placeholder keeps the row, so no reference would refuse it.
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        cast_at: OffsetDateTime,
+    ) -> Result<Voting<()>, RepositoryError>;
+
+    /// Deletes the **Vote** of the **Member** `member_id` on the **Comment** numbered `number`, if
+    /// they hold one. It needs no lock, since it leaves nothing behind.
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<()>, RepositoryError>;
 }

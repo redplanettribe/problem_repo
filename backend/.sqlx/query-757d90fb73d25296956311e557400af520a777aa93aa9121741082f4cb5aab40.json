@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH comment AS (\n                   SELECT id FROM comments\n                   WHERE number = $1 AND text IS NOT NULL AND hidden_at IS NULL\n                     AND (EXISTS (SELECT 1 FROM problems\n                                  WHERE problems.id = comments.problem_id\n                                    AND problems.hidden_at IS NULL)\n                          OR EXISTS (SELECT 1 FROM solutions\n                                     WHERE solutions.id = comments.solution_id\n                                       AND solutions.hidden_at IS NULL))\n               ), withdrawn AS (\n                   DELETE FROM comment_votes USING comment\n                   WHERE comment_votes.comment_id = comment.id AND comment_votes.member_id = $2\n               )\n               SELECT EXISTS (SELECT 1 FROM comment) AS \"comment_exists!\",\n                      EXISTS (SELECT 1 FROM members WHERE id = $2) AS \"member_exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "comment_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "member_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "757d90fb73d25296956311e557400af520a777aa93aa9121741082f4cb5aab40"
+}

@@ -1,4 +1,4 @@
-//! The Postgres adapter: the repository **Comments** are kept in, and the read queries of a
+//! The Postgres adapters: the repository **Comments** are kept in, that of the **Votes** on them, and the read queries of a
 //! **Post's** thread, of one **Comment** and of those one **Member** wrote, with the read models they
 //! fill. `erasure` is the
 //! lock on a **Comment** and its **Replies** and what a removal does to the rows, within the
@@ -14,6 +14,7 @@ mod comment_repository;
 mod erasure;
 mod queries;
 mod read_models;
+mod vote_repository;
 
 pub use by_member::{forget_who_commented, hide_comments_of, lock_posts_of};
 pub use comment_repository::{PgCommentRepository, lock_member};
@@ -28,3 +29,4 @@ pub use read_models::{
     CommentReadModel, HeldInPlace, OwnCommentReadModel, SingleCommentReadModel,
     ThreadCountReadModel, ThreadPlaceReadModel, pages_of,
 };
+pub use vote_repository::PgCommentVoteRepository;

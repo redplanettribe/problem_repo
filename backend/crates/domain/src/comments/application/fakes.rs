@@ -1,4 +1,4 @@
-//! A handwritten in-memory fake of the port, for the use cases' unit tests.
+//! A handwritten in-memory fake of the ports, for the use cases' unit tests.
 
 #![allow(clippy::unwrap_used)]
 
@@ -8,8 +8,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, EarlierComment,
-    NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored, WrittenComment,
+    CommentEditing, CommentRemoving, CommentRepository, CommentShownAgain, CommentVoteRepository,
+    EarlierComment, NewComment, NotWritten, RemovedComment, ReplyPlace, SentTo, WriteStored,
+    WrittenComment,
 };
 use crate::comments::{
     AnsweredComment, CommentRemovalRecord, CommentState, CommentText, CommentToRecord,
@@ -19,7 +20,7 @@ use crate::comments::{
 use crate::members::application::RepositoryError;
 use crate::members::application::fakes::NOW;
 use crate::members::{Member, MemberId};
-use crate::problems::application::CountedPosts;
+use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{CapsInForce, Hiding, ListedRemoval, PostNumber, Remover};
 use crate::reports::ReportReason;
 
@@ -67,6 +68,8 @@ pub struct InMemoryComments {
     /// Each **Post**, and whether it is **Hidden**.
     posts: Vec<(PostNumber, bool)>,
     comments: RefCell<Vec<KeptComment>>,
+    /// The number of the **Comment** each **Vote** is on, and who holds it.
+    votes: RefCell<Vec<(i64, MemberId)>>,
     /// The records of **Removed** ones.
     records: RefCell<Vec<CommentRemovalRecord>>,
     /// The highest number kept taken, whether or not a row ever had it.
@@ -166,6 +169,10 @@ impl InMemoryComments {
 
     pub fn comments(&self) -> Vec<KeptComment> {
         self.comments.borrow().clone()
+    }
+
+    pub fn votes(&self) -> Vec<(i64, MemberId)> {
+        self.votes.borrow().clone()
     }
 
     pub fn records(&self) -> Vec<CommentRemovalRecord> {
@@ -282,6 +289,22 @@ impl InMemoryComments {
             None => Err(NotWritten::NoPost),
             Some((_, true)) => Err(NotWritten::HiddenPost),
             Some((_, false)) => Ok(()),
+        }
+    }
+
+    /// Why a **Vote** by `member_id` on the **Comment** numbered `number` changes nothing, or
+    /// [`Voting::Done`] when anyone can read that one.
+    fn judge_vote(&self, number: i64, member_id: MemberId) -> Voting<()> {
+        if self.departed == Some(member_id) {
+            return Voting::NoMember;
+        }
+        let in_view = self.numbered(number).is_some_and(|kept| {
+            kept.state == CommentState::Shown && self.judge_post(kept.post).is_ok()
+        });
+        if in_view {
+            Voting::Done(())
+        } else {
+            Voting::NotFound
         }
     }
 
@@ -598,5 +621,40 @@ impl CommentRepository for InMemoryComments {
             return Err(RepositoryError);
         }
         Ok(self.counted(member_id, after))
+    }
+}
+
+impl CommentVoteRepository for InMemoryComments {
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        _cast_at: OffsetDateTime,
+    ) -> Result<Voting<()>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let voting = self.judge_vote(number, member_id);
+        let vote = (number, member_id);
+        if voting == Voting::Done(()) && !self.votes.borrow().contains(&vote) {
+            self.votes.borrow_mut().push(vote);
+        }
+        Ok(voting)
+    }
+
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<()>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let voting = self.judge_vote(number, member_id);
+        if voting == Voting::Done(()) {
+            let vote = (number, member_id);
+            self.votes.borrow_mut().retain(|kept| *kept != vote);
+        }
+        Ok(voting)
     }
 }

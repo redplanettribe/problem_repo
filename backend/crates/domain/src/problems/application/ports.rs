@@ -342,16 +342,16 @@ pub struct VotedProblem {
     pub title: String,
 }
 
-/// What became of a **Vote** handed to the port that keeps those of a kind of post, whose
-/// answer names the post as `P`: [`VoteRepository`] for a **Problem's**.
+/// What became of a **Vote** handed to the port that keeps those on **Problems**, on **Solutions**
+/// or on **Comments**. The answer names a post as `P`: [`VoteRepository`] for a **Problem's**. That
+/// about a **Comment** names nothing, so its `P` is `()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Voting<P> {
-    /// The **Member** now holds a **Vote** on the post, or now holds none, whether or not they
-    /// already did.
+    /// The **Member** now holds a **Vote** there, or now holds none, whether or not they already
+    /// did.
     Done(P),
-    /// Nothing changed: no post of the kind anyone can see has the number, as when it is
-    /// **Hidden**.
-    NoPost,
+    /// Nothing changed: nothing anyone can see has the number, as when it is **Hidden**.
+    NotFound,
     /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
@@ -370,7 +370,7 @@ pub struct RemovedVotes {
 /// are removed. A **Problem** is named by its public number (ADR 0018).
 ///
 /// Casting and withdrawing are one step each, which acts only on a **Problem** anyone can see, so
-/// a **Hidden** one answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+/// a **Hidden** one answers [`Voting::NotFound`], even to the **Member** it is **posted by**.
 /// Removing every **Vote** of a **Member** reaches those on **Solutions** too, since the
 /// maintainer's command takes both kinds or none (spec #402).
 #[expect(

@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind is asked and answered, `PostRepository`, the port a post of either kind is hidden and shown again through and the records of **Removed** ones forget their posters through, with `PostState` and the use cases `hide_post`, `unhide_post` and `forget_old_posters`, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed, and `may_vote` and `voted_post`, which every use case of a **Vote** runs before and after its port.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind, or on a **Comment**, is asked and answered, `PostRepository`, the port a post of either kind is hidden and shown again through and the records of **Removed** ones forget their posters through, with `PostState` and the use cases `hide_post`, `unhide_post` and `forget_old_posters`, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed, and `may_vote` and `voted`, which every use case of a **Vote** runs before and after its port.
 The Solutions feature takes what it uses of those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show a post of either kind and to remove a **Problem**, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding an **Image** to a **Problem** or a **Solution** they posted, through one use case for both kinds, and deleting one, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
@@ -39,7 +39,7 @@ An **Image** names its post by the kind beside the post's identity, since a numb
 In the database it is one row of `problem_images` for both kinds, whose `problem_id` or `solution_id` names the post, exactly one of the two, as the check `problem_images_on_one_post` holds ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); every statement that names the post matches on `PostKind` for the column, since sqlx checks only literals.
 An **Image's** own address carries only its key, unique across both kinds, so serving it asks the Problems feature's `image_seen_by`, then the Solutions feature's.
 Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; a **Member** casting and withdrawing a **Vote** on one; its poster editing one and removing it; the commands a maintainer runs to remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
-Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, editing their own through another, and removing it through a third; the commands a maintainer runs to hide one, show it again and remove one, with its **Replies** or without; anyone already reads a page of a **Post's** thread, and one **Comment** by its number, and a **Member** all of their own on a private list.
+Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, editing their own through another, and removing it through a third; a **Member** casting and withdrawing a **Vote** on one, which no route reaches yet; the commands a maintainer runs to hide one, show it again and remove one, with its **Replies** or without; anyone already reads a page of a **Post's** thread, and one **Comment** by its number, and a **Member** all of their own on a private list.
 
 Two paths cross these layers:
 
@@ -157,6 +157,10 @@ crates/domain/src/
                            on its Replies when asked; and its unit tests
       unhide_comment.rs    unhide_comment: a maintainer shows a Hidden one again, with the Replies
                            Hidden together with it when asked; and its unit tests
+      cast_vote.rs         cast_vote: a Member casts a Vote on a Comment, a Reply or not, by the
+                           checks of the Problems feature's vote_request.rs; and its unit tests
+      withdraw_vote.rs     withdraw_vote: a Member withdraws it, or holds none already; and its
+                           unit tests
       ports.rs             CommentRepository, whose write stores a Comment where its SentTo says,
                            a Post by its PostNumber or a Comment by its number, in one step
                            under its locks, and answers the WrittenComment, with the ReplyPlace
@@ -170,8 +174,10 @@ crates/domain/src/
                            remove_again and keep_numbers_taken_through, which apply a removal
                            again after a restore and keep its number taken;
                            forget_posters_before, which the cleanup calls; and
-                           counted_comments, what the caps count
-      fakes.rs             the in-memory fake of CommentRepository, compiled for tests only
+                           counted_comments, what the caps count; and CommentVoteRepository,
+                           where Votes on Comments are kept: cast and withdraw act only on one
+                           anyone can read and answer Voting, which names nothing
+      fakes.rs             the in-memory fake of both ports, compiled for tests only
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
     mod.rs                 re-exports what limits.rs and image.rs hold
     limits.rs              the limits on a file and on what is kept of it, as constants:
@@ -339,7 +345,7 @@ crates/domain/src/
                            touched, and forget_creations_before and delete_unused, the
                            cleanup's steps for Tags; and VoteRepository, where Votes
                            on Problems are kept: cast and withdraw act only on one anyone can see
-                           and answer Voting (Done with the VotedProblem, NoPost or NoMember),
+                           and answer Voting (Done with the VotedProblem, NotFound or NoMember),
                            and remove_every_vote_of deletes a Member's on every Problem and
                            every Solution, and answers how many on each (RemovedVotes)
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
@@ -386,7 +392,8 @@ crates/domain/src/
                            from it kept (HidePostError); and its unit tests
       unhide_post.rs       unhide_post: shows a Hidden post of either kind again, clearing what
                            the hide recorded (UnhidePostError); and its unit tests
-      vote_request.rs      what casting and withdrawing a Vote share, on a post of either kind:
+      vote_request.rs      what casting and withdrawing a Vote share, on a post of either kind
+                           and on a Comment:
                            VoteRequest, VoteError and the checks run before the port, in order: the Member's consent
                            is current, then may_write lets them
       cast_vote.rs         cast_vote: a Member casts a Vote, or keeps the one they hold; no cap
@@ -691,8 +698,9 @@ crates/api/src/
                            own_comment_routes(); for a Report
                            about a Comment, comment_seen_by and its addresses; CommentCode and
                            CommentNoticeCode, for the sets of a Problem's page and a Solution's;
-                           clean_up; the commands of operator.rs; PgCommentRepository, for the
-                           tests that arrange a Comment; and, to the crate, what other features
+                           clean_up; the commands of operator.rs; PgCommentRepository and
+                           PgCommentVoteRepository, for the tests that arrange a Comment and a
+                           Vote on one; and, to the crate, what other features
                            call within a transaction of their own: hide_comments_of,
                            forget_who_commented, lock_posts_of and lock_member for a block and a
                            leave, erase_comments_of for a leave that removes them,
@@ -775,6 +783,10 @@ crates/api/src/
                            ascending number, and so do an edit, a removal, a hide and showing one again,
                            the last two with no Member; the caps count its rows and
                            removed_comments
+      vote_repository.rs   PgCommentVoteRepository, the sqlx implementation of
+                           CommentVoteRepository: a cast locks the Member, the Post, then the
+                           Comment, so that none outlives a removal that leaves a placeholder; a
+                           withdraw is one statement and locks nothing first
       by_member.rs         hide_comments_of(), which hides every Comment of a Member within the
                            transaction that blocks them, forget_who_commented(), which leaves
                            them and the records posted by nobody within the one in which the
@@ -1597,7 +1609,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            with_comment_edited_at(), an edit of a given date by the adapter;
                            write_comment_as(), which writes a Comment or a Reply by the use case,
                            write_comment_telling(), which keeps the emails to the Operator too,
-                           and commenting_state_of();
+                           and commenting_state_of(); cast_vote_on_comment_as() and
+                           withdraw_vote_on_comment_as(), a Vote by the use cases, and
+                           votes_on_comments(), those stored;
                            with_comment(), with_comments_ago() and with_reply(), which store
                            them through the adapter;
                            remove_comment_as(), which removes one by the use case as its Member,
@@ -2345,7 +2359,7 @@ Either line takes a place on its page, so pages are counted for the reader askin
 Building its answer calls the `domain` crate twice: `text_pieces` splits each text, and `AnsweredComment::judge` says whether a **Comment** takes one more **Reply**.
 One **Comment** is read by its number through `visible_comments!` and that `by_number` too, so it answers `404` (`AppError::NoComment`) whenever its thread would not show that reader its text, and its page counts the places the thread shows them before it.
 A **Member's** own **Comments** are read through `visible_comments!` as that **Member**, all of them, and what is told of the **Post** of each is asked of the feature that owns it, `titles_of`, in one query for each kind through its own macro, so under a **Hidden** one somebody else posted neither its title nor its number is answered; their count in `/api/v1/me` is the total of that list.
-The Comments feature reads `problems` and `solutions` directly in five places, none of which shows anything of a **Post**: `single_comment` takes only the number of the **Post** a **Comment** is under, which `by_number` is then asked for, `PgCommentRepository` locks the **Post** a **Comment** is written, edited, removed, hidden or shown again under, a **Hidden** one told apart from one that is not there, `lock_posts_of` locks those of a **Member** being **Blocked** or leaving, `erase_comments_of` reads the numbers of those a leaving **Member** commented under, for the records, and `lock_members_recorded_with` reads who posted a **Post** about to be **Removed**.
+The Comments feature reads `problems` and `solutions` directly in six places, none of which shows anything of a **Post**: `single_comment` takes only the number of the **Post** a **Comment** is under, which `by_number` is then asked for, `PgCommentRepository` locks the **Post** a **Comment** is written, edited, removed, hidden or shown again under, a **Hidden** one told apart from one that is not there, `PgCommentVoteRepository` asks whether the **Post** of a **Comment** voted for is **Hidden**, `lock_posts_of` locks those of a **Member** being **Blocked** or leaving, `erase_comments_of` reads the numbers of those a leaving **Member** commented under, for the records, and `lock_members_recorded_with` reads who posted a **Post** about to be **Removed**.
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted, of both kinds (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it, and their **Solutions** in `solutions` with it (`members/infrastructure/member_repository.rs`).
 That block hides their **Comments** in the same transaction too, through what the Comments feature re-exports (`comments/infrastructure/by_member.rs`), which first locks the **Posts** they posted or commented under, reading `problems` and `solutions` for nothing else.
 The erasure takes the same locks and leaves their **Comments** posted by nobody through that file too, or removes them first through `erase_comments_of` when the **Member** chose so, and removing a **Post** erases those under it through `comments/infrastructure/erasure.rs`, each in the transaction of the feature that owns it.

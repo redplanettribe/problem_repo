@@ -77,7 +77,7 @@ impl PillPressed {
                 tracing::info!(member_id = %self.member.id(), "a Blocked Member's Vote was refused");
                 self.blocked(visible_title).await
             }
-            Err(VoteError::NoPost) => Ok(vote_outcome::no_post(post)),
+            Err(VoteError::NotFound) => Ok(vote_outcome::no_post(post)),
             Err(VoteError::NoMember) => Ok(site_pages::log_in_to_return_to(post)),
             Err(VoteError::Repository(error)) => Err(error.into()),
         }

@@ -3989,6 +3989,242 @@ async fn the_first_release_with_comments_removes_them_and_lists_the_removals(poo
     );
 }
 
+// The Votes on Comments (spec #516, "The table" and "Rollback"; ADR 0027).
+
+/// The migration that stores **Votes** on **Comments**.
+const VOTES_ON_COMMENTS: i64 = 20261230120000;
+
+/// What [`a_problem_and_a_solution_with_comments`] stores, with a **Vote** of the **Member** above
+/// on each of the three **Comments**.
+async fn a_problem_and_a_solution_with_voted_comments(pool: &PgPool) {
+    a_problem_and_a_solution_with_comments(pool).await;
+    for comment in [COMMENT, REPLY, SOLUTION_COMMENT] {
+        cast_vote_on_comment(pool, comment).await.unwrap();
+    }
+}
+
+/// Stores the **Vote** of the **Member** above on the **Comment** `comment`.
+async fn cast_vote_on_comment(pool: &PgPool, comment: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO comment_votes (comment_id, member_id, cast_at)
+         VALUES ($1::uuid, $2::uuid, now())",
+    )
+    .bind(comment)
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// The id of each **Comment** that holds a **Vote**.
+async fn voted_comments(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("SELECT comment_id::text FROM comment_votes ORDER BY comment_id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_table_of_votes_on_comments(pool: PgPool) {
+    assert!(embedded_versions().contains(&VOTES_ON_COMMENTS));
+    let columns: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT column_name::text, data_type::text, is_nullable::text, column_default::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'comment_votes'
+         ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, ' ON public.', ' ON ') FROM pg_indexes
+         WHERE tablename = 'comment_votes' ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let expected = [
+        ("comment_id", "uuid"),
+        ("member_id", "uuid"),
+        ("cast_at", "timestamp with time zone"),
+    ]
+    .map(|(column, kind)| (column.to_owned(), kind.to_owned(), "NO".to_owned(), None));
+    assert_eq!(columns, expected);
+    assert_eq!(
+        indexes,
+        [
+            "CREATE INDEX comment_votes_member_id_idx ON comment_votes USING btree (member_id)",
+            "CREATE UNIQUE INDEX comment_votes_pkey \
+             ON comment_votes USING btree (comment_id, member_id)",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_vote_by_the_same_member_on_the_same_comment_is_refused(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    let second = cast_vote_on_comment(&pool, COMMENT).await;
+
+    assert_eq!(broken_rule(second).as_deref(), Some("comment_votes_pkey"));
+    assert_eq!(count(&pool, "comment_votes").await, 3);
+}
+
+/// Removes the post of `kind` with the id `post`, posted by the **Member** above and numbered 1, for
+/// that Member, as the release before **Votes** on **Comments** does: the rows of `comments` under it
+/// each leave a record, and `deletes` are what it deletes of the post itself, by its id.
+async fn older_release_removes_a_post(pool: &PgPool, kind: &str, post: &str, deletes: &[&str]) {
+    let mut transaction = pool.begin().await.unwrap();
+    let lock_member = "SELECT 1 FROM members WHERE id = $1::uuid FOR NO KEY UPDATE";
+    run(&mut transaction, lock_member, MEMBER).await;
+    for older_write in [
+        "SELECT FROM members
+         WHERE id IN (
+             SELECT posted_by FROM problems WHERE id = $1::uuid
+             UNION ALL
+             SELECT posted_by FROM solutions WHERE id = $1::uuid
+             UNION ALL
+             SELECT posted_by FROM comments WHERE problem_id = $1::uuid OR solution_id = $1::uuid
+         )
+         ORDER BY id FOR KEY SHARE",
+        "SELECT FROM problems WHERE id = $1::uuid FOR UPDATE",
+        "SELECT FROM solutions WHERE id = $1::uuid FOR UPDATE",
+        "SELECT id, number, replies_to, posted_by, written_at, hidden_at, hidden_reason,
+                hidden_note, hidden_with_comment
+         FROM comments WHERE problem_id = $1::uuid OR solution_id = $1::uuid
+         ORDER BY number FOR UPDATE",
+    ] {
+        run(&mut transaction, older_write, post).await;
+    }
+    sqlx::query(
+        "INSERT INTO removed_comments
+             (number, post_kind, post_number, written_at, removed_at, posted_by, removed_reason,
+              hidden_at, hidden_reason)
+         SELECT number, $2, 1, written_at, now(), posted_by, NULL, NULL, NULL
+         FROM comments WHERE problem_id = $1::uuid OR solution_id = $1::uuid",
+    )
+    .bind(post)
+    .bind(kind)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    for older_write in [
+        "DELETE FROM reports
+         WHERE comment_id = ANY(ARRAY(SELECT id FROM comments
+                                      WHERE problem_id = $1::uuid OR solution_id = $1::uuid))",
+        "DELETE FROM comments
+         WHERE number = ANY(ARRAY(SELECT number FROM comments
+                                  WHERE problem_id = $1::uuid OR solution_id = $1::uuid))",
+    ]
+    .iter()
+    .chain(deletes)
+    {
+        run(&mut transaction, older_write, post).await;
+    }
+    sqlx::query(
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ($1, 1, now(), now(), $2::uuid, NULL, NULL, NULL)",
+    )
+    .bind(kind)
+    .bind(MEMBER)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_votes_on_comments_removes_a_problem_and_they_go_with_it(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    let deletes = [
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE problem_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_images WHERE problem_id = $1::uuid RETURNING key",
+        "DELETE FROM problem_categories WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_tags WHERE problem_id = $1::uuid",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ];
+    older_release_removes_a_post(&pool, "problem", PROBLEM, &deletes).await;
+
+    assert_eq!(count(&pool, "problems").await, 0);
+    assert_eq!(comment_ids(&pool).await, [SOLUTION_COMMENT]);
+    assert_eq!(voted_comments(&pool).await, [SOLUTION_COMMENT]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_votes_on_comments_removes_a_solution_and_they_go_with_it(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    let deletes = [
+        "DELETE FROM solution_votes WHERE solution_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE solution_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE solution_id = $1::uuid",
+        "DELETE FROM reports WHERE solution_id = $1::uuid",
+        "DELETE FROM problem_images WHERE solution_id = $1::uuid RETURNING key",
+        "DELETE FROM solution_categories WHERE solution_id = $1::uuid",
+        "DELETE FROM solution_tags WHERE solution_id = $1::uuid",
+        "DELETE FROM solutions WHERE id = $1::uuid",
+    ];
+    older_release_removes_a_post(&pool, "solution", SOLUTION, &deletes).await;
+
+    assert_eq!(count(&pool, "solutions").await, 0);
+    assert_eq!(comment_ids(&pool).await, [COMMENT, REPLY]);
+    assert_eq!(voted_comments(&pool).await, [COMMENT, REPLY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_votes_on_comments_leaves_none(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "SELECT FROM problems
+         WHERE posted_by = $1::uuid
+            OR id IN (SELECT problem_id FROM comments WHERE posted_by = $1::uuid)
+         ORDER BY number FOR NO KEY UPDATE",
+        "SELECT FROM solutions
+         WHERE posted_by = $1::uuid
+            OR id IN (SELECT solution_id FROM comments WHERE posted_by = $1::uuid)
+         ORDER BY number FOR NO KEY UPDATE",
+        "SELECT FROM comments WHERE posted_by = $1::uuid ORDER BY number FOR UPDATE",
+        "UPDATE comments SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_comments SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE solutions SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM solution_votes WHERE member_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE said_by = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1::uuid",
+        "DELETE FROM address_statements WHERE member_id = $1::uuid",
+        "DELETE FROM repository_checks WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO retired_usernames (username_folded)
+         SELECT 'vecina' WHERE $1::uuid IS NOT NULL ON CONFLICT DO NOTHING",
+        "INSERT INTO departures (member_id, departed_at, comments_removed)
+         VALUES ($1::uuid, now(), false)",
+    ] {
+        run(&mut transaction, older_write, MEMBER).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "members").await, 0);
+    assert_eq!(count(&pool, "comments").await, 3);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
+}
+
 /// The destinations of a login on the way to commenting (spec #480, "Writing").
 const COMMENT_DESTINATIONS: [&str; 6] = [
     "problema-12-comentar",

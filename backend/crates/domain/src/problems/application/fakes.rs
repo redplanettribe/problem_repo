@@ -463,7 +463,7 @@ impl InMemoryProblems {
             return Err(Voting::NoMember);
         }
         if self.states.borrow().get(&number) != Some(&PostState::Shown) {
-            return Err(Voting::NoPost);
+            return Err(Voting::NotFound);
         }
         let title = self
             .posts
