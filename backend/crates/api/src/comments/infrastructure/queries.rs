@@ -64,6 +64,7 @@ struct ThreadRow {
     hidden: bool,
     /// Null too for a **Comment** the reader is told no count of.
     votes: Option<i64>,
+    /// Read of every row, and handed on only with a count.
     voted_by_reader: bool,
     stored_replies: i64,
 }
