@@ -3302,8 +3302,8 @@ export interface components {
         SingleComment: {
             /**
              * Format: int64
-             * @description The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
-             *     that of the **Comment** it hangs under. It can change, so it is worked out each time.
+             * @description The page of that **Post's** thread, in its default order, that holds it for the reader asking; a
+             *     **Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.
              */
             page: number;
             /** @description The **Post** it is under. */

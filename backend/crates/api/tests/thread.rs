@@ -575,6 +575,25 @@ async fn a_hidden_comment_is_ordered_as_having_no_votes_until_it_is_shown_again(
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_thread_of_a_hidden_post_keeps_its_order_for_its_poster(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let mut expected = Vec::new();
+    for post in [PROBLEM, SOLUTION] {
+        let none = with_comment(&pool, &ana, post, "Uno").await;
+        let one = with_comment(&pool, &ana, post, "Dos").await;
+        with_votes_on_comments(&pool, &[&ana], &[one]).await;
+        expected.push((post, [one, none]));
+    }
+    hide_problem(&pool, PROBLEM.number, "spam", None).await;
+    hide_solution(&pool, SOLUTION.number, "spam", None).await;
+
+    for (post, numbers) in expected {
+        let thread = page_of(&pool, post, 1, Some(&ana)).await;
+        assert_eq!(numbers_of(&thread["comments"]), numbers);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_placeholder_is_ordered_as_having_no_votes(pool: PgPool) {
     let ana = ana_and_two_posts(&pool).await;
     let none = with_comment(&pool, &ana, PROBLEM, "Uno").await;

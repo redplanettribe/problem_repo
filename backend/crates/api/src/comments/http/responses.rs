@@ -351,8 +351,8 @@ impl CommentResponse {
 pub struct SingleCommentResponse {
     /// The **Post** it is under.
     pub post: CommentedPostResponse,
-    /// The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
-    /// that of the **Comment** it hangs under. It can change, so it is worked out each time.
+    /// The page of that **Post's** thread, in its default order, that holds it for the reader asking; a
+    /// **Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.
     #[schema(minimum = 1)]
     pub page: i64,
     /// Its text split into pieces, as `Comment` carries it.
