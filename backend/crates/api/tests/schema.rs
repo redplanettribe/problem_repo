@@ -4071,6 +4071,22 @@ async fn a_second_vote_by_the_same_member_on_the_same_comment_is_refused(pool: P
     assert_eq!(count(&pool, "comment_votes").await, 3);
 }
 
+/// Records, as that release does, that the post of `kind` numbered 1 was **Removed** by the **Member**
+/// above.
+async fn older_release_records_a_removal(transaction: &mut sqlx::PgConnection, kind: &str) {
+    sqlx::query(
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ($1, 1, now(), now(), $2::uuid, NULL, NULL, NULL)",
+    )
+    .bind(kind)
+    .bind(MEMBER)
+    .execute(transaction)
+    .await
+    .unwrap();
+}
+
 /// Removes the post of `kind` with the id `post`, posted by the **Member** above and numbered 1, for
 /// that Member, as the release before **Votes** on **Comments** does: the rows of `comments` under it
 /// each leave a record, and `deletes` are what it deletes of the post itself, by its id.
@@ -4097,6 +4113,10 @@ async fn older_release_removes_a_post(pool: &PgPool, kind: &str, post: &str, del
     ] {
         run(&mut transaction, older_write, post).await;
     }
+    // It records a Solution before anything under it goes, and a Problem last.
+    if kind == "solution" {
+        older_release_records_a_removal(&mut transaction, kind).await;
+    }
     sqlx::query(
         "INSERT INTO removed_comments
              (number, post_kind, post_number, written_at, removed_at, posted_by, removed_reason,
@@ -4122,17 +4142,9 @@ async fn older_release_removes_a_post(pool: &PgPool, kind: &str, post: &str, del
     {
         run(&mut transaction, older_write, post).await;
     }
-    sqlx::query(
-        "INSERT INTO removed_posts
-             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
-              hidden_reason)
-         VALUES ($1, 1, now(), now(), $2::uuid, NULL, NULL, NULL)",
-    )
-    .bind(kind)
-    .bind(MEMBER)
-    .execute(&mut *transaction)
-    .await
-    .unwrap();
+    if kind == "problem" {
+        older_release_records_a_removal(&mut transaction, kind).await;
+    }
     transaction.commit().await.unwrap();
 }
 
@@ -4180,10 +4192,9 @@ async fn the_release_before_votes_on_comments_removes_a_solution_and_they_go_wit
     assert_eq!(voted_comments(&pool).await, [COMMENT, REPLY]);
 }
 
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_member_erased_by_the_release_before_votes_on_comments_leaves_none(pool: PgPool) {
-    a_problem_and_a_solution_with_voted_comments(&pool).await;
-
+/// Erases the **Member** above as the release before **Votes** on **Comments** does when they leave,
+/// running `on_comments` where a leave with the box ticked removes their **Comments**.
+async fn older_release_erases_the_member(pool: &PgPool, on_comments: &[&str]) {
     let mut transaction = pool.begin().await.unwrap();
     for older_write in [
         "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
@@ -4197,6 +4208,10 @@ async fn a_member_erased_by_the_release_before_votes_on_comments_leaves_none(poo
          WHERE posted_by = $1::uuid
             OR id IN (SELECT solution_id FROM comments WHERE posted_by = $1::uuid)
          ORDER BY number FOR NO KEY UPDATE",
+    ]
+    .iter()
+    .chain(on_comments)
+    .chain(&[
         "SELECT FROM comments WHERE posted_by = $1::uuid ORDER BY number FOR UPDATE",
         "UPDATE comments SET posted_by = NULL WHERE posted_by = $1::uuid",
         "UPDATE removed_comments SET posted_by = NULL WHERE posted_by = $1::uuid",
@@ -4215,13 +4230,44 @@ async fn a_member_erased_by_the_release_before_votes_on_comments_leaves_none(poo
          SELECT 'vecina' WHERE $1::uuid IS NOT NULL ON CONFLICT DO NOTHING",
         "INSERT INTO departures (member_id, departed_at, comments_removed)
          VALUES ($1::uuid, now(), false)",
-    ] {
+    ]) {
         run(&mut transaction, older_write, MEMBER).await;
     }
     transaction.commit().await.unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_votes_on_comments_leaves_none(pool: PgPool) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    older_release_erases_the_member(&pool, &[]).await;
 
     assert_eq!(count(&pool, "members").await, 0);
     assert_eq!(count(&pool, "comments").await, 3);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_leave_of_the_release_before_that_removes_their_comments_takes_the_votes_on_them(
+    pool: PgPool,
+) {
+    a_problem_and_a_solution_with_voted_comments(&pool).await;
+
+    let on_comments = [
+        "SELECT id FROM comments WHERE posted_by = $1::uuid ORDER BY number FOR UPDATE",
+        "INSERT INTO removed_comments
+             (number, post_kind, post_number, written_at, removed_at, posted_by)
+         SELECT number, CASE WHEN problem_id IS NULL THEN 'solution' ELSE 'problem' END, 1,
+                written_at, now(), posted_by
+         FROM comments WHERE posted_by = $1::uuid",
+        "DELETE FROM reports
+         WHERE comment_id IN (SELECT id FROM comments WHERE posted_by = $1::uuid)",
+        "DELETE FROM comments WHERE posted_by = $1::uuid",
+    ];
+    older_release_erases_the_member(&pool, &on_comments).await;
+
+    assert_eq!(count(&pool, "members").await, 0);
+    assert_eq!(count(&pool, "comments").await, 0);
     assert_eq!(count(&pool, "comment_votes").await, 0);
 }
 

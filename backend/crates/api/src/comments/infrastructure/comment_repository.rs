@@ -506,8 +506,8 @@ pub(super) async fn lock_post(
     transaction: &mut PgConnection,
     post: PostNumber,
 ) -> Result<Option<FoundPost>, sqlx::Error> {
-    // Shared, so two Comments under one Post do not wait for each other, while a hide or a
-    // removal of the Post waits for both.
+    // Shared, so two Comments under one Post, or Votes on them, do not wait for each other, while a
+    // hide or a removal of the Post waits for them all.
     match post.kind {
         PostKind::Problem => {
             sqlx::query_as!(

@@ -33,7 +33,7 @@ impl CommentVoteRepository for PgCommentVoteRepository<'_> {
         let cast = async {
             let mut transaction = self.pool.begin().await?;
             // The Member, the Post, then the Comment: the order of every write on Comments
-            // (spec #480), so that this and a removal never wait for each other.
+            // (spec #480), so that this and a removal never deadlock.
             if !lock_member(&mut transaction, member_id).await? {
                 return Ok(Voting::NoMember);
             }
