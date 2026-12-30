@@ -710,6 +710,8 @@ crates/api/src/
                            call within a transaction of their own: hide_comments_of,
                            forget_who_commented, lock_posts_of and lock_member for a block and a
                            leave, erase_comments_of for a leave that removes them,
+                           delete_votes_cast_by for a leave and for a maintainer's removal of
+                           a Member's Votes,
                            erase_comments_under and lock_members_recorded_with for the
                            removal of a Post, count_of_each_post, for the cards of a
                            list of either kind, and count_posted_by_member, for the read of the
@@ -2373,6 +2375,7 @@ The Comments feature reads `problems` and `solutions` directly in six places, no
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted, of both kinds (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it, and their **Solutions** in `solutions` with it (`members/infrastructure/member_repository.rs`).
 That block hides their **Comments** in the same transaction too, through what the Comments feature re-exports (`comments/infrastructure/by_member.rs`), which first locks the **Posts** they posted or commented under, reading `problems` and `solutions` for nothing else.
 The erasure takes the same locks and leaves their **Comments** posted by nobody through that file too, or removes them first through `erase_comments_of` when the **Member** chose so, and removing a **Post** erases those under it through `comments/infrastructure/erasure.rs`, each in the transaction of the feature that owns it.
+The **Votes** a **Member** cast on **Comments** go through `by_member.rs` as well, in the erasure and in `PgVoteRepository::remove_every_vote_of` of the Problems feature.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order, the page and what narrows the list, and answers null for the API's `404` only, and the `ProblemListItem` type, and `app/page.tsx` and `app/problemas/page.tsx` call it through `listAt()` of `lib/list-address.ts`, which renders the `404` page for null, and hand the result, the home page its first six by **Votes**, to `components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`, and whose **Usernames** link to each poster's **Public page** through `publicPagePath()`, and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
