@@ -18,20 +18,12 @@ use common::{
     LoggedIn, PROBLEM, SOLUTION, TestResponse, ana_and_two_posts, block,
     consent_to_the_notice_in_force, consent_to_the_older_notice, end_first_day_of,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
-    read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command, unhide_problem,
-    unhide_solution, votes_in, with_avatar_the_store_lacks, with_comment, with_comment_edited_at,
-    with_comments_ago, with_reply, with_votes_on_comments,
+    read_as, remove_comment_by_command, thread_page_of, thread_uri, unhide_comment_by_command,
+    unhide_problem, unhide_solution, votes_in, with_avatar_the_store_lacks, with_comment,
+    with_comment_edited_at, with_comments_ago, with_reply, with_votes_on_comments,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
-
-/// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`.
-async fn page_of(pool: &PgPool, post: PostNumber, page: u32, reader: Option<&LoggedIn>) -> Value {
-    let uri = format!("{}?page={page}", thread_uri(post));
-    let response = read_as(pool, &uri, reader).await;
-    assert_eq!(response.status, StatusCode::OK);
-    response.body
-}
 
 /// What `reader` reads of the page `page` of the thread of `post`, asked for in `order`.
 async fn page_in_order(
@@ -98,7 +90,7 @@ async fn nobody_and_a_member_read_the_same_thread_with_replies_under_each(pool: 
         let to_the_first = with_reply(&pool, &ana, first, "Desde mayo.").await;
         let to_a_reply = with_reply(&pool, &beto, to_the_first, "Gracias.").await;
 
-        let thread = page_of(&pool, post, 1, None).await;
+        let thread = thread_page_of(&pool, post, 1, None).await;
 
         assert_eq!(
             numbers_in(&thread),
@@ -109,7 +101,7 @@ async fn nobody_and_a_member_read_the_same_thread_with_replies_under_each(pool: 
         );
         assert_eq!(counts_in(&thread), [1, 1, 5]);
         for reader in [&ana, &beto] {
-            let mut read = page_of(&pool, post, 1, Some(reader)).await;
+            let mut read = thread_page_of(&pool, post, 1, Some(reader)).await;
             forget_what_is_the_readers(&mut read);
             assert_eq!(read, thread);
         }
@@ -189,7 +181,7 @@ async fn a_comment_and_a_reply_say_whether_the_reader_posted_them(pool: PgPool) 
             (Some(&ana), [true, false]),
             (Some(&beto), [false, true]),
         ] {
-            let comment = page_of(&pool, post, 1, reader).await["comments"][0].clone();
+            let comment = thread_page_of(&pool, post, 1, reader).await["comments"][0].clone();
             let told = [&comment, &comment["replies"][0]].map(|told| told["postedByMe"] == true);
             assert_eq!(told, expected);
         }
@@ -249,10 +241,10 @@ async fn twenty_comments_are_one_page_and_twenty_one_are_two(pool: PgPool) {
 
         let last = with_comment(&pool, &ana, post, "Uno más.").await;
 
-        let first_page = page_of(&pool, post, 1, None).await;
+        let first_page = thread_page_of(&pool, post, 1, None).await;
         assert_eq!(numbers_of(&first_page["comments"]), twenty);
         assert_eq!(counts_in(&first_page), [1, 2, 24]);
-        let second_page = page_of(&pool, post, 2, None).await;
+        let second_page = thread_page_of(&pool, post, 2, None).await;
         assert_eq!(numbers_of(&second_page["comments"]), [last]);
         assert_eq!(counts_in(&second_page), [2, 2, 24]);
     }
@@ -264,7 +256,7 @@ async fn a_page_past_the_last_holds_nothing_and_says_which_the_last_is(pool: PgP
     with_comments_ago(&pool, &ana, PROBLEM, 21, Duration::ZERO).await;
 
     for page in [3, u32::MAX] {
-        let past = page_of(&pool, PROBLEM, page, None).await;
+        let past = thread_page_of(&pool, PROBLEM, page, None).await;
 
         assert_eq!(past["comments"], json!([]));
         assert_eq!(counts_in(&past), [i64::from(page), 2, 21]);
@@ -326,7 +318,7 @@ async fn a_comment_and_a_reply_carry_their_count_of_votes_and_whether_the_reader
             (Some(&ana), [true, false]),
             (Some(&beto), [true, true]),
         ] {
-            let thread = page_of(&pool, post, 1, reader).await;
+            let thread = thread_page_of(&pool, post, 1, reader).await;
 
             assert_eq!(
                 votes_in(&thread),
@@ -362,18 +354,18 @@ async fn a_hidden_comment_tells_nobody_its_votes_until_it_is_shown_again(pool: P
         let in_view = with_reply(&pool, &ana, comment, "Dos").await;
         let hidden_reply = with_reply(&pool, &beto, comment, "Tres").await;
         with_votes_on_comments(&pool, &[&ana, &beto], &[comment, in_view, hidden_reply]).await;
-        let before = page_of(&pool, post, 1, Some(&beto)).await;
+        let before = thread_page_of(&pool, post, 1, Some(&beto)).await;
         for number in [comment, hidden_reply] {
             hide_comment_by_command(&pool, number).await.unwrap();
         }
 
-        let to_nobody = page_of(&pool, post, 1, None).await;
+        let to_nobody = thread_page_of(&pool, post, 1, None).await;
         assert_eq!(
             votes_in(&to_nobody),
             [(comment, None, false), (in_view, Some(2), false)]
         );
         // Beto wrote both and voted for them, and is not told that either.
-        let to_beto = page_of(&pool, post, 1, Some(&beto)).await;
+        let to_beto = thread_page_of(&pool, post, 1, Some(&beto)).await;
         assert_eq!(
             votes_in(&to_beto),
             [
@@ -387,7 +379,7 @@ async fn a_hidden_comment_tells_nobody_its_votes_until_it_is_shown_again(pool: P
         for number in [comment, hidden_reply] {
             unhide_comment_by_command(&pool, number).await.unwrap();
         }
-        assert_eq!(page_of(&pool, post, 1, Some(&beto)).await, before);
+        assert_eq!(thread_page_of(&pool, post, 1, Some(&beto)).await, before);
         assert_eq!(
             votes_in(&before),
             [comment, in_view, hidden_reply].map(|number| (number, Some(2), true))
@@ -404,7 +396,7 @@ async fn a_reply_under_a_placeholder_carries_its_count_of_votes(pool: PgPool) {
 
     remove_comment_by_command(&pool, removed).await.unwrap();
 
-    let thread = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    let thread = thread_page_of(&pool, PROBLEM, 1, Some(&ana)).await;
     assert_eq!(
         votes_in(&thread),
         [(removed, None, false), (reply, Some(1), true)]
@@ -423,8 +415,8 @@ async fn the_thread_of_a_hidden_post_tells_its_poster_no_votes_until_it_is_shown
     }
     let read = async || {
         [
-            page_of(&pool, PROBLEM, 1, Some(&ana)).await,
-            page_of(&pool, SOLUTION, 1, Some(&ana)).await,
+            thread_page_of(&pool, PROBLEM, 1, Some(&ana)).await,
+            thread_page_of(&pool, SOLUTION, 1, Some(&ana)).await,
         ]
     };
     // Without the numbers, which differ between the two threads.
@@ -463,7 +455,7 @@ async fn a_thread_reads_most_voted_first_a_tie_oldest_first_or_newest_first(pool
         with_votes_on_comments(&pool, &[&beto], &[two]).await;
 
         for reader in [None, Some(&ana), Some(&beto)] {
-            let by_votes = page_of(&pool, post, 1, reader).await;
+            let by_votes = thread_page_of(&pool, post, 1, reader).await;
             assert_eq!(
                 numbers_of(&by_votes["comments"]),
                 [two, one, also_one, none, also_none]
@@ -539,7 +531,7 @@ async fn a_hidden_comment_is_ordered_as_having_no_votes_until_it_is_shown_again(
         with_votes_on_comments(&pool, &[&ana, &beto], &[hidden]).await;
         with_votes_on_comments(&pool, &[&ana], &[one]).await;
         let read_by = async |reader| {
-            let thread = page_of(&pool, post, 1, reader).await;
+            let thread = thread_page_of(&pool, post, 1, reader).await;
             numbers_of(&thread["comments"])
         };
 
@@ -568,7 +560,7 @@ async fn the_thread_of_a_hidden_post_keeps_its_order_for_its_poster(pool: PgPool
     hide_solution(&pool, SOLUTION.number, "spam", None).await;
 
     for (post, numbers) in expected {
-        let thread = page_of(&pool, post, 1, Some(&ana)).await;
+        let thread = thread_page_of(&pool, post, 1, Some(&ana)).await;
         assert_eq!(numbers_of(&thread["comments"]), numbers);
     }
 }
@@ -705,7 +697,7 @@ async fn each_reader_sees_of_a_hidden_or_removed_comment_what_is_theirs_to_see(p
             (Some(&beto), &to_beto),
             (Some(&carla), &to_carla),
         ] {
-            let thread = page_of(&pool, post, 1, reader).await;
+            let thread = thread_page_of(&pool, post, 1, reader).await;
 
             assert_eq!(places_in(&thread), *expected);
             // The two Replies in view, to everyone alike.
@@ -729,7 +721,7 @@ async fn the_place_of_a_hidden_comment_says_nothing_else_of_it_but_to_its_own_me
         json!({ "kind": "unavailable", "number": hidden, "replies": null })
     );
 
-    let own = page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0].clone();
+    let own = thread_page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0].clone();
     assert_eq!(own["hidden"], true);
     assert_eq!(own["postedBy"]["username"], "Beto");
     assert_eq!(own["text"][0]["text"], "Llamen a Marco");
@@ -764,7 +756,7 @@ async fn under_a_placeholder_a_reply_is_taken_only_through_one_that_is_not_hidde
     let in_view = with_reply(&pool, &beto, removed, "Tres").await;
     remove_comment_by_command(&pool, removed).await.unwrap();
     let takes_replies = async || {
-        page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0]["takesReplies"].clone()
+        thread_page_of(&pool, PROBLEM, 1, Some(&beto)).await["comments"][0]["takesReplies"].clone()
     };
 
     hide_comment_by_command(&pool, hidden).await.unwrap();
@@ -784,22 +776,22 @@ async fn a_page_differs_by_reader_where_a_hidden_comment_takes_a_place_for_one(p
         hide_comment_by_command(&pool, hidden).await.unwrap();
 
         for reader in [None, Some(&ana)] {
-            let only_page = page_of(&pool, post, 1, reader).await;
+            let only_page = thread_page_of(&pool, post, 1, reader).await;
             assert_eq!(numbers_of(&only_page["comments"]), others);
             assert_eq!(counts_in(&only_page), [1, 1, 20]);
         }
-        let first_page = page_of(&pool, post, 1, Some(&beto)).await;
+        let first_page = thread_page_of(&pool, post, 1, Some(&beto)).await;
         assert_eq!(numbers_of(&first_page["comments"])[0], hidden);
         assert_eq!(numbers_of(&first_page["comments"])[1..], others[..19]);
         assert_eq!(counts_in(&first_page), [1, 2, 20]);
-        let second_page = page_of(&pool, post, 2, Some(&beto)).await;
+        let second_page = thread_page_of(&pool, post, 2, Some(&beto)).await;
         assert_eq!(numbers_of(&second_page["comments"]), others[19..]);
 
         // With a Reply in view it takes the place for everyone.
         unhide_comment_by_command(&pool, hidden).await.unwrap();
         with_reply(&pool, &ana, hidden, "Respuesta").await;
         hide_comment_by_command(&pool, hidden).await.unwrap();
-        let first_page = page_of(&pool, post, 1, None).await;
+        let first_page = thread_page_of(&pool, post, 1, None).await;
         assert_eq!(numbers_of(&first_page["comments"])[0], hidden);
         assert_eq!(counts_in(&first_page), [1, 2, 21]);
     }
@@ -820,7 +812,7 @@ async fn a_removed_comment_with_a_reply_leaves_a_place_that_says_nothing_else(po
 
         // Ana too, who wrote both, and Beto, whose Reply stays.
         for reader in [None, Some(&ana), Some(&beto)] {
-            let thread = page_of(&pool, post, 1, reader).await;
+            let thread = thread_page_of(&pool, post, 1, reader).await;
 
             assert_eq!(
                 numbers_in(&thread),
@@ -916,7 +908,7 @@ async fn the_thread_of_a_hidden_post_is_read_only_by_whoever_posted_it(pool: PgP
 
     let details = ["no Problem has this number", "no Solution has this number"];
     for ((post, comment), detail) in [PROBLEM, SOLUTION].into_iter().zip(comments).zip(details) {
-        let thread = page_of(&pool, post, 1, Some(&ana)).await;
+        let thread = thread_page_of(&pool, post, 1, Some(&ana)).await;
         assert_eq!(numbers_in(&thread), [(comment, vec![])]);
 
         // Beto too, who wrote the Comment there.
@@ -959,8 +951,8 @@ async fn a_page_that_is_no_page_number_answers_400(pool: PgPool) {
 /// Whether `reader` may write a **Comment**, as the thread of each **Post** says, the same in both.
 async fn commenting_for(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
     let [under_the_problem, under_the_solution] = [
-        page_of(pool, PROBLEM, 1, reader).await["commenting"].clone(),
-        page_of(pool, SOLUTION, 1, reader).await["commenting"].clone(),
+        thread_page_of(pool, PROBLEM, 1, reader).await["commenting"].clone(),
+        thread_page_of(pool, SOLUTION, 1, reader).await["commenting"].clone(),
     ];
     assert_eq!(under_the_problem, under_the_solution);
     under_the_problem
@@ -1023,14 +1015,14 @@ async fn the_thread_tells_a_member_on_an_older_consent_so_until_they_accept(pool
     // She posted both Posts, whose pages she still reads on an older consent.
     let ana = ana_and_two_posts(&pool).await;
     with_comment(&pool, &ana, PROBLEM, "Uno").await;
-    let before = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    let before = thread_page_of(&pool, PROBLEM, 1, Some(&ana)).await;
 
     consent_to_the_older_notice(&pool, &ana).await;
     assert_eq!(
         commenting_for(&pool, Some(&ana)).await,
         json!({ "refusal": "consentNotCurrent", "wait": null })
     );
-    let meanwhile = page_of(&pool, PROBLEM, 1, Some(&ana)).await;
+    let meanwhile = thread_page_of(&pool, PROBLEM, 1, Some(&ana)).await;
     assert_eq!(meanwhile["comments"], before["comments"]);
 
     consent_to_the_notice_in_force(&pool, &ana).await;

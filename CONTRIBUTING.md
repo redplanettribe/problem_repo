@@ -154,8 +154,9 @@ The **Hidden** **Comments** directly under **Problem** 1 are `vecina`'s own, and
 **Problem** 4 has 23 **Comments**, more than a page of them, and the one **Comment** of **Problem** 11 has 100 **Replies**, the most it may have.
 Some of these **Comments** have **Votes**, so the thread of **Problem** 1 opens in another order than it was written in: 14, the last written, comes first with 3, then 5 and 6, tied at 2, then 1, whose **Reply** 2 has 3, more than the **Comment** above it.
 `vecina` voted for 14 and for that **Reply**, and for neither 5 nor 6.
-Under **Solution** 2, the **Hidden** **Comment** 19 holds 2 **Votes**, which nobody is told until `backend comment unhide` shows it again; under **Problem** 4 only 27 and 28, the first two, have any, so its pages stay in the order they were written.
+Under **Solution** 2, the **Hidden** **Comment** 19 holds 2 **Votes**, which its thread tells nobody until `backend comment unhide` shows it again; under **Problem** 4 only 27 and 28, the first two, have any, so its pages stay in the order they were written.
 A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**, and a sample thread whose **Post** has a **Comment** or had one **Removed**: run `just db-reset` to see them all.
+The **Votes** on the sample **Comments** are the exception: `just seed` adds them to a sample thread already there.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.

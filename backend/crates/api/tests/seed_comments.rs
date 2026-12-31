@@ -14,13 +14,11 @@ use std::collections::BTreeSet;
 use axum::http::{Method, StatusCode};
 use domain::comments::{CommentText, TextPiece, text_pieces};
 use domain::problems::PostNumber;
-use serde_json::Value;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, read_as, remove_comment_by_command, seeded_vecina, send, thread_uri, votes_in,
-    votes_on_comments,
+    remove_comment_by_command, seeded_vecina, send, thread_page_of, votes_in, votes_on_comments,
 };
 
 /// The dev seed, run again below to show that it is idempotent.
@@ -286,15 +284,6 @@ async fn seeding_again_does_not_bring_back_the_thread_of_a_removed_solution(pool
     assert_eq!(posts, BTreeSet::from(left));
 }
 
-/// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`, in its
-/// default order.
-async fn page_of(pool: &PgPool, post: PostNumber, page: u32, reader: Option<&LoggedIn>) -> Value {
-    let uri = format!("{}?page={page}", thread_uri(post));
-    let response = read_as(pool, &uri, reader).await;
-    assert_eq!(response.status, StatusCode::OK);
-    response.body
-}
-
 #[sqlx::test(
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
@@ -304,7 +293,7 @@ async fn the_thread_of_problem_1_reads_in_another_order_than_written_with_a_tie_
 ) {
     let vecina = seeded_vecina(&pool).await;
 
-    let thread = page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
+    let thread = thread_page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
 
     assert_eq!(
         votes_in(&thread),
@@ -340,7 +329,7 @@ async fn a_hidden_comment_under_solution_2_holds_votes_that_its_place_does_not_t
     let on_the_hidden = held.iter().filter(|(number, _)| *number == 19).count();
     assert_eq!(on_the_hidden, 2);
 
-    let thread = page_of(&pool, PostNumber::solution(2), 1, None).await;
+    let thread = thread_page_of(&pool, PostNumber::solution(2), 1, None).await;
 
     // 19 has the most, and its line stands among the places with none.
     assert_eq!(
@@ -365,7 +354,7 @@ async fn a_hidden_comment_under_solution_2_holds_votes_that_its_place_does_not_t
 async fn the_thread_longer_than_a_page_keeps_its_pages_with_most_comments_at_0(pool: PgPool) {
     let mut read = Vec::new();
     for page in [1, 2] {
-        let thread = page_of(&pool, PostNumber::problem(4), page, None).await;
+        let thread = thread_page_of(&pool, PostNumber::problem(4), page, None).await;
         assert_eq!(thread["totalPages"], 2);
         read.push(votes_in(&thread));
     }
@@ -412,6 +401,6 @@ async fn seeding_again_puts_no_vote_on_a_sample_comment_removed_since(pool: PgPo
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
     assert_eq!(votes_on_comments(&pool).await, before);
-    let thread = page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
+    let thread = thread_page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
     assert!(votes_in(&thread).contains(&(1, None, false)));
 }

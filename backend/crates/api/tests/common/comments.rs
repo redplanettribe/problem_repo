@@ -1,5 +1,5 @@
 //! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
-//! stored of them, of the **Votes** on them and of the removed ones. SQL that writes is left only for a hide under way, which
+//! stored of them, of the **Votes** on them and of the removed ones; and a thread as it is read. SQL that writes is left only for a hide under way, which
 //! the maintainer's command commits by itself.
 
 use api::{
@@ -7,6 +7,7 @@ use api::{
     PgCommentRepository, PgCommentVoteRepository, PgMemberRepository, RecordingSender,
     SenderAdapter, hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
 };
+use axum::http::StatusCode;
 use domain::comments::CommentText;
 use domain::comments::application::{
     CommentEditing, CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
@@ -24,7 +25,7 @@ use super::posts::refuse_hides_in;
 use super::problems::caps_refusing_nothing;
 use super::{
     LoggedIn, NewProblem, NewSolution, OnTheSite, TestResponse, block_list_key, logged_in_member,
-    press, with_problem, with_solution,
+    press, read_as, with_problem, with_solution,
 };
 
 /// Where the thread of `post` is read.
@@ -164,6 +165,20 @@ pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+/// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`, in its
+/// default order.
+pub async fn thread_page_of(
+    pool: &PgPool,
+    post: PostNumber,
+    page: u32,
+    reader: Option<&LoggedIn>,
+) -> Value {
+    let uri = format!("{}?page={page}", thread_uri(post));
+    let response = read_as(pool, &uri, reader).await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body
 }
 
 /// The number of each **Comment** and **Reply** of `thread`, in the order they are read, with its count
