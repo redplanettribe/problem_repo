@@ -163,7 +163,7 @@ export default async function ProblemPage({
   const post = { kind: "problem", ...problem } as const;
   const [problemSolutions, thread] = await Promise.all([
     readProblemSolutions(problem.number),
-    threadAt(post, query.pagina),
+    threadAt(post, query),
   ]);
   // Hidden or Removed since it was read a moment ago.
   if (!problemSolutions) notFound();

@@ -144,7 +144,7 @@ export default async function SolutionPage({
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, solution.postedByMe);
   const post = { kind: "solution", ...solution } as const;
-  const thread = await threadAt(post, query.pagina);
+  const thread = await threadAt(post, query);
   const { error } = query;
   const { repository, whereToUse, editedAt } = solution;
   const notice = readOutcome(NOTICES, query.aviso).copy;

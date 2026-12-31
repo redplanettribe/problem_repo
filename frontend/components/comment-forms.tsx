@@ -12,6 +12,7 @@ import {
   logInToCommentPath,
   logInToReplyPath,
   replyFormAnchor,
+  type ThreadOrder,
   writeCommentPath,
   writeReplyPath,
 } from "@/lib/api/comments";
@@ -132,6 +133,8 @@ export async function closedInWords(
 type FormProps = {
   post: CommentedPost;
   page: number;
+  /** The order that page is read in, which the API leads back in. */
+  order: ThreadOrder;
   /** The sentence in place of the form, or null when it is open. */
   closed: ReactNode;
   /** What came back to this very form, or null. */
@@ -142,6 +145,7 @@ type FormProps = {
 export async function NewCommentForm({
   post,
   page,
+  order,
   closed,
   refused,
 }: FormProps) {
@@ -159,6 +163,7 @@ export async function NewCommentForm({
         >
           <label htmlFor={fieldId}>{t("newLabel")}</label>
           <PageOfTheForm page={page} />
+          <OrderOfTheForm order={order} />
           <TextAndSubmit
             fieldId={fieldId}
             refused={refused}
@@ -179,6 +184,7 @@ export async function ReplyForm({
   number,
   post,
   page,
+  order,
   closed,
   refused,
 }: FormProps & { number: number }) {
@@ -201,6 +207,7 @@ export async function ReplyForm({
       >
         {/* Where a refusal leads once the Comment answered is gone. */}
         <ThreadOfTheForm post={post} page={page} />
+        <OrderOfTheForm order={order} />
         <TextAndSubmit
           fieldId={`respuesta-${number}`}
           label={t("replyLabel")}
@@ -285,6 +292,12 @@ const reminder = cache(async () => {
  * the API to lead back to. */
 export function PageOfTheForm({ page }: { page: number }) {
   return <input type="hidden" name="page" value={page} />;
+}
+
+// The field that names the order a thread was being read in, which only the forms in the thread send:
+// the pages about one Comment lead back in the default one.
+function OrderOfTheForm({ order }: { order: ThreadOrder }) {
+  return <input type="hidden" name="orden" value={order} />;
 }
 
 /**

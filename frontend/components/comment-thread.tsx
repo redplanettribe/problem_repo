@@ -12,6 +12,7 @@ import {
   refusedInThread,
   ReplyForm,
 } from "@/components/comment-forms";
+import { OrderNav } from "@/components/order-links";
 import { PageLinks } from "@/components/page-links";
 import { VotePill } from "@/components/vote-pill";
 import { VoteRefusedNotice } from "@/components/vote-refused-notice";
@@ -25,6 +26,7 @@ import {
   type CommentingState,
   logInToReplyPath,
   THREAD_ANCHOR,
+  type ThreadOrder,
   type ThreadPage,
   threadPath,
 } from "@/lib/api/comments";
@@ -89,12 +91,13 @@ function whatCloses(
 }
 
 /**
- * One page of the thread at the foot of a Post's page: how many Comments it has, that one was just
- * written, edited or removed, or that a Blocked Member's Vote on one was not counted, those of the
- * page in the order the API answers, each with its Replies indented under it, the page links,
- * and the form that writes one, which a Post with no Comments shows too. A removed Comment with a
- * Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden one,
- * to everyone but its own Member.
+ * One page of the thread at the foot of a Post's page: how many Comments it has, the links to its two
+ * orders once it has any, that one was just written, edited or removed, or that a Blocked Member's Vote
+ * on one was not counted, those of the page in the order the API answers, each with its Replies indented
+ * under it, the page links, and the form that writes one. Its links and its forms keep that order, but
+ * those that lead to a page about one Comment, which returns in the default one. A Post with no Comments
+ * shows the form too. A removed Comment with a Reply in view is a line in its place, with no name,
+ * Avatar, date or action, and so is a Hidden one, to everyone but its own Member.
  *
  * Under each Comment anyone may read stands its pill, whatever closes the forms: pressing it is what
  * tells a Blocked Member, or one on an older consent, that no Vote was cast.
@@ -117,7 +120,7 @@ export async function CommentThread({
   query: Query;
 }) {
   const t = await getTranslations("CommentThread");
-  const { page, commenting } = thread;
+  const { page, order, commenting } = thread;
   const notice = readOutcome(COMMENT_NOTICES, query.aviso).copy;
   // Only somebody logged in can have pressed a pill.
   const voteError =
@@ -138,6 +141,7 @@ export async function CommentThread({
     return {
       post,
       page,
+      order,
       closed: closed && (await closedInWords(closed, commenting?.wait ?? null)),
       refused: cameBack,
     };
@@ -150,7 +154,7 @@ export async function CommentThread({
         kind="Comment"
         on={{ ...comment, votes: comment.votes }}
         loggedIn={commenting !== null}
-        from={{ orden: thread.order }}
+        from={{ orden: order }}
         loginPath={logInToReplyPath(post, comment.number)}
       />
     );
@@ -169,6 +173,13 @@ export async function CommentThread({
     return form && <NewCommentForm {...form} />;
   };
 
+  // Another order has other Comments on each page, so each link leads to its first.
+  const orderLink = (to: ThreadOrder, words: string) => ({
+    href: `${threadPath(post, 1, to)}#${THREAD_ANCHOR}`,
+    words,
+    current: to === order,
+  });
+
   return (
     <section
       className="comment-thread"
@@ -178,6 +189,15 @@ export async function CommentThread({
       <h2 id="comentarios-titulo">
         {t("title", { count: thread.commentCount })}
       </h2>
+      {thread.comments.length > 0 && (
+        <OrderNav
+          label={t("order.label")}
+          links={[
+            orderLink("votos", t("order.mostVoted")),
+            orderLink("recientes", t("order.newest")),
+          ]}
+        />
+      )}
       {notice !== null && (
         <p className="form-status" role="status">
           {t(notice)}
@@ -192,6 +212,7 @@ export async function CommentThread({
                 <CommentInThread
                   post={post}
                   page={page}
+                  order={order}
                   comment={place}
                   pill={pill(place)}
                   replyForm={replyForm(place.number, place)}
@@ -206,6 +227,7 @@ export async function CommentThread({
                       <CommentInThread
                         post={post}
                         page={page}
+                        order={order}
                         comment={reply}
                         pill={pill(reply)}
                         replyForm={replyForm(reply.number, place)}
@@ -221,7 +243,7 @@ export async function CommentThread({
       <PageLinks
         page={page}
         last={thread.totalPages}
-        pathOf={(to) => `${threadPath(post, to)}#${THREAD_ANCHOR}`}
+        pathOf={(to) => `${threadPath(post, to, order)}#${THREAD_ANCHOR}`}
       />
       {await newCommentForm()}
     </section>
@@ -235,12 +257,14 @@ export async function CommentThread({
 async function CommentInThread({
   post,
   page,
+  order,
   comment,
   pill,
   replyForm,
 }: {
   post: ThreadPost;
   page: number;
+  order: ThreadOrder;
   comment: Comment;
   pill: ReactNode;
   replyForm: Promise<ReactNode>;
@@ -253,7 +277,7 @@ async function CommentInThread({
   const editable = reportable && comment.postedByMe;
   return (
     <>
-      <CommentBody post={post} page={page} comment={comment} />
+      <CommentBody post={post} page={page} order={order} comment={comment} />
       {(pill !== null || form !== null || reportable || comment.postedByMe) && (
         <div className="comment-actions">
           {pill}

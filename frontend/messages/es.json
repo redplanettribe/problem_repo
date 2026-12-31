@@ -522,6 +522,11 @@
   },
   "CommentThread": {
     "title": "{count, plural, one {# comentario} other {# comentarios}}",
+    "order": {
+      "label": "Orden de los comentarios",
+      "mostVoted": "Más votados",
+      "newest": "Más recientes"
+    },
     "postedByNobody": "alguien que dejó el sitio",
     "removed": "Comentario eliminado",
     "unavailable": "Este comentario no está disponible",

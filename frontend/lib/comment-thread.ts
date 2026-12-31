@@ -7,10 +7,12 @@ import {
   commentInThreadPath,
   commentPath,
   commentRemovalFormPath,
+  DEFAULT_THREAD_ORDER,
   logInToReplyPath,
   readComment,
   readThread,
   type SingleComment,
+  type ThreadOrder,
   type ThreadPage,
   threadPath,
 } from "@/lib/api/comments";
@@ -21,25 +23,33 @@ import { pageNumber } from "@/lib/page-number";
 import { postNumberIn, publicNumberIn } from "@/lib/post-number";
 import { problemAt } from "@/lib/problem-address";
 import { solutionAt } from "@/lib/solution-address";
+import type { Query } from "@/lib/typed-in-query";
+
+// The order an `orden` in the query names: newest first for `recientes`, and the default for any other.
+function threadOrderOf(orden: Query[string]): ThreadOrder {
+  return orden === "recientes" ? orden : DEFAULT_THREAD_ORDER;
+}
 
 /**
- * The page of the thread of `post` that a `pagina` in the query names, or the 404 page when it is
- * no page number, as in the lists.
+ * The page of the thread of `post` that `query` names, a `pagina` in the order of its `orden`, or the
+ * 404 page when it is no page number, as in the lists.
  *
- * A page past the last leads to the last one instead of the 404 page, since a removal can shorten
- * a thread under a link somebody kept. That redirect names no fragment, so a browser keeps the
- * one it had, which finds its Comment again when it moved to the last page. Both are thrown before
- * anything renders, so they are the response's real status.
+ * A page past the last leads to the last one in the same order instead of the 404 page, since a
+ * removal can shorten a thread under a link somebody kept. That redirect names no fragment, so a
+ * browser keeps the one it had, which finds its Comment again when it moved to the last page. Both are
+ * thrown before anything renders, so they are the response's real status.
  */
 export async function threadAt(
   post: CommentedPost,
-  pagina: string | string[] | undefined,
+  query: Query,
 ): Promise<ThreadPage> {
-  const page = pageNumber(pagina);
-  const thread = await readThread(post, page);
+  const page = pageNumber(query.pagina);
+  const thread = await readThread(post, page, threadOrderOf(query.orden));
   // Hidden or Removed since its Post was read a moment ago.
   if (!thread) notFound();
-  if (page > thread.totalPages) redirect(threadPath(post, thread.totalPages));
+  if (page > thread.totalPages) {
+    redirect(threadPath(post, thread.totalPages, thread.order));
+  }
   return thread;
 }
 
