@@ -5520,7 +5520,7 @@
       },
       "CommentCode": {
         "type": "string",
-        "description": "Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the order of\nthe checks, then a **Vote** on one. The form that writes comes back with its text. For a **Reply**, `responder` travels with the code: the number\nof the **Comment** whose form that is.",
+        "description": "Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the\norder of the checks, then a **Vote** on one. The form that writes comes back with its text. For\na **Reply**, `responder` travels with the code: the number of the **Comment** whose form that\nis.",
         "enum": [
           "comentario-bloqueado",
           "comentario-vacio",

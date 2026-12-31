@@ -20,11 +20,11 @@ pub fn comment_edit_path(post_page: &str, number: i64) -> String {
 /// order: the bare path for the first. [`comment_fragment`] follows it, after whatever else goes in the
 /// query string.
 pub fn thread_page_path(post_page: &str, page: i64) -> String {
-    thread_page_path_in(post_page, ThreadOrder::default(), page)
+    ordered_thread_page_path(post_page, ThreadOrder::default(), page)
 }
 
 /// [`thread_page_path`] in `order`, which the path names when it is not the default one.
-pub fn thread_page_path_in(post_page: &str, order: ThreadOrder, page: i64) -> String {
+pub fn ordered_thread_page_path(post_page: &str, order: ThreadOrder, page: i64) -> String {
     let named = (order != ThreadOrder::default()).then(|| format!("orden={}", order.name()));
     let later = (page != 1).then(|| format!("pagina={page}"));
     let query: Vec<_> = named.into_iter().chain(later).collect();
@@ -98,11 +98,11 @@ mod tests {
     fn the_order_that_is_not_the_default_is_named_before_the_page() {
         let newest = ThreadOrder::Newest;
         assert_eq!(
-            thread_page_path_in(POST, newest, 1),
+            ordered_thread_page_path(POST, newest, 1),
             "/problemas/12-falta-alumbrado?orden=recientes"
         );
         assert_eq!(
-            thread_page_path_in(POST, newest, 3),
+            ordered_thread_page_path(POST, newest, 3),
             "/problemas/12-falta-alumbrado?orden=recientes&pagina=3"
         );
     }

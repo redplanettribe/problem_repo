@@ -1,5 +1,6 @@
 //! One **Comment** found by its number as a reader sees it, with the **Post** it is under: for its
-//! own read, for a **Report** about it, and for the way back to the thread after writing.
+//! own read, for a **Report** about it, and for the way back to the thread after
+//! writing or voting.
 
 use domain::comments::ThreadOrder;
 use domain::members::MemberId;

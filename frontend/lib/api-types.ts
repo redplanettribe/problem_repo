@@ -2207,9 +2207,10 @@ export interface components {
             writtenAt: string;
         };
         /**
-         * @description Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the order of
-         *     the checks, then a **Vote** on one. The form that writes comes back with its text. For a **Reply**, `responder` travels with the code: the number
-         *     of the **Comment** whose form that is.
+         * @description Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the
+         *     order of the checks, then a **Vote** on one. The form that writes comes back with its text. For
+         *     a **Reply**, `responder` travels with the code: the number of the **Comment** whose form that
+         *     is.
          * @enum {string}
          */
         CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario" | "voto-comentario-bloqueado";

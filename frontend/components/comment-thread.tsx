@@ -88,7 +88,8 @@ function whatCloses(
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, that one was just
- * written, edited or removed, or that a Blocked Member's Vote on one was not counted, those of the page in the order the API answers, each with its Replies indented under it, the page links,
+ * written, edited or removed, or that a Blocked Member's Vote on one was not counted, those of the
+ * page in the order the API answers, each with its Replies indented under it, the page links,
  * and the form that writes one, which a Post with no Comments shows too. A removed Comment with a
  * Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden one,
  * to everyone but its own Member.

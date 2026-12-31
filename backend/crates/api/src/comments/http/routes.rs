@@ -59,9 +59,9 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The routes of one **Comment**, which read it, answer it, edit it, remove it, and cast and withdraw a
-/// **Vote** on it, relative to where `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post**
-/// (ADR 0029).
+/// The routes of one **Comment**, which read it, answer it, edit it, remove it, and cast and
+/// withdraw a **Vote** on it, relative to where `app` nests the Comments' own routes: its number is
+/// unique across the site, so it names no **Post** (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(read_comment))

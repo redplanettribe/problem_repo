@@ -14,8 +14,8 @@ use domain::members::{DestinationNumber, LoginDestination};
 use domain::problems::{CapReached, PostKind, PostNumber};
 
 use super::address::{
-    COMMENT_FORM, comment_fragment, comment_number_path, comment_path, reply_form_fragment,
-    thread_page_path_in,
+    COMMENT_FORM, comment_fragment, comment_number_path, comment_path, ordered_thread_page_path,
+    reply_form_fragment,
 };
 use super::outcome_codes::{CommentCode, CommentNoticeCode};
 use crate::http::redirect::{see_other, with_code, with_parameter};
@@ -39,7 +39,7 @@ impl ThreadPageAddress {
     /// The page, with no fragment.
     pub fn path(&self) -> String {
         let post_page = post_path(self.post, &self.post_title);
-        thread_page_path_in(&post_page, self.order, self.page)
+        ordered_thread_page_path(&post_page, self.order, self.page)
     }
 
     /// The page, told why something sent from its thread was refused.

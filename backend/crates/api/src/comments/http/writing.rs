@@ -1,7 +1,7 @@
 //! What the routes that write a **Comment** share, under a **Problem**, under a **Solution** and in
 //! answer to another: the one use case, the log line each answer leaves, and which page of the thread
-//! the browser goes to next. An edit and a **Vote** take from here where nobody logged in goes and that page, and
-//! a removal where nobody logged in goes and the page of a thread it leads back to.
+//! the browser goes to next. An edit and a **Vote** take from here where nobody logged in goes and
+//! that page, and a removal where nobody logged in goes and the page of a thread it leads back to.
 
 use axum::response::Response;
 use domain::comments::ThreadOrder;
@@ -200,8 +200,8 @@ pub async fn page_that_holds(
     })
 }
 
-/// The page `page` of the thread of `post`, in its default order, or the last one when `reader` has fewer; or `None` when
-/// they see no such **Post**.
+/// The page `page` of the thread of `post`, in its default order, or the last one when
+/// `reader` has fewer; or `None` when they see no such **Post**.
 ///
 /// The site leads a page past the last to the last one too, but drops the query string, which holds
 /// what the page has to say.

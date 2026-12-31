@@ -11,9 +11,10 @@ use utoipa::ToSchema;
 
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
 
-/// Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the order of
-/// the checks, then a **Vote** on one. The form that writes comes back with its text. For a **Reply**, `responder` travels with the code: the number
-/// of the **Comment** whose form that is.
+/// Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the
+/// order of the checks, then a **Vote** on one. The form that writes comes back with its text. For
+/// a **Reply**, `responder` travels with the code: the number of the **Comment** whose form that
+/// is.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum CommentCode {
     /// The **Member** is **Blocked**. Judged before the text.
