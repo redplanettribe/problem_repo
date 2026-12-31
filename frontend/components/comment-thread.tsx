@@ -102,7 +102,7 @@ function whatCloses(
  * "Responder" under each Comment unfolds the form that answers it. A block, a limit and a Comment with
  * 100 Replies put their sentence in the place of each form they close. To a Member on an older consent,
  * who reads the page of a Post they posted, the one at the end asks to accept the Privacy notice in
- * force, and nothing stands under a Comment. To nobody logged in, the form at
+ * force, and no form stands under a Comment. To nobody logged in, the form at
  * the end is "Entra para comentar" and "Responder" a link, which lead to log in and back; a Comment
  * with 100 Replies shows its sentence to them too, since logging in would change nothing. `query` is
  * the page's, where the API says what became of what was sent.
@@ -254,7 +254,7 @@ async function CommentInThread({
   return (
     <>
       <CommentBody post={post} page={page} comment={comment} />
-      {(form !== null || reportable || comment.postedByMe) && (
+      {(pill !== null || form !== null || reportable || comment.postedByMe) && (
         <div className="comment-actions">
           {pill}
           {form}

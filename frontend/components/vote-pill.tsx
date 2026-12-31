@@ -53,8 +53,10 @@ export async function VotePill({
     </>
   );
   const shape = spelled ? "vote-pill vote-pill-spelled" : "vote-pill";
-  // The spelled pill shows its words, so a tooltip would only repeat them.
+  // In a thread the pill is one small control among many, so its tooltip says all its name does (spec
+  // #516).
   const tooltip = kind === "Comment" ? label : words;
+  // The spelled pill shows its words, so a tooltip would only repeat them.
   const title = spelled ? undefined : tooltip;
 
   if (!loggedIn) {
