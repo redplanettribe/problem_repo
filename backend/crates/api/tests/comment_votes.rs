@@ -1,7 +1,7 @@
 //! Casting and withdrawing a **Vote** on a **Comment** (spec #516, "The Vote" and "Locks"; stories
 //! 2, 6 and 8), on a freshly migrated Postgres per test: the two use cases over the adapter
-//! production uses, and the rows they leave. No route reaches them yet. What they leave in the logs
-//! is in `comment_vote_logging.rs`.
+//! production uses, and the rows they leave. Where the two forms lead is in `voting_on_comments.rs`, and
+//! what the use cases leave in the logs in `comment_vote_logging.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

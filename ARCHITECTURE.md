@@ -39,7 +39,7 @@ An **Image** names its post by the kind beside the post's identity, since a numb
 In the database it is one row of `problem_images` for both kinds, whose `problem_id` or `solution_id` names the post, exactly one of the two, as the check `problem_images_on_one_post` holds ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); every statement that names the post matches on `PostKind` for the column, since sqlx checks only literals.
 An **Image's** own address carries only its key, unique across both kinds, so serving it asks the Problems feature's `image_seen_by`, then the Solutions feature's.
 Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; a **Member** casting and withdrawing a **Vote** on one; its poster editing one and removing it; the commands a maintainer runs to remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
-Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, editing their own through another, and removing it through a third; a **Member** casting and withdrawing a **Vote** on one, which no route reaches yet; the commands a maintainer runs to hide one, show it again and remove one, with its **Replies** or without; anyone already reads a page of a **Post's** thread, and one **Comment** by its number, and a **Member** all of their own on a private list.
+Comments is the sixth: a **Member** writing a **Comment** under a **Post** of either kind, or a **Reply**, through one use case, editing their own through another, and removing it through a third; a **Member** casting and withdrawing a **Vote** on one; the commands a maintainer runs to hide one, show it again and remove one, with its **Replies** or without; anyone already reads a page of a **Post's** thread, and one **Comment** by its number, and a **Member** all of their own on a private list.
 
 Two paths cross these layers:
 
@@ -733,14 +733,20 @@ crates/api/src/
                            with whether the Member asking may write; read_comment, which
                            answers one Comment; read_own_comments and read_own_comment, the
                            private list of a Member and one of it; and the forms: write_problem_comment,
-                           write_solution_comment, write_reply, edit_comment and
-                           remove_comment
+                           write_solution_comment, write_reply, edit_comment,
+                           remove_comment, cast_comment_vote and withdraw_comment_vote
       writing.rs           what the first three share: SentForm, a form as it was sent; write(), which
                            hands it to write_comment, logs what became of it and finds the page
                            to go to next; log_in_first(); and thread_page_seen_by(), a page of a
                            thread, or its last one
       editing.rs           edit(), which hands the edit form to the use case, logs what became of it
                            and finds the page to go to next, by what writing.rs shares
+      voting.rs            vote(), which hands either form of a Comment's pill to its use case, with
+                           the VoteAction of the Problems feature, logs a Blocked Member's
+                           refusal by their id alone, outside the request's span, whose path holds
+                           the number, and finds the page to go to next, in the order sent
+      vote_outcome.rs      the 303 of a Vote: at the Comment, on the page that holds it, the head of
+                           the thread with an outcome code for a Blocked Member, or the 404 page
       own_comments.rs      page_of() and numbered(), a Member's own Comments, each with the title of
                            its Post when they still see that, which the feature that owns it says,
                            and one of them alone with its Votes too
@@ -764,7 +770,8 @@ crates/api/src/
                            of the thread and its fragments, the forms of the thread, and the one that is
                            the 404 page
       requests.rs          CommentPageParams, the page asked for, ThreadOrderParams, the order of a
-                           thread (`orden`), CommentForm, ReplyForm, CommentEditForm and CommentRemovalForm
+                           thread (`orden`), CommentForm, ReplyForm, CommentEditForm, CommentRemovalForm
+                           and CommentVoteForm, the order alone
       responses.rs         ThreadPageResponse, with the ThreadOrderResponse it was read in and a
                            CommentingStateResponse for a Member, which
                            holds a CommentingRefusalResponse, and its ThreadPlaceResponses, each a
@@ -1632,7 +1639,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            write_comment_as(), which writes a Comment or a Reply by the use case,
                            write_comment_telling(), which keeps the emails to the Operator too,
                            and commenting_state_of(); cast_vote_on_comment_as() and
-                           withdraw_vote_on_comment_as(), a Vote by the use cases, and
+                           withdraw_vote_on_comment_as(), a Vote by the use cases,
+                           press_vote_on_comment_as() and press_withdraw_vote_on_comment_as(),
+                           one by the forms of the pill, and
                            votes_on_comments(), those stored; thread_page_of(), a page of a thread as
                            someone reads it, and votes_in(), the counts it tells;
                            with_comment(), with_comments_ago() and with_reply(), which store
@@ -2052,7 +2061,8 @@ frontend/
                            to its own Member, and the line where one was removed or is not
                            available, with "Reportar" under each that anyone may see and "Editar" under
                            the reader's own, "Eliminar" under those in any state, that one was
-                           just written, edited or removed, and what each form is told: closed or not, and what came
+                           just written, edited or removed, or that a Blocked Member's Vote on one
+                           was not counted, and what each form is told: closed or not, and what came
                            back to it; comment-forms.tsx, those forms, plain ones posted to the
                            API: the one at the end of the thread and the one folded under each
                            Comment, "Responder", with what stands in the place of a closed one,
@@ -2083,8 +2093,8 @@ frontend/
                            count; vote-count.tsx, the count alone, beside each Problem on a
                            Solution's page and each Solution on a Problem's;
                            vote-refused-notice.tsx, the notice that a Blocked Member's Vote
-                           was not counted, on both lists, on the home page and on the page of
-                           either kind, and VOTE_ERRORS, the map of VoteCode their maps spread;
+                           was not counted, on both lists, on the home page, on the page of
+                           either kind and at the head of a thread, and VOTE_ERRORS, the map of VoteCode their maps spread;
                            list-refusal.tsx, what both lists show for an `error`, from the one
                            map of their set;
                            unknown-refusal.tsx, the generic line for an `error` a page does not

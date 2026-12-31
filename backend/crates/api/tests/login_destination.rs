@@ -21,9 +21,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NewProblem, Site, TestResponse, constraint_broken, let_login_code_sends_age, logged_in_member,
-    press, set_login_destination, with_login_destination_of_a_newer_version,
-    with_problem_by_nobody,
+    NewProblem, PROBLEM, SOLUTION, Site, TestResponse, ana_and_two_posts, comment_vote_uri,
+    constraint_broken, count, let_login_code_sends_age, logged_in_member, press,
+    set_login_destination, with_comment, with_login_destination_of_a_newer_version,
+    with_problem_by_nobody, with_reply,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -280,6 +281,38 @@ async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(votes, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_vote_on_a_comment_lands_at_it_and_casts_nothing(pool: PgPool) {
+    let site = Site::new(&pool);
+    let ana = ana_and_two_posts(&pool).await;
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    for (post, name, page) in [
+        (PROBLEM, "problema-1", "/problemas/1"),
+        (SOLUTION, "solucion-1", "/soluciones/1"),
+    ] {
+        let comment = with_comment(&pool, &ana, post, "Uno").await;
+        let reply = with_reply(&pool, &ana, comment, "Dos").await;
+        for number in [comment, reply] {
+            let destination = format!("{name}-comentario-{number}");
+            let uri = comment_vote_uri(number);
+            let pressed = press(&site, &uri, "orden=recientes", None).await;
+            assert_eq!(
+                pressed.header(header::LOCATION),
+                format!("/entrar?destino={destination}")
+            );
+            let fields = format!("&destination={destination}");
+            let cookie = ask_for_code(&site, &vecina.email, &fields).await;
+
+            let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+            // The address that leads to the page that holds it in the default order.
+            assert_logged_in_at(&response, &format!("{page}/comentarios/{number}"));
+            let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
+        }
+    }
+    assert_eq!(count(&pool, "comment_votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

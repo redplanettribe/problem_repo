@@ -26,11 +26,13 @@ import { fieldIn, isTextMissing, type Query } from "@/lib/typed-in-query";
 // to be said. While the form is closed the API's answer of now says it, in place of the form.
 const OPEN_AGAIN = "errors.openAgain";
 
-/**
- * What the thread shows for each code that refuses a Comment or a Reply, which the maps of both kinds'
- * pages spread.
- */
-export const COMMENT_ERRORS = {
+/** What the head of the thread shows for the code that refuses a press of a Comment's pill. */
+export const COMMENT_VOTE_ERRORS = {
+  "voto-comentario-bloqueado": "blocked",
+} as const satisfies Partial<OutcomeCopy<CommentCode>>;
+
+// What the form it was sent from shows for each code that refuses a Comment or a Reply.
+const WRITING_ERRORS = {
   "comentario-bloqueado": OPEN_AGAIN,
   "comentario-vacio": "errors.blank",
   "comentario-largo": "errors.tooLong",
@@ -42,6 +44,14 @@ export const COMMENT_ERRORS = {
   "limite-comentarios-minuto": "errors.perMinute",
   "limite-comentarios-primer-dia": OPEN_AGAIN,
   "limite-comentarios-diario": OPEN_AGAIN,
+} as const satisfies OutcomeCopy<
+  Exclude<CommentCode, keyof typeof COMMENT_VOTE_ERRORS>
+>;
+
+/** What the thread shows for each code of its own, which the maps of both kinds' pages spread. */
+export const COMMENT_ERRORS = {
+  ...WRITING_ERRORS,
+  ...COMMENT_VOTE_ERRORS,
 } as const satisfies OutcomeCopy<CommentCode>;
 
 /** What a refusal brought back to a form about a Comment. */
@@ -73,13 +83,13 @@ export async function refusedInThread(
   post: CommentedPost,
   answerable: ReadonlySet<number>,
 ): Promise<RefusedInThread | null> {
-  const { copy: sent } = readOutcome(COMMENT_ERRORS, query.error);
+  const { copy: sent } = readOutcome(WRITING_ERRORS, query.error);
   if (sent === null) return null;
   const t = await getTranslations("CommentThread");
   const earlier = earlierCommentIn(query);
   const answered = answeredCommentIn(query);
   const gone = answered !== null && !answerable.has(answered);
-  const copy = gone ? COMMENT_ERRORS["comentario-no-disponible"] : sent;
+  const copy = gone ? WRITING_ERRORS["comentario-no-disponible"] : sent;
   return {
     openAgain: copy === OPEN_AGAIN,
     invalid: copy === "errors.blank" || copy === "errors.tooLong",

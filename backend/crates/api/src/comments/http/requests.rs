@@ -112,6 +112,22 @@ impl CommentRemovalForm {
     }
 }
 
+/// What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CommentVoteForm {
+    /// The order the thread was being read in, which the browser is sent back in: `recientes`, or
+    /// `votos`, the default for any other value.
+    #[serde(default, rename = "orden")]
+    pub order: String,
+}
+
+impl CommentVoteForm {
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
+    }
+}
+
 /// The **Post** that `field` names, `problem-<number>` or `solution-<number>`.
 fn post_named(field: &str) -> Option<PostNumber> {
     let (kind, number) = field.split_once('-')?;

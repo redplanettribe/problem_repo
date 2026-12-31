@@ -22,8 +22,8 @@
 //! a private list, read by queries too, whose count the Members feature takes for the read of the
 //! **Member** who is logged in.
 //!
-//! A **Member** casts a **Vote** on one and withdraws it through two use cases more, over
-//! `PgCommentVoteRepository`. No route reaches them yet, so only the tests call them. All those a
+//! A **Member** casts a **Vote** on one and withdraws it from the two forms of its pill, through two use
+//! cases more, over `PgCommentVoteRepository`, which is re-exported for those tests too. All those a
 //! **Member** cast go when they leave, and when a maintainer removes the **Votes** of a **Blocked**
 //! one, each in the transaction of the feature that owns it, through what is re-exported here.
 

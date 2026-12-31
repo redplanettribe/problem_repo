@@ -16,21 +16,22 @@ use super::outcome_codes::{CommentEditPageError, OwnCommentsPageNotice};
 use super::own_comments;
 use super::removing;
 use super::requests::{
-    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, ReplyForm,
-    ThreadOrderParams,
+    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, CommentVoteForm,
+    ReplyForm, ThreadOrderParams,
 };
 use super::responses::{
     CommentedPostResponse, OwnCommentResponse, OwnCommentToRemoveResponse, SingleCommentResponse,
     ThreadPageResponse,
 };
 use super::seen_comment::comment_seen_by;
+use super::voting;
 use super::writing::{self, SentForm};
 use crate::app::AppState;
 use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
-use crate::problems::{self, post_number};
+use crate::problems::{self, VoteAction, post_number};
 use crate::solutions;
 
 /// How many **Comments** directly under a **Post** a page of its thread holds, each with every
@@ -58,8 +59,8 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The routes of one **Comment**, which read it, answer it, edit it and remove it, relative to where
-/// `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post**
+/// The routes of one **Comment**, which read it, answer it, edit it, remove it, and cast and withdraw a
+/// **Vote** on it, relative to where `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post**
 /// (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(OutcomeCodes::openapi())
@@ -67,6 +68,8 @@ pub fn comment_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(write_reply))
         .routes(routes!(edit_comment))
         .routes(routes!(remove_comment))
+        .routes(routes!(cast_comment_vote))
+        .routes(routes!(withdraw_comment_vote))
 }
 
 /// The routes a **Member** reads their own **Comments** by, relative to where `app` nests those of the
@@ -680,6 +683,137 @@ async fn remove_comment(
     removing::remove(&state.pool, &member, number, &form).await
 }
 
+/// A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,
+/// then the browser is sent back to it.
+///
+/// The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,
+/// not a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and
+/// keeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,
+/// and one that closes commenting leaves voting open.
+///
+/// Cast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in
+/// the order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or
+/// `/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the
+/// first. The page of a Reply is that of the Comment it hangs under.
+///
+/// The checks run in this order, and the first that fails answers; nothing changes on any refusal.
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy
+/// notice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,
+/// with the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the
+/// number, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:
+/// `/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view
+/// under a Hidden or a removed Comment is one anyone can read.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote",
+    tag = "comments",
+    operation_id = "castCommentVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentVoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was cast, or already was, and `Location` is the Comment's place \
+                           in the thread; or it was refused and `Location` is the login page, the \
+                           page that asks to accept the Privacy notice, the head of the thread \
+                           with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn cast_comment_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Cast, member, number, form).await
+}
+
+/// A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to
+/// it.
+///
+/// It answers as casting one does, from the same checks in the same order, with the same `orden` and the
+/// same addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and
+/// only the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote/withdraw",
+    tag = "comments",
+    operation_id = "withdrawCommentVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentVoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was withdrawn, or there was none, and `Location` is the \
+                           Comment's place in the thread; or it was refused and `Location` is the \
+                           login page, the page that asks to accept the Privacy notice, the head \
+                           of the thread with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn withdraw_comment_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Withdraw, member, number, form).await
+}
+
 /// One page of the Comments the logged-in Member wrote, under Posts of both kinds, Replies included,
 /// newest first, 20 to a page. Nobody else reads it.
 ///
@@ -787,6 +921,26 @@ async fn write_under(
     };
     let Form(form) = form?;
     writing::write(state, &member, &SentForm::at_the_end(post, &form)).await
+}
+
+/// What the two forms of the pill of a **Comment** share.
+async fn vote(
+    state: &AppState,
+    action: VoteAction,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    voting::vote(state, action, &member, number, &form).await
 }
 
 fn page_asked_for(

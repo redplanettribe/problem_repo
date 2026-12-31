@@ -616,6 +616,188 @@
         ]
       }
     },
+    "/api/v1/comments/{number}/vote": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,\nthen the browser is sent back to it.",
+        "description": "The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,\nnot a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and\nkeeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,\nand one that closes commenting leaves voting open.\n\nCast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in\nthe order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or\n`/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the\nfirst. The page of a Reply is that of the Comment it hangs under.\n\nThe checks run in this order, and the first that fails answers; nothing changes on any refusal.\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy\nnotice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,\nwith the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the\nnumber, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:\n`/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view\nunder a Hidden or a removed Comment is one anyone can read.",
+        "operationId": "castCommentVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentVoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was cast, or already was, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/comments/{number}/vote/withdraw": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to\nit.",
+        "description": "It answers as casting one does, from the same checks in the same order, with the same `orden` and the\nsame addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and\nonly the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.",
+        "operationId": "withdrawCommentVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentVoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was withdrawn, or there was none, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/images/{key}/1600.jpg": {
       "get": {
         "tags": [
@@ -5338,7 +5520,7 @@
       },
       "CommentCode": {
         "type": "string",
-        "description": "Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was\nsent from comes back with its text. For a **Reply**, `responder` travels with the code: the number\nof the **Comment** whose form that is.",
+        "description": "Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the order of\nthe checks, then a **Vote** on one. The form that writes comes back with its text. For a **Reply**, `responder` travels with the code: the number\nof the **Comment** whose form that is.",
         "enum": [
           "comentario-bloqueado",
           "comentario-vacio",
@@ -5350,7 +5532,8 @@
           "limite-comentarios-sitio",
           "limite-comentarios-minuto",
           "limite-comentarios-primer-dia",
-          "limite-comentarios-diario"
+          "limite-comentarios-diario",
+          "voto-comentario-bloqueado"
         ]
       },
       "CommentEditForm": {
@@ -5409,6 +5592,16 @@
           "post": {
             "type": "string",
             "description": "The **Post** of that thread, `problem-<number>` or `solution-<number>`, or nothing for the list.\nIt only says where to go next: the number in the path is what is removed."
+          }
+        }
+      },
+      "CommentVoteForm": {
+        "type": "object",
+        "description": "What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one.",
+        "properties": {
+          "orden": {
+            "type": "string",
+            "description": "The order the thread was being read in, which the browser is sent back in: `recientes`, or\n`votos`, the default for any other value."
           }
         }
       },
@@ -6843,7 +7036,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentCode",
-            "description": "A **Comment** was not written, which the form it was sent from says."
+            "description": "A **Comment** was not written, which the form it was sent from says, or a **Vote** on one was\nneither cast nor withdrawn, which the head of the thread says."
           }
         ],
         "description": "Why a form that leads to the page of a **Problem** was refused. The browser does not send the\nfragment, so every block of the page reads the same `error`: each has an enum of its own here."
@@ -7791,7 +7984,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentCode",
-            "description": "A **Comment** was not written, which the form it was sent from says."
+            "description": "A **Comment** was not written, which the form it was sent from says, or a **Vote** on one was\nneither cast nor withdrawn, which the head of the thread says."
           }
         ],
         "description": "Why a form that leads to the page of a **Solution** was refused. The browser does not send the\nfragment, so every block of the page reads the same `error`: each has an enum of its own here."

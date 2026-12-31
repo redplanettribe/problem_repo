@@ -59,6 +59,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/comments/{number}/remove",
             "/api/v1/comments/{number}/replies",
             "/api/v1/comments/{number}/reports",
+            "/api/v1/comments/{number}/vote",
+            "/api/v1/comments/{number}/vote/withdraw",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
@@ -118,7 +120,7 @@ fn the_document_describes_every_endpoint() {
 }
 
 #[test]
-fn writing_a_comment_and_a_reply_editing_one_and_removing_one_takes_a_form_and_answers_303() {
+fn every_write_on_a_comment_a_vote_included_takes_a_form_and_answers_303() {
     let document = document();
     let form = "application/x-www-form-urlencoded";
 
@@ -148,6 +150,16 @@ fn writing_a_comment_and_a_reply_editing_one_and_removing_one_takes_a_form_and_a
             "removeComment",
             "CommentRemovalForm",
         ),
+        (
+            "/api/v1/comments/{number}/vote",
+            "castCommentVote",
+            "CommentVoteForm",
+        ),
+        (
+            "/api/v1/comments/{number}/vote/withdraw",
+            "withdrawCommentVote",
+            "CommentVoteForm",
+        ),
     ] {
         let write = &document["paths"][path]["post"];
         assert_eq!(write["operationId"], operation);
@@ -168,6 +180,7 @@ fn writing_a_comment_and_a_reply_editing_one_and_removing_one_takes_a_form_and_a
     assert_eq!(fields("CommentForm"), ["page", "text"]);
     assert_eq!(fields("CommentEditForm"), ["text"]);
     assert_eq!(fields("CommentRemovalForm"), ["page", "post"]);
+    assert_eq!(fields("CommentVoteForm"), ["orden"]);
     assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
 }
 
@@ -2099,7 +2112,7 @@ fn the_image_and_report_forms_outcome_codes_are_in_the_contract() {
 }
 
 /// The group of codes about **Comments**, which the sets of the pages of both kinds nest.
-const COMMENT_ERRORS: [&str; 11] = [
+const COMMENT_ERRORS: [&str; 12] = [
     "comentario-bloqueado",
     "comentario-vacio",
     "comentario-largo",
@@ -2111,6 +2124,7 @@ const COMMENT_ERRORS: [&str; 11] = [
     "limite-comentarios-minuto",
     "limite-comentarios-primer-dia",
     "limite-comentarios-diario",
+    "voto-comentario-bloqueado",
 ];
 const COMMENT_NOTICES: [&str; 4] = [
     "comentario-publicado",

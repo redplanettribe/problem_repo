@@ -1,7 +1,7 @@
 //! What the routes that write a **Comment** share, under a **Problem**, under a **Solution** and in
 //! answer to another: the one use case, the log line each answer leaves, and which page of the thread
-//! the browser goes to next. An edit takes from here where nobody logged in goes and that page, and a
-//! removal where nobody logged in goes and the page of a thread it leads back to.
+//! the browser goes to next. An edit and a **Vote** take from here where nobody logged in goes and that page, and
+//! a removal where nobody logged in goes and the page of a thread it leads back to.
 
 use axum::response::Response;
 use domain::comments::ThreadOrder;
@@ -173,7 +173,7 @@ async fn to_the_comment(
     let Some(seen) = comment_seen_by(pool, number, Some(reader)).await? else {
         return Ok(writing_outcome::written_and_gone(post, number));
     };
-    let page = page_that_holds(pool, reader, seen).await?;
+    let page = page_that_holds(pool, reader, seen, ThreadOrder::default()).await?;
     let notice = match reply {
         None => CommentNoticeCode::Written,
         Some(_) => CommentNoticeCode::ReplyWritten,
@@ -181,7 +181,7 @@ async fn to_the_comment(
     Ok(writing_outcome::at_the_comment(&page, number, notice))
 }
 
-/// The page of the thread, in its default order, that holds `seen` for `reader`.
+/// The page of the thread, in `order`, that holds `seen` for `reader`.
 ///
 /// # Errors
 ///
@@ -190,17 +190,17 @@ pub async fn page_that_holds(
     pool: &PgPool,
     reader: MemberId,
     seen: SeenComment,
+    order: ThreadOrder,
 ) -> Result<ThreadPageAddress, AppError> {
     Ok(ThreadPageAddress {
         post: seen.comment.post,
-        page: seen
-            .page_for(pool, Some(reader), ThreadOrder::default())
-            .await?,
+        order,
+        page: seen.page_for(pool, Some(reader), order).await?,
         post_title: seen.post_title,
     })
 }
 
-/// The page `page` of the thread of `post`, or the last one when `reader` has fewer; or `None` when
+/// The page `page` of the thread of `post`, in its default order, or the last one when `reader` has fewer; or `None` when
 /// they see no such **Post**.
 ///
 /// The site leads a page past the last to the last one too, but drops the query string, which holds
@@ -222,6 +222,7 @@ pub async fn thread_page_seen_by(
     Ok(Some(ThreadPageAddress {
         post,
         post_title,
+        order: ThreadOrder::default(),
         page: page.min(thread.pages_of(COMMENTS_PER_PAGE.into())),
     }))
 }
@@ -240,7 +241,7 @@ async fn back_to_the_form(
         // The text is judged first, so a refusal about it says nothing of a Comment Hidden meanwhile.
         && !seen.comment.hidden_or_under_hidden
     {
-        let page = page_that_holds(pool, reader, seen).await?;
+        let page = page_that_holds(pool, reader, seen, ThreadOrder::default()).await?;
         let under_it = ThreadForm::Under(number);
         return Ok(writing_outcome::refused(
             &page, under_it, refusal, form.text,

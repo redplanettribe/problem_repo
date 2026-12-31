@@ -153,6 +153,39 @@ pub async fn withdraw_vote_on_comment_as(
     .await
 }
 
+/// Where the pill of the **Comment** numbered `number` posts to cast a **Vote**.
+pub fn comment_vote_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/vote")
+}
+
+/// Where that pill posts to withdraw one.
+pub fn comment_vote_withdrawal_uri(number: i64) -> String {
+    format!("{}/withdraw", comment_vote_uri(number))
+}
+
+/// `member` presses the pill of the **Comment** numbered `number` to cast a **Vote**, with `body` as
+/// the form writes it, such as `orden=recientes`.
+pub async fn press_vote_on_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &comment_vote_uri(number), body, Some(&member.cookie)).await
+}
+
+/// `member` presses it again to withdraw their **Vote**, with `body` as [`press_vote_on_comment_as`]
+/// takes it.
+pub async fn press_withdraw_vote_on_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = comment_vote_withdrawal_uri(number);
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
 /// Every **Vote** on a **Comment**: the number of that one and the **Username** of who holds it, in
 /// that order.
 pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
@@ -253,6 +286,18 @@ pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> Commenting
 /// test.
 pub async fn with_comment(pool: &PgPool, poster: &LoggedIn, post: PostNumber, text: &str) -> i64 {
     store(pool, poster, SentTo::Post(post), text, Duration::ZERO).await
+}
+
+/// Gives the **Comment** numbered `number` the number `to`, for a test that looks for one nothing else
+/// it reads holds by chance.
+pub async fn renumber_comment(pool: &PgPool, number: i64, to: i64) {
+    let renumbered = sqlx::query("UPDATE comments SET number = $1 WHERE number = $2")
+        .bind(to)
+        .bind(number)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(renumbered.rows_affected(), 1, "no Comment {number}");
 }
 
 /// Stores `count` **Comments** directly under `post`, written by `poster` `ago` before now, as

@@ -2,6 +2,8 @@
 //! **Comment** is under, whose path the caller has; `lib/api/comments.ts` in the frontend builds
 //! those the site links to.
 
+use domain::comments::ThreadOrder;
+
 /// The path to keep of the **Comment** numbered `number`, under the **Post** whose page is at
 /// `post_page`: it redirects to where the **Comment** is read, whichever page of the thread that is.
 pub fn comment_path(post_page: &str, number: i64) -> String {
@@ -14,13 +16,22 @@ pub fn comment_edit_path(post_page: &str, number: i64) -> String {
     format!("{}/editar", comment_path(post_page, number))
 }
 
-/// The path of the page `page` of the thread of the **Post** whose page is at `post_page`: the bare
-/// path for the first. [`comment_fragment`] follows it, after whatever else goes in the query string.
+/// The path of the page `page` of the thread of the **Post** whose page is at `post_page`, in its default
+/// order: the bare path for the first. [`comment_fragment`] follows it, after whatever else goes in the
+/// query string.
 pub fn thread_page_path(post_page: &str, page: i64) -> String {
-    if page == 1 {
+    thread_page_path_in(post_page, ThreadOrder::default(), page)
+}
+
+/// [`thread_page_path`] in `order`, which the path names when it is not the default one.
+pub fn thread_page_path_in(post_page: &str, order: ThreadOrder, page: i64) -> String {
+    let named = (order != ThreadOrder::default()).then(|| format!("orden={}", order.name()));
+    let later = (page != 1).then(|| format!("pagina={page}"));
+    let query: Vec<_> = named.into_iter().chain(later).collect();
+    if query.is_empty() {
         post_page.to_owned()
     } else {
-        format!("{post_page}?pagina={page}")
+        format!("{post_page}?{}", query.join("&"))
     }
 }
 
@@ -80,6 +91,19 @@ mod tests {
         assert_eq!(
             thread_page_path(POST, 3),
             "/problemas/12-falta-alumbrado?pagina=3"
+        );
+    }
+
+    #[test]
+    fn the_order_that_is_not_the_default_is_named_before_the_page() {
+        let newest = ThreadOrder::Newest;
+        assert_eq!(
+            thread_page_path_in(POST, newest, 1),
+            "/problemas/12-falta-alumbrado?orden=recientes"
+        );
+        assert_eq!(
+            thread_page_path_in(POST, newest, 3),
+            "/problemas/12-falta-alumbrado?orden=recientes&pagina=3"
         );
     }
 }

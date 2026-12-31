@@ -5,6 +5,7 @@ import { CommentBody } from "@/components/comment-body";
 import {
   type ClosedBecause,
   closedInWords,
+  COMMENT_VOTE_ERRORS,
   LogInToComment,
   LogInToReply,
   NewCommentForm,
@@ -12,6 +13,7 @@ import {
   ReplyForm,
 } from "@/components/comment-forms";
 import { PageLinks } from "@/components/page-links";
+import { VoteRefusedNotice } from "@/components/vote-refused-notice";
 import {
   type Comment,
   commentAnchor,
@@ -86,7 +88,7 @@ function whatCloses(
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, that one was just
- * written, edited or removed, those of the page in the order the API answers, each with its Replies indented under it, the page links,
+ * written, edited or removed, or that a Blocked Member's Vote on one was not counted, those of the page in the order the API answers, each with its Replies indented under it, the page links,
  * and the form that writes one, which a Post with no Comments shows too. A removed Comment with a
  * Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden one,
  * to everyone but its own Member.
@@ -111,6 +113,9 @@ export async function CommentThread({
   const t = await getTranslations("CommentThread");
   const { page, commenting } = thread;
   const notice = readOutcome(COMMENT_NOTICES, query.aviso).copy;
+  // Only somebody logged in can have pressed a pill.
+  const voteError =
+    commenting && readOutcome(COMMENT_VOTE_ERRORS, query.error).copy;
   const answerable = answerableIn(thread.comments);
   const refused =
     commenting && (await refusedInThread(query, post, answerable));
@@ -159,6 +164,7 @@ export async function CommentThread({
           {t(notice)}
         </p>
       )}
+      {voteError !== null && <VoteRefusedNotice copy={voteError} />}
       {thread.comments.length > 0 && (
         <ol className="comments">
           {thread.comments.map((place) => (

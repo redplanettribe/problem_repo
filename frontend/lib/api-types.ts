@@ -249,6 +249,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comments/{number}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,
+         *     then the browser is sent back to it.
+         * @description The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,
+         *     not a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and
+         *     keeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,
+         *     and one that closes commenting leaves voting open.
+         *
+         *     Cast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in
+         *     the order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or
+         *     `/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the
+         *     first. The page of a Reply is that of the Comment it hangs under.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing changes on any refusal.
+         *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+         *     it, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy
+         *     notice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,
+         *     with the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the
+         *     number, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:
+         *     `/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view
+         *     under a Hidden or a removed Comment is one anyone can read.
+         */
+        post: operations["castCommentVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{number}/vote/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to
+         *     it.
+         * @description It answers as casting one does, from the same checks in the same order, with the same `orden` and the
+         *     same addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and
+         *     only the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.
+         */
+        post: operations["withdrawCommentVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images/{key}/1600.jpg": {
         parameters: {
             query?: never;
@@ -2146,12 +2207,12 @@ export interface components {
             writtenAt: string;
         };
         /**
-         * @description Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
-         *     sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
+         * @description Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the order of
+         *     the checks, then a **Vote** on one. The form that writes comes back with its text. For a **Reply**, `responder` travels with the code: the number
          *     of the **Comment** whose form that is.
          * @enum {string}
          */
-        CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario";
+        CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario" | "voto-comentario-bloqueado";
         /** @description What the edit form of a **Comment** posts, a **Reply** or not. */
         CommentEditForm: {
             /** @description The text that replaces the one stored, by the rules of `CommentForm`. */
@@ -2191,6 +2252,14 @@ export interface components {
              *     It only says where to go next: the number in the path is what is removed.
              */
             post?: string;
+        };
+        /** @description What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one. */
+        CommentVoteForm: {
+            /**
+             * @description The order the thread was being read in, which the browser is sent back in: `recientes`, or
+             *     `votos`, the default for any other value.
+             */
+            orden?: string;
         };
         /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
         CommentedPost: {
@@ -4204,6 +4273,132 @@ export interface operations {
         };
         responses: {
             /** @description The Report was received and `Location` is the Comment in its thread, with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Comment has the number and `Location` is `/comentarios/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    castCommentVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentVoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was cast, or already was, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    withdrawCommentVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentVoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was withdrawn, or there was none, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
