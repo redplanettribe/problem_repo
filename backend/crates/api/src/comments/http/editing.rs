@@ -76,7 +76,8 @@ pub async fn edit(
 }
 
 /// To the **Comment** numbered `number`, on the page of the thread that holds it for `reader`, which
-/// says that it was edited.
+/// says that it was edited. It is in the default order: the edit page is reached by a link that
+/// carries none.
 async fn to_the_comment(
     pool: &PgPool,
     reader: MemberId,

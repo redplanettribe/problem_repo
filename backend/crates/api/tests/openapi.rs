@@ -177,11 +177,11 @@ fn every_write_on_a_comment_a_vote_included_takes_a_form_and_answers_303() {
         names.sort();
         names
     };
-    assert_eq!(fields("CommentForm"), ["page", "text"]);
+    assert_eq!(fields("CommentForm"), ["orden", "page", "text"]);
     assert_eq!(fields("CommentEditForm"), ["text"]);
     assert_eq!(fields("CommentRemovalForm"), ["page", "post"]);
     assert_eq!(fields("CommentVoteForm"), ["orden"]);
-    assert_eq!(fields("ReplyForm"), ["page", "post", "text"]);
+    assert_eq!(fields("ReplyForm"), ["orden", "page", "post", "text"]);
 }
 
 #[test]

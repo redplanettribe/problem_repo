@@ -294,6 +294,9 @@ async fn read_comment(
 /// trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
 /// does not count.
 ///
+/// Every answer that leads to a page of the thread leads to one in the order `orden` names, whose
+/// address carries `orden=recientes` when that is the order.
+///
 /// Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
 /// with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
 /// under this Problem in the last 10 minutes, as a form sent twice does: it leads to the first one,
@@ -523,9 +526,9 @@ async fn write_reply(
 /// nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
 /// Member's other Comments.
 ///
-/// Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
-/// `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
-/// kind of its Post.
+/// Saved, or with nothing to change, `Location` is the page of the thread, in its default order, that
+/// holds the Comment, at `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of
+/// `SolutionPageNotice`, by the kind of its Post.
 ///
 /// The checks run in this order, and the first that fails answers; nothing is written on any refusal.
 /// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to

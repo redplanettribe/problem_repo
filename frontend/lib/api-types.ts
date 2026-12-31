@@ -109,9 +109,9 @@ export interface paths {
          *     nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
          *     Member's other Comments.
          *
-         *     Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
-         *     `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
-         *     kind of its Post.
+         *     Saved, or with nothing to change, `Location` is the page of the thread, in its default order, that
+         *     holds the Comment, at `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of
+         *     `SolutionPageNotice`, by the kind of its Post.
          *
          *     The checks run in this order, and the first that fails answers; nothing is written on any refusal.
          *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
@@ -974,6 +974,9 @@ export interface paths {
          *     malformed or cross-site request, or a number that is not one, is a `303`. The text is stored
          *     trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
          *     does not count.
+         *
+         *     Every answer that leads to a page of the thread leads to one in the order `orden` names, whose
+         *     address carries `orden=recientes` when that is the order.
          *
          *     Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
          *     with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
@@ -2228,6 +2231,11 @@ export interface components {
         /** @description What the form at the end of a thread posts, to write a **Comment** directly under its **Post**. */
         CommentForm: {
             /**
+             * @description The order the thread was being read in, which `page` is one of and the browser is sent back
+             *     in: `recientes`, or `votos`, the default for any other value.
+             */
+            orden?: string;
+            /**
              * @description The page of the thread the form is on, which a refusal leads back to. Anything but a number
              *     from 1 is the first, and one past the last is the last.
              */
@@ -3310,6 +3318,11 @@ export interface components {
         };
         /** @description What the form under a **Comment** or a **Reply** posts, to write a **Reply**. */
         ReplyForm: {
+            /**
+             * @description The order that thread was being read in, which the browser is sent back in, read as that of
+             *     `CommentForm`.
+             */
+            orden?: string;
             /** @description The page of that thread the form is on, for the same case, read as that of `CommentForm`. */
             page?: string;
             /**

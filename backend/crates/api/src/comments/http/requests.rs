@@ -41,12 +41,21 @@ pub struct CommentForm {
     /// from 1 is the first, and one past the last is the last.
     #[serde(default)]
     pub page: String,
+    /// The order the thread was being read in, which `page` is one of and the browser is sent back
+    /// in: `recientes`, or `votos`, the default for any other value.
+    #[serde(default, rename = "orden")]
+    pub order: String,
 }
 
 impl CommentForm {
     /// The page the form says it is on.
     pub fn page(&self) -> i64 {
         page_named(&self.page)
+    }
+
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
     }
 }
 
@@ -64,6 +73,10 @@ pub struct ReplyForm {
     /// The page of that thread the form is on, for the same case, read as that of `CommentForm`.
     #[serde(default)]
     pub page: String,
+    /// The order that thread was being read in, which the browser is sent back in, read as that of
+    /// `CommentForm`.
+    #[serde(default, rename = "orden")]
+    pub order: String,
 }
 
 impl ReplyForm {
@@ -75,6 +88,11 @@ impl ReplyForm {
     /// The page the form says it is on.
     pub fn page(&self) -> i64 {
         page_named(&self.page)
+    }
+
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
     }
 }
 
