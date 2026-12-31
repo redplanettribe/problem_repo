@@ -1,5 +1,6 @@
 //! Reading one **Comment** by its number (spec #480, "The redirecting address", and #516, "Where the
-//! browser lands" and "Removing, hiding, leaving and blocking"; ADR 0029), through the router on a freshly migrated Postgres per test.
+//! browser lands" and "Removing, hiding, leaving and blocking"; ADR 0029), through the router on a
+//! freshly migrated Postgres per test.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
