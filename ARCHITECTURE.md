@@ -827,8 +827,9 @@ crates/api/src/
                            the Votes on them what the domain crate says; erase_comments_under(), which does so to every
                            Comment under a Post within the transaction that removes it;
                            erase_comments_of(), to every Comment of a Member within the one in
-                           which they leave, with the threads around them locked; and
-                           lock_members_recorded_with(), the locks that one takes before the
+                           which they leave, with the threads around them locked;
+                           lock_votes(), the one order in which whatever deletes Votes on
+                           Comments locks them; and lock_members_recorded_with(), the locks that one takes before the
                            Post; and the reads of those records, removals_since() for the list of
                            removals among them
   images/                  the Images feature: the store pictures are kept in, the cleaner, a
@@ -1644,8 +1645,11 @@ crates/api/tests/          one file per feature or contract, driving the router
                            press_vote_on_comment_as() and press_withdraw_vote_on_comment_as(),
                            one by the forms of the pill, at comment_vote_uri() and
                            comment_vote_withdrawal_uri(), and
-                           votes_on_comments(), those stored; thread_page_of(), a page of a thread as
-                           someone reads it, and votes_in(), the counts it tells;
+                           with_votes_on_comments(), several by the use case;
+                           votes_on_comments(), those stored, voted_comments(), the Comments
+                           that hold any, and lock_votes_on_comment(), which holds those on one
+                           for a test of two writes at once; thread_page_of(), a page of a
+                           thread as someone reads it, and votes_in(), the counts it tells;
                            with_comment(), with_comments_ago() and with_reply(), which store
                            them through the adapter;
                            remove_comment_as(), which removes one by the use case as its Member,

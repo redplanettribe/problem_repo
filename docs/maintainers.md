@@ -472,7 +472,7 @@ The number is the last one in the **Comment's** address, `/problemas/<address>/c
 From the next request only the **Member** it is **posted by** reads it, in its place, marked "Oculto" and with the address to write to if they think it a mistake.
 To everyone else, whoever posted the **Post** included, its address answers `404`, and the thread says "Este comentario no está disponible" in its place while a **Reply** under it is in view, and nothing otherwise.
 It leaves the thread's count of **Comments**, still counts toward its **Member's** caps and toward the 100 **Replies** of the **Comment** above it, and takes no **Reply** until it is shown again.
-Its **Votes** are kept but shown to nobody, and nobody casts or withdraws one until then; meanwhile its place in the thread is that of a **Comment** with none.
+While it is **Hidden**, its **Votes** are kept, nobody casts or withdraws one, and its place in the thread is that of a **Comment** with none; only the page that confirms its removal says how many it has, to its own **Member**.
 
 - **Without `--with-replies`** the **Replies** under it stay as they are, since they are other **Members'** words.
 - **`hide --with-replies`** hides them too, with the same reason and note; one that was already **Hidden** keeps its own.

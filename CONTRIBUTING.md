@@ -306,8 +306,8 @@ Migrations follow expand/contract and are immutable once applied in production (
 The **Privacy notice** is `frontend/app/privacidad/page.tsx`, with its text in `frontend/messages/es.json`, and a **Member** consents to one version of it ([ADR 0014](docs/adr/0014-a-person-becomes-a-member-by-consenting-at-first-login-from-age-15.md)).
 Which kind of change you make decides what else the pull request touches.
 
-A change that only fixes wording, such as a typo or a clearer sentence, moves `EFFECTIVE_FROM` in that page, the date behind "Vigente desde", and nothing else.
-Taking out of it that a feature has not arrived, once it has, is such a change; it also rewrites `ConsentPage.change` in `frontend/messages/es.json` when that sentence says the feature is still to come, and leaves `CHANGED_ON` as it is.
+A change that only fixes wording, such as a typo or a clearer sentence, moves `EFFECTIVE_FROM` in that page, the date behind "Vigente desde", and nothing else, with one exception.
+Taking out of the notice that a feature has not arrived, once it has, is such a change too, and also rewrites `ConsentPage.change` in `frontend/messages/es.json` when that sentence says the feature is still to come; `CHANGED_ON` stays as it is.
 
 A material change, which is a new purpose, a new kind of data or a new recipient, also asks every **Member** to accept the notice again, so in the same pull request:
 
