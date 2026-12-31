@@ -15,6 +15,7 @@ use domain::comments::application::{
 };
 use domain::problems::application::{VoteError, VoteRequest};
 use domain::problems::{PostKind, PostNumber, Remover};
+use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -163,6 +164,26 @@ pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+/// The number of each **Comment** and **Reply** of `thread`, in the order they are read, with its count
+/// of **Votes**, null where none is told, and whether the reader holds one. The line in the place of a
+/// **Comment** has neither field, which reads as null and false.
+pub fn votes_in(thread: &Value) -> Vec<(i64, Option<i64>, bool)> {
+    let told = |comment: &Value| {
+        (
+            comment["number"].as_i64().unwrap(),
+            comment["votes"].as_i64(),
+            comment["votedByMe"] == true,
+        )
+    };
+    let places = thread["comments"].as_array().unwrap().iter();
+    places
+        .flat_map(|place| {
+            let replies = place["replies"].as_array().unwrap().iter();
+            std::iter::once(told(place)).chain(replies.map(told))
+        })
+        .collect()
 }
 
 /// Each of `voters` casts a **Vote** on each of the **Comments** `numbers`, in that order.

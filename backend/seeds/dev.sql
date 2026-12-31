@@ -1336,3 +1336,47 @@ LEFT JOIN problems ON problems.id = comments.problem_id
 LEFT JOIN solutions ON solutions.id = comments.solution_id
 WHERE comments.text IS NULL
 ON CONFLICT DO NOTHING;
+
+-- Votes on the sample Comments (spec #516, "Local stack"), so that each case shows:
+-- - The Problem 1's thread reads otherwise than it was written: 14, the last written, has 3 and
+--   comes first; 5 and 6 are tied at 2, so the older of them comes first; then 1, with 1; the rest
+--   have none. The Reply 2 has 3, more than the 1 above it, which it does not move.
+-- - Under the Solution 2, 18 has 1, so it comes before 15, and the Hidden 19 holds 2, cast before
+--   it was Hidden: its line tells no count and stands among the places with none until
+--   `backend comment unhide --number 19` puts it first.
+-- - Under the Problem 4, 27 has 2 and 28 has 1, the two written first, and the other 21 none, so
+--   its pages hold the Comments they would with no Vote at all.
+-- vecina voted for 14, 27, the Reply 2 and the Hidden 19, and for no other, so logged in as her
+-- the thread of the Problem 1 shows Comments she voted for and Comments she did not.
+--
+-- `key` is that of the Comments above. One that is no longer there, or was Removed and left a
+-- placeholder, takes none.
+INSERT INTO comment_votes (comment_id, member_id, cast_at)
+SELECT
+    comments.id,
+    ('019af5a0-6c00-7000-8000-0000000000' || cast_votes.member)::uuid,
+    cast_votes.cast_at
+FROM (
+    VALUES
+        (1, 'a3', '2026-12-14 13:00:00-05'::timestamptz),
+        (2, 'a1', '2026-12-14 13:10:00-05'),
+        (2, 'a2', '2026-12-14 13:20:00-05'),
+        (2, 'a3', '2026-12-14 13:30:00-05'),
+        (5, 'a2', '2026-12-14 13:40:00-05'),
+        (5, 'a3', '2026-12-14 13:50:00-05'),
+        (6, 'a2', '2026-12-14 14:00:00-05'),
+        (6, 'a3', '2026-12-14 14:10:00-05'),
+        (14, 'a1', '2026-12-14 14:20:00-05'),
+        (14, 'a2', '2026-12-14 14:30:00-05'),
+        (14, 'a3', '2026-12-14 14:40:00-05'),
+        (18, 'a3', '2026-12-15 12:00:00-05'),
+        (19, 'a1', '2026-12-15 12:10:00-05'),
+        (19, 'a3', '2026-12-15 12:20:00-05'),
+        (27, 'a1', '2026-12-18 09:00:00-05'),
+        (27, 'a3', '2026-12-18 09:10:00-05'),
+        (28, 'a2', '2026-12-18 09:20:00-05')
+) AS cast_votes (key, member, cast_at)
+JOIN comments
+    ON comments.id = ('019af5a0-6c00-7000-8000-00000c' || lpad(cast_votes.key::text, 6, '0'))::uuid
+WHERE comments.text IS NOT NULL
+ON CONFLICT DO NOTHING;

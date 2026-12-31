@@ -19,7 +19,7 @@ use common::{
     consent_to_the_notice_in_force, consent_to_the_older_notice, end_first_day_of,
     hide_comment_by_command, hide_problem, hide_solution, leave_by_command, logged_in_member,
     read_as, remove_comment_by_command, thread_uri, unhide_comment_by_command, unhide_problem,
-    unhide_solution, with_avatar_the_store_lacks, with_comment, with_comment_edited_at,
+    unhide_solution, votes_in, with_avatar_the_store_lacks, with_comment, with_comment_edited_at,
     with_comments_ago, with_reply, with_votes_on_comments,
 };
 
@@ -304,26 +304,6 @@ async fn a_comment_with_100_replies_takes_no_more_hidden_ones_counted(pool: PgPo
     assert_eq!(thread["comments"][0]["takesReplies"], false);
     assert_eq!(numbers_of(&thread["comments"][0]["replies"]), replies);
     assert_eq!(thread["comments"][1]["takesReplies"], true);
-}
-
-/// The number of each **Comment** and **Reply** of `thread`, in the order they are read, with its count
-/// of **Votes**, null where none is told, and whether the reader holds one. The line in the place of a
-/// **Comment** has neither field, which reads as null and false.
-fn votes_in(thread: &Value) -> Vec<(i64, Option<i64>, bool)> {
-    let told = |comment: &Value| {
-        (
-            comment["number"].as_i64().unwrap(),
-            comment["votes"].as_i64(),
-            comment["votedByMe"] == true,
-        )
-    };
-    let places = thread["comments"].as_array().unwrap().iter();
-    places
-        .flat_map(|place| {
-            let replies = place["replies"].as_array().unwrap().iter();
-            std::iter::once(told(place)).chain(replies.map(told))
-        })
-        .collect()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
