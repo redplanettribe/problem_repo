@@ -1,7 +1,7 @@
 //! What the routes that cast and withdraw a **Vote** share (ADR 0027). The two actions are for
-//! those on a **Comment** too; the pill a **Member** pressed, and what each answer of a use case
-//! becomes, are for those on a **Problem** and on a **Solution** alone. Which use case runs, over
-//! which rows, is each feature's own.
+//! those on a **Comment** too; `PillPressed`, the pill of a post and what each answer of a use
+//! case becomes, is for those on a **Problem** and on a **Solution** alone. Which use case runs,
+//! over which rows, is each feature's own.
 
 use axum::response::Response;
 use domain::members::Member;
