@@ -1,6 +1,7 @@
 //! The forms that write a **Comment** and a **Reply** (spec #480, "Writing" and "The API"; stories
-//! 12 to 18; spec #516, "Where the browser lands"; story 16), through the router over a freshly migrated Postgres per test: the page of the thread
-//! each answer leads to, the form it opens and the code it carries.
+//! 12 to 18; spec #516, "Where the browser lands"; story 16), through the router over a freshly
+//! migrated Postgres per test: the page of the thread each answer leads to, the form it opens and the
+//! code it carries.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -524,13 +525,13 @@ async fn a_reply_leads_to_the_page_of_the_comment_it_hangs_under_in_the_order_se
             let sent = send_reply_as(&pool, &beto, answered, &body).await;
             let written = stored_comments(&pool).await.pop().unwrap();
             assert_eq!(written.hangs_under, Some(answered));
-            assert_sent_to(
-                &sent,
-                &format!(
-                    "{page}{there}aviso=respuesta-publicada#comentario-{}",
-                    written.number
-                ),
+            let at_it = format!(
+                "{page}{there}aviso=respuesta-publicada#comentario-{}",
+                written.number
             );
+            assert_sent_to(&sent, &at_it);
+            let again = send_reply_as(&pool, &beto, answered, &body).await;
+            assert_sent_to(&again, &at_it);
             let_comments_age(&pool, Duration::minutes(1)).await;
         }
     }

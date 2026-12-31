@@ -614,9 +614,9 @@ async fn edit_comment(
 /// and one on an older consent remove too.
 ///
 /// The Comment was removed, or this Member removed it a moment before, as when the button is pressed
-/// twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
-/// last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
-/// `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+/// twice: `Location` is the thread of the Post that `post` names, in its default order, on the page that
+/// `page` names, or the last one when it has fewer by now, at `#comentarios`, with an `aviso` of
+/// `ProblemPageNotice` or of `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
 /// `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
 /// that `page` names or the last one; and on its first page when the Member sees no such Post, as when
 /// somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread

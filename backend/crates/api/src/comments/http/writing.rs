@@ -35,7 +35,7 @@ pub struct SentForm<'a> {
     post: Option<PostNumber>,
     /// The page of that thread it stands on, in `order`, as it says.
     page: i64,
-    /// The order that thread was being read in, which every answer leads back in.
+    /// The order that thread was being read in, as is every page of it an answer leads to.
     order: ThreadOrder,
 }
 
