@@ -1,7 +1,8 @@
 //! The private list of a **Member's** own **Comments** (spec #480, "The private list,
 //! /perfil/comentarios"; stories 26, 27 and 28), through the router over a freshly migrated Postgres
-//! per test: what it holds, its pages, the count beside it, the read of one, and where a removal
-//! pressed from it leads.
+//! per test: what it holds, its pages, the count beside it, the read of one, with the **Votes** that go
+//! with it (spec #516, "Removing, hiding, leaving and blocking"), and where a removal pressed from it
+//! leads.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -17,7 +18,7 @@ use common::{
     LoggedIn, PROBLEM, SOLUTION, ana_and_two_posts, assert_sent_to, block, comment_removal_uri,
     consent_to_the_older_notice, hide_comment_by_command, hide_problem, hide_solution,
     logged_in_member, press, press_remove_comment_as, read_as, remove_comment_as, stored_comments,
-    with_comment, with_comments_ago, with_reply,
+    with_comment, with_comments_ago, with_reply, with_votes_on_comments,
 };
 
 const LIST: &str = "/api/v1/me/comments";
@@ -40,13 +41,21 @@ async fn numbers_on(pool: &PgPool, uri: &str, reader: &LoggedIn) -> Vec<i64> {
 }
 
 /// What `reader` is told of the **Comment** numbered `number`, on their list and in the read of it
-/// alone, which agree.
+/// alone, which agree but for the **Votes** stored on it, which only the second tells.
 async fn told_of(pool: &PgPool, reader: &LoggedIn, number: i64) -> Value {
     let list = answered(pool, LIST, reader).await;
     let items = list["items"].as_array().unwrap();
     let listed = items.iter().find(|item| item["number"] == number).unwrap();
-    assert_eq!(answered(pool, &one(number), reader).await, *listed);
+    let mut alone = answered(pool, &one(number), reader).await;
+    let stored_votes = alone.as_object_mut().unwrap().remove("storedVotes");
+    assert!(stored_votes.is_some_and(|votes| votes.is_i64()));
+    assert_eq!(alone, *listed);
     listed.clone()
+}
+
+/// How many **Votes** the read of the **Comment** numbered `number` alone says are stored on it.
+async fn stored_votes(pool: &PgPool, reader: &LoggedIn, number: i64) -> Value {
+    answered(pool, &one(number), reader).await["storedVotes"].take()
 }
 
 /// `member` presses "Sí, eliminar" on the **Comment** numbered `number`, on the confirmation page
@@ -184,6 +193,33 @@ async fn it_counts_the_replies_that_would_stay_without_somebody_elses_hidden_one
     }
 
     assert_eq!(told_of(&pool, &beto, comment).await["replyCount"], 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_read_of_one_counts_the_votes_stored_on_it_hidden_or_under_a_hidden_post_too(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let mut written = Vec::new();
+    for post in [PROBLEM, SOLUTION] {
+        let comment = with_comment(&pool, &beto, post, "Uno").await;
+        let reply = with_reply(&pool, &beto, comment, "Dos").await;
+        let with_none = with_comment(&pool, &beto, post, "Tres").await;
+        with_votes_on_comments(&pool, &[&ana, &beto], &[comment]).await;
+        with_votes_on_comments(&pool, &[&ana], &[reply]).await;
+        written.extend([(comment, 2), (reply, 1), (with_none, 0)]);
+    }
+
+    for (number, votes) in &written {
+        assert_eq!(stored_votes(&pool, &beto, *number).await, *votes);
+    }
+    hide_comment_by_command(&pool, written[0].0).await.unwrap();
+    hide_problem(&pool, 1, "spam", None).await;
+    hide_solution(&pool, 1, "spam", None).await;
+    for (number, votes) in &written {
+        assert_eq!(stored_votes(&pool, &beto, *number).await, *votes);
+    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -1,6 +1,7 @@
 //! The forms that write a **Comment** and a **Reply** (spec #480, "Writing" and "The API"; stories
-//! 12 to 18), through the router over a freshly migrated Postgres per test: the page of the thread
-//! each answer leads to, the form it opens and the code it carries.
+//! 12 to 18; spec #516, "Where the browser lands"; story 16), through the router over a freshly
+//! migrated Postgres per test: the page of the thread each answer leads to, the form it opens and the
+//! code it carries.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -453,6 +454,150 @@ async fn a_cap_refuses_with_its_code_and_its_wait(pool: PgPool) {
         across_the_site.contains("?error=limite-comentarios-sitio&minutos="),
         "{across_the_site}"
     );
+}
+
+// In the order the thread was being read in.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_new_comment_leads_to_the_last_page_by_votes_and_to_the_first_newest_first(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+
+    for (post, page) in POSTS {
+        with_a_full_page(&pool, &ana, post).await;
+
+        // The second of each pair is the same form sent again, which leads to the first one.
+        for (body, there) in [
+            ("text=Uno&orden=votos", "?pagina=2&"),
+            ("text=Uno&orden=votos", "?pagina=2&"),
+            ("text=Dos&orden=recientes", "?orden=recientes&"),
+            ("text=Dos&orden=recientes", "?orden=recientes&"),
+        ] {
+            let sent = send_comment_as(&pool, &beto, post, body).await;
+            let written = stored_comments(&pool).await.pop().unwrap().number;
+            assert_sent_to(
+                &sent,
+                &format!("{page}{there}aviso=comentario-publicado#comentario-{written}"),
+            );
+        }
+        let_comments_age(&pool, Duration::minutes(1)).await;
+    }
+    assert_eq!(count(&pool, "comments").await, 44);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_repeat_leads_to_the_page_that_holds_the_first_one_in_the_order_sent(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+
+    for (post, page) in POSTS {
+        let first = with_comment(&pool, &beto, post, "Hola").await;
+        with_comments_ago(&pool, &ana, post, 20, Duration::ZERO).await;
+
+        let by_votes = send_comment_as(&pool, &beto, post, "text=Hola").await;
+        let newest_first = send_comment_as(&pool, &beto, post, "text=Hola&orden=recientes").await;
+
+        let at_it = format!("aviso=comentario-publicado#comentario-{first}");
+        assert_sent_to(&by_votes, &format!("{page}?{at_it}"));
+        assert_sent_to(
+            &newest_first,
+            &format!("{page}?orden=recientes&pagina=2&{at_it}"),
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_leads_to_the_page_of_the_comment_it_hangs_under_in_the_order_sent(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+
+    for (post, page) in POSTS {
+        let oldest = with_a_full_page(&pool, &ana, post).await[0];
+        let newest = with_comment(&pool, &ana, post, "¿Dónde?").await;
+
+        for (answered, order, there) in [
+            (oldest, "votos", "?"),
+            (newest, "votos", "?pagina=2&"),
+            (oldest, "recientes", "?orden=recientes&pagina=2&"),
+            (newest, "recientes", "?orden=recientes&"),
+        ] {
+            let body = format!("text=En+{order}&orden={order}");
+            let sent = send_reply_as(&pool, &beto, answered, &body).await;
+            let written = stored_comments(&pool).await.pop().unwrap();
+            assert_eq!(written.hangs_under, Some(answered));
+            let at_it = format!(
+                "{page}{there}aviso=respuesta-publicada#comentario-{}",
+                written.number
+            );
+            assert_sent_to(&sent, &at_it);
+            let again = send_reply_as(&pool, &beto, answered, &body).await;
+            assert_sent_to(&again, &at_it);
+            let_comments_age(&pool, Duration::minutes(1)).await;
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refusal_leads_back_to_its_form_and_its_page_in_the_order_sent(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    block(&pool, &beto, "spam").await;
+
+    for (post, page) in POSTS {
+        let oldest = with_a_full_page(&pool, &ana, post).await[0];
+        let newest = with_comment(&pool, &ana, post, "¿Dónde?").await;
+
+        for (sent_from, there) in [("1", "&"), ("2", "&pagina=2&"), ("9", "&pagina=2&")] {
+            let body = format!("text=Hola&page={sent_from}&orden=recientes");
+            assert_sent_to(
+                &send_comment_as(&pool, &beto, post, &body).await,
+                &format!(
+                    "{page}?orden=recientes{there}error=comentario-bloqueado&text=Hola#comentar"
+                ),
+            );
+        }
+        for (answered, there) in [(oldest, "&pagina=2&"), (newest, "&")] {
+            let sent = send_reply_as(&pool, &beto, answered, "text=Hola&orden=recientes").await;
+            assert_sent_to(
+                &sent,
+                &format!(
+                    "{page}?orden=recientes{there}error=comentario-bloqueado&responder={answered}\
+                     &text=Hola#responder-{answered}"
+                ),
+            );
+        }
+        // The Comment answered is gone, so it is the form at the end, on the page the form names.
+        let body = format!("text=Hola&page=2&orden=recientes&{}", post_field(post));
+        assert_sent_to(
+            &send_reply_as(&pool, &ana, 999, &body).await,
+            &format!(
+                "{page}?orden=recientes&pagina=2&error=comentario-no-disponible&text=Hola#comentar"
+            ),
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_order_that_is_none_of_the_two_is_the_default_and_never_part_of_the_address(
+    pool: PgPool,
+) {
+    let ana = ana_and_two_posts(&pool).await;
+    let answered = with_a_full_page(&pool, &ana, PROBLEM).await[0];
+    with_comment(&pool, &ana, PROBLEM, "¿Dónde?").await;
+
+    for order in ["", "antiguos", "https%3A%2F%2Fotro.example%2F"] {
+        let body = format!("text=&page=2&orden={order}");
+        assert_sent_to(
+            &send_comment_as(&pool, &ana, PROBLEM, &body).await,
+            &format!("{PROBLEM_PAGE}?pagina=2&error=comentario-vacio#comentar"),
+        );
+        assert_sent_to(
+            &send_reply_as(&pool, &ana, answered, &body).await,
+            &format!(
+                "{PROBLEM_PAGE}?error=comentario-vacio&responder={answered}#responder-{answered}"
+            ),
+        );
+    }
 }
 
 // Malformed, and from another site.

@@ -4,7 +4,7 @@ import type { VoteCode } from "@/lib/api/votes";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import type { OutcomeCopy } from "@/lib/outcome-code";
 
-/** What a page with a pill shows for each code that refuses a press of it. */
+/** What a page with a Post's pill shows for each code that refuses a press of it. */
 export const VOTE_ERRORS = {
   "voto-bloqueado": "blocked",
 } as const satisfies OutcomeCopy<VoteCode>;

@@ -16,10 +16,10 @@ pub enum RemoveVotesError {
     Repository(#[from] RepositoryError),
 }
 
-/// A maintainer removes every **Vote** of the **Member** `member_id`, on every **Problem** and
-/// every **Solution**, **Hidden** ones included, in one step, for when the Votes themselves were
-/// the abuse (specs #237 and #402). Answers how many were removed on each kind, 0 when they held
-/// none.
+/// A maintainer removes every **Vote** of the **Member** `member_id`, on every **Problem**, every
+/// **Solution** and every **Comment**, **Hidden** ones included, in one step, for when the Votes
+/// themselves were the abuse (specs #237, #402 and #516). Answers how many were removed on each, 0
+/// when they held none.
 ///
 /// It refuses a Member who may write, as [`may_write`] answers at `now`: the removal is for a
 /// **Blocked** Member only, so a mistyped **Username** cannot erase an honest Member's Votes.
@@ -52,8 +52,8 @@ mod tests {
     use crate::members::application::fakes::{InMemoryMembers, NOW, address};
     use crate::reports::ReportReason;
 
-    /// Ana's **Votes** on three **Problems** and a **Solution**, and Beto's on two of those
-    /// Problems and that Solution.
+    /// Ana's **Votes** on three **Problems**, a **Solution** and two **Comments**, and Beto's on two
+    /// of those Problems, that Solution and one of those Comments.
     fn votes() -> InMemoryProblems {
         let (ana, beto) = (ana().id(), beto().id());
         InMemoryProblems::default()
@@ -64,6 +64,9 @@ mod tests {
             .with_vote(3, beto)
             .with_vote_on_solution(1, ana)
             .with_vote_on_solution(1, beto)
+            .with_vote_on_comment(1, ana)
+            .with_vote_on_comment(2, ana)
+            .with_vote_on_comment(2, beto)
     }
 
     fn remove(
@@ -74,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn every_vote_of_a_blocked_member_on_either_kind_is_removed_and_nobody_elses() {
+    fn every_vote_of_a_blocked_member_on_any_kind_is_removed_and_nobody_elses() {
         let votes = votes();
 
         let removed = remove(&blocked_ana(), &votes);
@@ -84,10 +87,12 @@ mod tests {
             Ok(RemovedVotes {
                 on_problems: 3,
                 on_solutions: 1,
+                on_comments: 2,
             })
         );
         assert_eq!(votes.votes(), [(1, beto().id()), (3, beto().id())]);
         assert_eq!(votes.votes_on_solutions(), [(1, beto().id())]);
+        assert_eq!(votes.votes_on_comments(), [(2, beto().id())]);
     }
 
     #[test]
@@ -101,6 +106,7 @@ mod tests {
             Ok(RemovedVotes {
                 on_problems: 0,
                 on_solutions: 0,
+                on_comments: 0,
             })
         );
         assert_eq!(votes.votes(), [(1, beto().id())]);
@@ -115,6 +121,7 @@ mod tests {
         assert_eq!(removed, Err(RemoveVotesError::MayWrite));
         assert_eq!(votes.votes().len(), 5);
         assert_eq!(votes.votes_on_solutions().len(), 2);
+        assert_eq!(votes.votes_on_comments().len(), 3);
     }
 
     #[test]
@@ -133,6 +140,7 @@ mod tests {
         assert_eq!(removed, Err(RemoveVotesError::MayWrite));
         assert_eq!(votes.votes().len(), 5);
         assert_eq!(votes.votes_on_solutions().len(), 2);
+        assert_eq!(votes.votes_on_comments().len(), 3);
     }
 
     #[test]
@@ -146,6 +154,7 @@ mod tests {
         assert_eq!(removed, Err(RemoveVotesError::Repository(RepositoryError)));
         assert_eq!(votes.votes().len(), 5);
         assert_eq!(votes.votes_on_solutions().len(), 2);
+        assert_eq!(votes.votes_on_comments().len(), 3);
     }
 
     #[test]

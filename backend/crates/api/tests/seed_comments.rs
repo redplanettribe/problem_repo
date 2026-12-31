@@ -2,7 +2,8 @@
 //! migrated Postgres per test: a thread under a **Problem** and one under a **Solution** in every
 //! state, a thread longer than a page, a **Comment** with 100 **Replies**, each text as the site
 //! would store it, and that seeding again changes nothing. Read from the rows,
-//! which hold more than any reader is shown.
+//! which hold more than any reader is shown. The **Votes** on them (spec #516, "Local stack";
+//! story 25) are read through the thread, in its default order.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -12,10 +13,13 @@ use std::collections::BTreeSet;
 
 use axum::http::{Method, StatusCode};
 use domain::comments::{CommentText, TextPiece, text_pieces};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use common::{seeded_vecina, send};
+use common::{
+    remove_comment_by_command, seeded_vecina, send, thread_page_of, votes_in, votes_on_comments,
+};
 
 /// The dev seed, run again below to show that it is idempotent.
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
@@ -66,10 +70,12 @@ async fn rows(pool: &PgPool) -> Vec<Row> {
     .unwrap()
 }
 
-/// Every row about a **Comment**, whole: those there and the records of the removed ones.
+/// Every row about a **Comment**, whole: those there, their **Votes** and the records of the removed
+/// ones.
 async fn whole_rows(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT to_jsonb(c)::text FROM comments AS c
+         UNION ALL SELECT to_jsonb(v)::text FROM comment_votes AS v
          UNION ALL SELECT to_jsonb(r)::text FROM removed_comments AS r
          ORDER BY 1",
     )
@@ -244,8 +250,11 @@ async fn every_seeded_placeholder_has_the_record_its_removal_leaves(pool: PgPool
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn seeding_again_changes_no_comment_and_the_next_one_takes_a_fresh_number(pool: PgPool) {
+async fn seeding_again_changes_no_comment_and_no_vote_and_the_next_one_takes_a_fresh_number(
+    pool: PgPool,
+) {
     let before = whole_rows(&pool).await;
+    assert!(!votes_on_comments(&pool).await.is_empty());
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
@@ -273,4 +282,125 @@ async fn seeding_again_does_not_bring_back_the_thread_of_a_removed_solution(pool
     let posts: BTreeSet<String> = rows(&pool).await.into_iter().map(|row| row.post).collect();
     let left = ["problem 1", "problem 11", "problem 4"].map(str::to_owned);
     assert_eq!(posts, BTreeSet::from(left));
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_thread_of_problem_1_reads_in_another_order_than_written_with_a_tie_and_a_reply_above_its_comment(
+    pool: PgPool,
+) {
+    let vecina = seeded_vecina(&pool).await;
+
+    let thread = thread_page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
+
+    assert_eq!(
+        votes_in(&thread),
+        [
+            // Written last, and the most voted. She holds a Vote on it and on the Reply 2.
+            (14, Some(3), true),
+            // Tied, so oldest first.
+            (5, Some(2), false),
+            (6, Some(2), false),
+            // The Reply 2 has more than the Comment above it, and does not move it.
+            (1, Some(1), false),
+            (2, Some(3), true),
+            (3, Some(0), false),
+            (4, Some(0), false),
+            // Her own Hidden ones and the places of the removed ones, which tell no count.
+            (7, None, false),
+            (8, Some(0), false),
+            (9, None, false),
+            (10, None, false),
+            (11, Some(0), false),
+            (12, None, false),
+            (13, None, false),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_hidden_comment_under_solution_2_holds_votes_that_its_place_does_not_tell(pool: PgPool) {
+    let held = votes_on_comments(&pool).await;
+    let on_the_hidden = held.iter().filter(|(number, _)| *number == 19).count();
+    assert_eq!(on_the_hidden, 2);
+
+    let thread = thread_page_of(&pool, PostNumber::solution(2), 1, None).await;
+
+    // 19 has the most, and its line stands among the places with none.
+    assert_eq!(
+        votes_in(&thread),
+        [
+            (18, Some(1), false),
+            (15, Some(0), false),
+            (16, Some(0), false),
+            (17, Some(0), false),
+            (19, None, false),
+            (20, Some(0), false),
+            (23, None, false),
+            (24, Some(0), false),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_thread_longer_than_a_page_keeps_its_pages_with_most_comments_at_0(pool: PgPool) {
+    let mut read = Vec::new();
+    for page in [1, 2] {
+        let thread = thread_page_of(&pool, PostNumber::problem(4), page, None).await;
+        assert_eq!(thread["totalPages"], 2);
+        read.push(votes_in(&thread));
+    }
+
+    let numbers = |page: &[(i64, Option<i64>, bool)]| -> Vec<i64> {
+        page.iter().map(|(number, ..)| *number).collect()
+    };
+    assert_eq!(numbers(&read[0]), (27..=46).collect::<Vec<_>>());
+    assert_eq!(numbers(&read[1]), [47, 48, 49]);
+    let voted: Vec<_> = read
+        .concat()
+        .into_iter()
+        .filter(|(_, votes, _)| *votes != Some(0))
+        .collect();
+    assert_eq!(voted, [(27, Some(2), false), (28, Some(1), false)]);
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn every_seeded_vote_on_a_comment_is_one_the_site_would_have_taken(pool: PgPool) {
+    let cast_when_nobody_could: Vec<i64> = sqlx::query_scalar(
+        "SELECT number FROM comment_votes JOIN comments ON comments.id = comment_id
+         WHERE text IS NULL OR cast_at <= written_at OR cast_at >= hidden_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(cast_when_nobody_could, Vec::<i64>::new());
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn seeding_again_puts_no_vote_on_a_sample_comment_removed_since(pool: PgPool) {
+    let vecina = seeded_vecina(&pool).await;
+    // 1, which has Replies, leaves a placeholder.
+    remove_comment_by_command(&pool, 1).await.unwrap();
+    let before = votes_on_comments(&pool).await;
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    assert_eq!(votes_on_comments(&pool).await, before);
+    let thread = thread_page_of(&pool, PostNumber::problem(1), 1, Some(&vecina)).await;
+    assert!(votes_in(&thread).contains(&(1, None, false)));
 }

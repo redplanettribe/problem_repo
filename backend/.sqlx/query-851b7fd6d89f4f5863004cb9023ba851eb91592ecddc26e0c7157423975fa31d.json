@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT comments.number, comments.problem_id, comments.solution_id,\n            comments.written_at AS \"written_at!\", comments.text AS \"text!\",\n            comments.hidden_at IS NOT NULL AS \"hidden!\",\n            (SELECT count(*) FROM comments AS reply\n              WHERE reply.replies_to = comments.id\n                AND (reply.hidden_at IS NULL OR reply.posted_by = $1)) AS \"reply_count!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND seen.readable AND comments.posted_by = $1\n         AND ($2::bigint IS NULL OR comments.number = $2)\n         ORDER BY comments.number DESC LIMIT $3 OFFSET $4",
+  "query": "SELECT comments.number, comments.problem_id, comments.solution_id,\n            comments.written_at AS \"written_at!\", comments.text AS \"text!\",\n            comments.hidden_at IS NOT NULL AS \"hidden!\",\n            (SELECT count(*) FROM comments AS reply\n              WHERE reply.replies_to = comments.id\n                AND (reply.hidden_at IS NULL OR reply.posted_by = $1)) AS \"reply_count!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable,\n                               CASE WHEN comments.text IS NOT NULL AND comments.hidden_at IS NULL\n                                    THEN (SELECT count(*) FROM comment_votes\n                                           WHERE comment_id = comments.id) END AS votes\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND seen.readable AND comments.posted_by = $1\n         AND ($2::bigint IS NULL OR comments.number = $2)\n         ORDER BY comments.number DESC LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -89,5 +89,5 @@
       null
     ]
   },
-  "hash": "9c127640276f17f1f769c7f2942afa64f9d24e5e7ab5effe6f7fae0b5061ecbe"
+  "hash": "851b7fd6d89f4f5863004cb9023ba851eb91592ecddc26e0c7157423975fa31d"
 }

@@ -16,8 +16,9 @@ pub struct CleanUpError;
 /// blocks' (`members`, whose block list is keyed under `block_list_key`), the records of
 /// **Removed** **Problems**' (`problems`), the **Reports**' (`reports`), the checks of
 /// **Repositories**', the log of statements' and the records of **Removed** **Solutions**'
-/// (`solutions`), the records of **Removed** **Comments**' (`comments`), then the pictures'
-/// (`images`), which deletes the objects of `store` no row points at.
+/// (`solutions`), the records of **Removed** **Comments**' and the **Votes** a rollback left on
+/// their placeholders (`comments`), then the pictures' (`images`), which deletes the objects of
+/// `store` no row points at.
 ///
 /// `backend serve` runs it every hour (ADR 0011). One feature's cleanup that fails does not
 /// stop the next.

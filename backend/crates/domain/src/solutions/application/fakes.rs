@@ -624,7 +624,7 @@ impl InMemorySolutions {
             .iter()
             .find(|kept| kept.number == number && kept.hiding.is_none())
             .map(KeptSolution::named)
-            .ok_or(Voting::NoPost)
+            .ok_or(Voting::NotFound)
     }
 
     fn check(&self) -> Result<(), RepositoryError> {

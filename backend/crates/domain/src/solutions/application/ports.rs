@@ -536,7 +536,7 @@ pub trait SolutionRepository {
 /// **Solution** is named by its public number (ADR 0018).
 ///
 /// Each method is one step that acts only on a **Solution** anyone can see, so a **Hidden** one
-/// answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+/// answers [`Voting::NotFound`], even to the **Member** it is **posted by**.
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"

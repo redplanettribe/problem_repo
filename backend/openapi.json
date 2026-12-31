@@ -197,7 +197,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread that holds it for the person asking, and its text split into plain text and\nlinks.",
+        "summary": "One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of\nthat Post's thread, in its default order, that holds it for the person asking, its text split into\nplain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they\nremove it.",
         "description": "A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers\n`404`, and the same `404` answers for a removed Comment, though its place may stand in the\nthread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a\nHidden Post, to anyone but the logged-in Member who posted the Post.",
         "operationId": "readComment",
         "parameters": [
@@ -258,7 +258,7 @@
           "comments"
         ],
         "summary": "The logged-in Member edits the text of a Comment they posted, a Reply or not, however old it is,\nthen the browser is sent back to it.",
-        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site\nrequest, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The\nedit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes\nnothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the\nMember's other Comments.\n\nSaved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at\n`#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the\nkind of its Post.\n\nThe checks run in this order, and the first that fails answers; nothing is written on any refusal.\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is\nBlocked: the edit page. No Comment this Member posted has the number, a removed one whose place\nstands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit\npage: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.\n\nThe edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under\n`/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left\nout for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as\nunder a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.",
+        "description": "The edit form is a plain HTML form that posts here, so every answer but a malformed or cross-site\nrequest, or a number that is not one, is a `303`. The text is cleaned as that of a new Comment. The\nedit overwrites the text, keeps no earlier version and marks the Comment edited; one that changes\nnothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the\nMember's other Comments.\n\nSaved, or with nothing to change, `Location` is the page of the thread, in its default order, that\nholds the Comment, at `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of\n`SolutionPageNotice`, by the kind of its Post.\n\nThe checks run in this order, and the first that fails answers; nothing is written on any refusal.\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. The Member's consent is to an older Privacy notice: `/privacidad/aceptar`. The Member is\nBlocked: the edit page. No Comment this Member posted has the number, a removed one whose place\nstands included: `/comentarios/<number>`, which renders the `404` page. The rest lead to the edit\npage: its Post is Hidden; it is Hidden; the text is blank or over 2,000 characters.\n\nThe edit page is `/problemas/<number>-<slug>/comentarios/<number>/editar`, or the same under\n`/soluciones/`, with an `error` of `CommentEditPageError` and the text sent after it as `text`, left\nout for `incompleto=1` when the address would pass 28 KiB. When the Member sees no such Comment, as\nunder a Hidden Post somebody else posted, it is `/comentarios/<number>` instead.",
         "operationId": "editComment",
         "parameters": [
           {
@@ -349,7 +349,7 @@
           "comments"
         ],
         "summary": "The logged-in Member removes a Comment they posted, a Reply or not, which is erased at once, then the\nbrowser is sent back to the thread.",
-        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here, so every answer but\na malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports\nabout it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other\nMembers' words and stay, under a place that says only that a Comment was removed; that place goes\nwith its last Reply. A record with none of the text is kept, so its number is never given again.\nNeither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member\nand one on an older consent remove too.\n\nThe Comment was removed, or this Member removed it a moment before, as when the button is pressed\ntwice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the\nlast one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of\n`SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of\n`OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page\nthat `page` names or the last one; and on its first page when the Member sees no such Post, as when\nsomebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread\nwould send them on to accept the one in force.\n\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. No Comment this Member posted has the number, as when someone else posted it, whoever posted the\nPost included, or it was removed long enough ago that its record no longer names them:\n`/comentarios/<number>`, which renders the `404` page. Nothing changes on either.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here, so every answer but\na malformed or cross-site request, or a number that is not one, is a `303`. The text and the Reports\nabout it are deleted for good, whether or not it or its Post is Hidden. The Replies under it are other\nMembers' words and stay, under a place that says only that a Comment was removed; that place goes\nwith its last Reply. A record with none of the text is kept, so its number is never given again.\nNeither consent to the Privacy notice in force nor the absence of a block is asked: a Blocked Member\nand one on an older consent remove too.\n\nThe Comment was removed, or this Member removed it a moment before, as when the button is pressed\ntwice: `Location` is the thread of the Post that `post` names, in its default order, on the page that\n`page` names, or the last one when it has fewer by now, at `#comentarios`, with an `aviso` of\n`ProblemPageNotice` or of `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of\n`OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page\nthat `page` names or the last one; and on its first page when the Member sees no such Post, as when\nsomebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread\nwould send them on to accept the one in force.\n\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit. No Comment this Member posted has the number, as when someone else posted it, whoever posted the\nPost included, or it was removed long enough ago that its record no longer names them:\n`/comentarios/<number>`, which renders the `404` page. Nothing changes on either.",
         "operationId": "removeComment",
         "parameters": [
           {
@@ -558,6 +558,188 @@
         "responses": {
           "303": {
             "description": "The Report was received and `Location` is the Comment in its thread, with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Comment has the number and `Location` is `/comentarios/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/comments/{number}/vote": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,\nthen the browser is sent back to it.",
+        "description": "The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,\nnot a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and\nkeeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,\nand one that closes commenting leaves voting open.\n\nCast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in\nthe order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or\n`/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the\nfirst. The page of a Reply is that of the Comment it hangs under.\n\nThe checks run in this order, and the first that fails answers; nothing changes on any refusal.\nNobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to\nit, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy\nnotice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,\nwith the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the\nnumber, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:\n`/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view\nunder a Hidden or a removed Comment is one anyone can read.",
+        "operationId": "castCommentVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentVoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was cast, or already was, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Comment could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/comments/{number}/vote/withdraw": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to\nit.",
+        "description": "It answers as casting one does, from the same checks in the same order, with the same `orden` and the\nsame addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and\nonly the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.",
+        "operationId": "withdrawCommentVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Comment's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentVoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was withdrawn, or there was none, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1372,7 +1554,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page\nthat confirms removing it from there: one under a Hidden Post somebody else posted is read here and\nnowhere else.",
+        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how\nmany Votes go with it, for the page that confirms removing it from there: one under a Hidden Post\nsomebody else posted is read here and nowhere else.",
         "operationId": "readOwnComment",
         "parameters": [
           {
@@ -1392,7 +1574,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OwnComment"
+                  "$ref": "#/components/schemas/OwnCommentToRemove"
                 }
               }
             }
@@ -2309,8 +2491,8 @@
         "tags": [
           "comments"
         ],
-        "summary": "One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20\nComments directly under it, each with every one of its Replies, oldest first too, with how many\npages there are and how many Comments, Replies included.",
-        "description": "Each says who posted it, with their Avatar, or nobody once they left the site, whether they\nare who posted the Problem, when it was written and last edited, and its text split into plain\ntext and links. A removed Comment with a Reply in view leaves a place that says so, and nothing\nelse of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it\nleaves a place that says it is not available while a Reply under it is in view, and nothing\notherwise. Either place takes one of the 20 for those who see it, so the pages are counted for\nthe person asking. The count of Comments is the same for everyone, with no Hidden one and no\nplace of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
+        "summary": "One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly\nunder it, each with every one of its Replies, with how many pages there are and how many\nComments, Replies included.",
+        "description": "They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;\nthe Replies under each read oldest first in both, and their Votes do not move it. The place of a\nremoved or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`\nnames the order read.\n\nEach says who posted it, with their Avatar, or nobody once they left the site, whether they are\nwho posted the Problem, when it was written and last edited, and its text split into plain text\nand links. Each says too how many Votes it holds, never who cast them, and whether the Member\nasking holds one; the count is null while the Comment or the Problem is Hidden. A removed\nComment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden\nComment is read by its own Member alone, marked as such; to anyone else it leaves a place that\nsays it is not available while a Reply under it is in view, and nothing otherwise. Either place\ntakes one of the 20 for those who see it, so the pages are counted for the person asking. The\ncount of Comments is the same for everyone, with no Hidden one and no place of a removed one.\n\nA page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last\none is. `commenting` says whether the Member asking may write now, and is null when nobody is\nlogged in: a consent to an older Privacy notice, then a block, then a cap of the whole site or the\nMember's daily one, with the wait. The cap by the minute is judged only when a Comment is sent. The thread of a Hidden Problem is read only\nby the logged-in Member who posted the Problem; to anyone else it answers the same `404` as a\nnumber no Problem has.",
         "operationId": "readProblemThread",
         "parameters": [
           {
@@ -2332,6 +2514,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "description": "The order of the thread; `votos` when left out, and for any value that names no order.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+              "enum": [
+                "votos",
+                "recientes"
+              ]
             }
           }
         ],
@@ -2389,7 +2585,7 @@
           "comments"
         ],
         "summary": "A logged-in Member writes a Comment directly under a Problem, which appears on the site at once,\nthen the browser is sent to it.",
-        "description": "The form at the end of the thread posts here, as a plain HTML form, so every answer but a\nmalformed or cross-site request, or a number that is not one, is a `303`. The text is stored\ntrimmed, with its line endings made `\\n` and runs of blank lines made one. How old the Problem is\ndoes not count.\n\nWritten, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,\nwith an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly\nunder this Problem in the last 10 minutes, as a form sent twice does: it leads to the first one,\nand nothing is stored. The one that fills a site-wide cap is also emailed to the Operator.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentar`. The Member's\nconsent is to an older Privacy notice: `/privacidad/aceptar`. The rest lead back to the form, the\npage of the thread that `page` names at `#comentar`, with an `error` of `ProblemPageError`, a code\nof `CommentCode`, and with the text sent after it as `text`: the Member is Blocked; the text is\nblank or over 2,000 characters; the Problem is Hidden and the Member posted it; they wrote the same\ntext directly under it before, whose number is `comentario`; or a cap is reached, the site-wide ones\nfirst, with the wait as `minutos` or `horas`. When the address would pass 28 KiB, the text is left\nout and it ends with `incompleto=1`. No Problem the Member sees has the number: whatever else is\nwrong with the form, `Location` is `/problemas/<number>`, which renders the `404` page.",
+        "description": "The form at the end of the thread posts here, as a plain HTML form, so every answer but a\nmalformed or cross-site request, or a number that is not one, is a `303`. The text is stored\ntrimmed, with its line endings made `\\n` and runs of blank lines made one. How old the Problem is\ndoes not count.\n\nEvery answer that leads to a page of the thread leads to one in the order `orden` names, whose\naddress carries `orden=recientes` when that is the order.\n\nWritten, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,\nwith an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly\nunder this Problem in the last 10 minutes, as a form sent twice does: it leads to the first one,\nand nothing is stored. The one that fills a site-wide cap is also emailed to the Operator.\n\nThe checks run in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>-comentar`. The Member's\nconsent is to an older Privacy notice: `/privacidad/aceptar`. The rest lead back to the form, the\npage of the thread that `page` names at `#comentar`, with an `error` of `ProblemPageError`, a code\nof `CommentCode`, and with the text sent after it as `text`: the Member is Blocked; the text is\nblank or over 2,000 characters; the Problem is Hidden and the Member posted it; they wrote the same\ntext directly under it before, whose number is `comentario`; or a cap is reached, the site-wide ones\nfirst, with the wait as `minutos` or `horas`. When the address would pass 28 KiB, the text is left\nout and it ends with `incompleto=1`. No Problem the Member sees has the number: whatever else is\nwrong with the form, `Location` is `/problemas/<number>`, which renders the `404` page.",
         "operationId": "writeProblemComment",
         "parameters": [
           {
@@ -4286,8 +4482,8 @@
         "tags": [
           "comments"
         ],
-        "summary": "One page of the Comments under a Solution, oldest first, for anyone, logged in or not.",
-        "description": "What it answers, how it is paged and what it leaves out are those of the thread of a Problem.\nThe thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;\nto anyone else it answers the same `404` as a number no Solution has.",
+        "summary": "One page of the Comments under a Solution, for anyone, logged in or not.",
+        "description": "What it answers, how it is ordered and paged and what it leaves out are those of the thread of\na Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the\nSolution; to anyone else it answers the same `404` as a number no Solution has.",
         "operationId": "readSolutionThread",
         "parameters": [
           {
@@ -4309,6 +4505,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "orden",
+            "in": "query",
+            "description": "The order of the thread; `votos` when left out, and for any value that names no order.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+              "enum": [
+                "votos",
+                "recientes"
+              ]
             }
           }
         ],
@@ -5232,6 +5442,8 @@
           "writtenAt",
           "editedAt",
           "hidden",
+          "votes",
+          "votedByMe",
           "text"
         ],
         "properties": {
@@ -5286,6 +5498,19 @@
             },
             "description": "Its text split into pieces, in order: put together they are the text exactly, its line\nbreaks included."
           },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in, and whenever `votes` is null."
+          },
+          "votes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,\nwhile it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.",
+            "minimum": 0
+          },
           "writtenAt": {
             "type": "string",
             "format": "date-time",
@@ -5295,7 +5520,7 @@
       },
       "CommentCode": {
         "type": "string",
-        "description": "Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was\nsent from comes back with its text. For a **Reply**, `responder` travels with the code: the number\nof the **Comment** whose form that is.",
+        "description": "Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the\norder of the checks, then a **Vote** on one. The form that writes comes back with its text. For\na **Reply**, `responder` travels with the code: the number of the **Comment** whose form that\nis.",
         "enum": [
           "comentario-bloqueado",
           "comentario-vacio",
@@ -5307,7 +5532,8 @@
           "limite-comentarios-sitio",
           "limite-comentarios-minuto",
           "limite-comentarios-primer-dia",
-          "limite-comentarios-diario"
+          "limite-comentarios-diario",
+          "voto-comentario-bloqueado"
         ]
       },
       "CommentEditForm": {
@@ -5335,6 +5561,10 @@
         "type": "object",
         "description": "What the form at the end of a thread posts, to write a **Comment** directly under its **Post**.",
         "properties": {
+          "orden": {
+            "type": "string",
+            "description": "The order the thread was being read in, which `page` is one of and the browser is sent back\nin: `recientes`, or `votos`, the default for any other value."
+          },
           "page": {
             "type": "string",
             "description": "The page of the thread the form is on, which a refusal leads back to. Anything but a number\nfrom 1 is the first, and one past the last is the last."
@@ -5366,6 +5596,16 @@
           "post": {
             "type": "string",
             "description": "The **Post** of that thread, `problem-<number>` or `solution-<number>`, or nothing for the list.\nIt only says where to go next: the number in the path is what is removed."
+          }
+        }
+      },
+      "CommentVoteForm": {
+        "type": "object",
+        "description": "What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one.",
+        "properties": {
+          "orden": {
+            "type": "string",
+            "description": "The order the thread was being read in, which the browser is sent back in: `recientes`, or\n`votos`, the default for any other value."
           }
         }
       },
@@ -5916,6 +6156,28 @@
           }
         ],
         "description": "The **Post** one of a **Member's** own **Comments** is under, which they see."
+      },
+      "OwnCommentToRemove": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OwnComment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "storedVotes"
+            ],
+            "properties": {
+              "storedVotes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "How many **Votes** are stored on it, from 0, which go when it is removed: while it or its\n**Post** is **Hidden** too.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "One of a **Member's** own **Comments**, as their list has it, with what the page that confirms\nremoving it says besides."
       },
       "OwnCommentsPageNotice": {
         "type": "string",
@@ -6778,7 +7040,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentCode",
-            "description": "A **Comment** was not written, which the form it was sent from says."
+            "description": "A **Comment** was not written, which the form it was sent from says, or a **Vote** on one was\nneither cast nor withdrawn, which the head of the thread says."
           }
         ],
         "description": "Why a form that leads to the page of a **Problem** was refused. The browser does not send the\nfragment, so every block of the page reads the same `error`: each has an enum of its own here."
@@ -7354,6 +7616,10 @@
         "type": "object",
         "description": "What the form under a **Comment** or a **Reply** posts, to write a **Reply**.",
         "properties": {
+          "orden": {
+            "type": "string",
+            "description": "The order that thread was being read in, which the browser is sent back in, read as that of\n`CommentForm`."
+          },
           "page": {
             "type": "string",
             "description": "The page of that thread the form is on, for the same case, read as that of `CommentForm`."
@@ -7452,18 +7718,28 @@
         "required": [
           "post",
           "page",
+          "storedVotes",
           "text"
         ],
         "properties": {
           "page": {
             "type": "integer",
             "format": "int64",
-            "description": "The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is\nthat of the **Comment** it hangs under. It can change, so it is worked out each time.",
+            "description": "The page of that **Post's** thread, in its default order, that holds it for the reader asking; a\n**Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.",
             "minimum": 1
           },
           "post": {
             "$ref": "#/components/schemas/CommentedPost",
             "description": "The **Post** it is under."
+          },
+          "storedVotes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many **Votes** are stored on it, from 0, which go when it is removed: while it or its\n**Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.",
+            "minimum": 0
           },
           "text": {
             "type": "array",
@@ -7716,7 +7992,7 @@
           },
           {
             "$ref": "#/components/schemas/CommentCode",
-            "description": "A **Comment** was not written, which the form it was sent from says."
+            "description": "A **Comment** was not written, which the form it was sent from says, or a **Vote** on one was\nneither cast nor withdrawn, which the head of the thread says."
           }
         ],
         "description": "Why a form that leads to the page of a **Solution** was refused. The browser does not send the\nfragment, so every block of the page reads the same `error`: each has an enum of its own here."
@@ -8172,11 +8448,20 @@
         ],
         "description": "A **Comment** directly under a **Post**, with its **Replies**."
       },
+      "ThreadOrder": {
+        "type": "string",
+        "description": "The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest\nfirst in either.",
+        "enum": [
+          "votos",
+          "recientes"
+        ]
+      },
       "ThreadPage": {
         "type": "object",
-        "description": "One page of the thread of a **Post**: the **Comments** under it, oldest first.",
+        "description": "One page of the thread of a **Post**: the **Comments** under it, in `order`.",
         "required": [
           "comments",
+          "order",
           "page",
           "totalPages",
           "commentCount",
@@ -8205,7 +8490,11 @@
             "items": {
               "$ref": "#/components/schemas/ThreadPlace"
             },
-            "description": "The **Comments** directly under the **Post** that this page holds, and the lines in the\nplace of one the person asking does not read, at most 20 in all, oldest first; empty when\nthe thread is, and past its last page."
+            "description": "The **Comments** directly under the **Post** that this page holds, and the lines in the\nplace of one the person asking does not read, at most 20 in all, in `order`; empty when\nthe thread is, and past its last page."
+          },
+          "order": {
+            "$ref": "#/components/schemas/ThreadOrder",
+            "description": "The order they are read in, whichever value asked for it."
           },
           "page": {
             "type": "integer",

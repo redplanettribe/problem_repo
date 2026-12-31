@@ -2,7 +2,8 @@
 //! site"; story 30), on a freshly migrated Postgres per test: they stay, posted by nobody, with
 //! the **Replies** under them, and the record of each one **Removed** forgets who posted it. With the
 //! box ticked, or `--remove-comments`, every one is **Removed** instead (stories 31 and 33), and a
-//! leave applied again after a restore does what the **Member** chose.
+//! leave applied again after a restore does what the **Member** chose. The **Votes** they cast on
+//! **Comments** go either way, and those of others stay on what stays (spec #516).
 //!
 //! The leave itself is in `leave.rs`.
 
@@ -21,10 +22,11 @@ use common::{
     LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, back_up, block_list_key,
     comment_hides, comment_records, count, hide_comment_by_command, hide_problem, hide_solution,
     insert_reply, leave_by_command, leave_by_the_form, leave_removing_comments,
-    leave_removing_comments_by_command, lock_comment, lock_post, logged_in_member, read_as,
-    remove_comment_as, remove_comment_by_command, restore, rows_in, stored_comments, thread_uri,
-    until_a_statement_waits, with_avatar_the_store_lacks, with_comment, with_comment_report,
-    with_problem, with_reply,
+    leave_removing_comments_by_command, lock_comment, lock_post, lock_votes_on_comment,
+    logged_in_member, read_as, remove_comment_as, remove_comment_by_command, restore, rows_in,
+    stored_comments, thread_uri, unlocked, until_a_statement_waits, vote_as, votes_on_comments,
+    with_avatar_the_store_lacks, with_comment, with_comment_report, with_problem, with_reply,
+    with_votes_on_comments,
 };
 
 const AVATAR: &str = "0123456789abcdef0123456789abcdef";
@@ -142,9 +144,51 @@ async fn a_hidden_one_stays_hidden_and_the_operators_command_does_what_the_butto
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn their_votes_on_comments_go_and_those_of_others_on_theirs_stay(pool: PgPool) {
+    let (ana, jose) = ana_and_jose_commented(&pool).await;
+    let hidden = with_comment(&pool, &jose, PROBLEM, "Compren aquí").await;
+    let rows = stored_comments(&pool).await.into_iter();
+    let every_one: Vec<_> = rows.map(|row| row.number).collect();
+    with_votes_on_comments(&pool, &[&ana, &jose], &every_one).await;
+    hide_comment_by_command(&pool, hidden).await.unwrap();
+
+    leave_by_the_form(&pool, &jose).await;
+
+    let anas = every_one.iter().map(|number| (*number, "Ana".to_owned()));
+    assert_eq!(votes_on_comments(&pool).await, anas.collect::<Vec<_>>());
+    assert_eq!(count(&pool, "comment_votes").await, 9);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_leave_takes_their_votes_on_comments_first_and_in_the_order_of_their_key(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    let first = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let second = with_comment(&pool, &ana, SOLUTION, "Dos").await;
+    // Cast the other way round, so that the order they are stored in is not that of their key.
+    with_votes_on_comments(&pool, &[&jose], &[second, first]).await;
+    vote_as(&pool, &jose, PROBLEM.number, "").await;
+    let mut held = pool.begin().await.unwrap();
+    lock_votes_on_comment(&mut held, first).await;
+
+    // The removal of a Post holds the first of them, then takes the next and the Votes on the Post.
+    tokio::join!(leave_by_the_form(&pool, &jose), async {
+        until_a_statement_waits(&pool).await;
+        assert_eq!(unlocked(&pool, "comment_votes").await, 1);
+        assert_eq!(unlocked(&pool, "votes").await, 1);
+        held.commit().await.unwrap();
+    });
+
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_leave_applied_again_after_a_restore_leaves_them_as_the_leave_did(pool: PgPool) {
-    const TABLES: [&str; 2] = ["comments", "removed_comments"];
-    let (_, jose) = ana_and_jose_commented(&pool).await;
+    const TABLES: [&str; 3] = ["comments", "comment_votes", "removed_comments"];
+    let (ana, jose) = ana_and_jose_commented(&pool).await;
+    let voted = with_comment(&pool, &jose, SOLUTION, "Gracias").await;
+    with_votes_on_comments(&pool, &[&ana, &jose], &[voted]).await;
     let removed = with_comment(&pool, &jose, PROBLEM, "Otro").await;
     remove_comment_as(&pool, &jose, removed).await.unwrap();
     let backup = back_up(&pool).await;
@@ -200,7 +244,8 @@ async fn a_leave_takes_the_problems_they_commented_under_before_the_solutions(po
 
 // With the box ticked.
 
-/// Every state one of José's can be in, under Ana's two **Posts**, which are then **Hidden**.
+/// Every state one of José's can be in, under Ana's two **Posts**, which are then **Hidden**, each
+/// with a **Vote** of both.
 struct JosesComments {
     jose: LoggedIn,
     /// Every one of his that is there.
@@ -226,6 +271,7 @@ async fn joses_comments_in_every_state(pool: &PgPool) -> JosesComments {
             with_reply(pool, &jose, alone, "Seis").await,
         ];
         let hidden = with_comment(pool, &jose, post, "Compren aquí").await;
+        with_votes_on_comments(pool, &[&ana, &jose], &[hidden]).await;
         hide_comment_by_command(pool, hidden).await.unwrap();
         with_comment_report(pool, hidden).await;
         // Under Ana's Comment, which stays, and under a placeholder of hers, which goes with it.
@@ -234,6 +280,11 @@ async fn joses_comments_in_every_state(pool: &PgPool) -> JosesComments {
         let removed = with_comment(pool, &ana, post, "Nueve").await;
         let last_reply = with_reply(pool, &jose, removed, "Diez").await;
         remove_comment_as(pool, &ana, removed).await.unwrap();
+        let shown = [
+            answered, anas_reply, own_reply, alone, anas, under_anas, last_reply,
+        ];
+        with_votes_on_comments(pool, &[&ana, &jose], &shown).await;
+        with_votes_on_comments(pool, &[&ana, &jose], &own_replies).await;
         his.extend([answered, own_reply, alone]);
         his.extend(own_replies);
         his.extend([hidden, under_anas, last_reply]);
@@ -276,6 +327,12 @@ async fn assert_every_one_is_removed(pool: &PgPool, comments: &JosesComments) {
     let hidden = of_his.iter().filter(|record| record.hidden_at.is_some());
     assert_eq!(hidden.count(), 2);
     assert_eq!(count(pool, "reports").await, 0);
+    // Ana's on what stays, and none on a placeholder.
+    let with_a_text = comments.left.iter().filter(|(_, text)| text.is_some());
+    let voted: Vec<_> = with_a_text
+        .map(|(number, _)| (*number, "Ana".to_owned()))
+        .collect();
+    assert_eq!(votes_on_comments(pool).await, voted);
     assert_eq!(count(pool, "members").await, 1);
 }
 
@@ -313,7 +370,7 @@ async fn one_who_wrote_none_leaves_with_the_box_ticked_all_the_same(pool: PgPool
 async fn each_leave_is_listed_and_applied_again_after_a_restore_with_what_its_member_chose(
     pool: PgPool,
 ) {
-    const TABLES: [&str; 3] = ["comments", "removed_comments", "reports"];
+    const TABLES: [&str; 4] = ["comments", "comment_votes", "removed_comments", "reports"];
     let comments = joses_comments_in_every_state(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     let betos_problem = with_problem(&pool, &beto, NewProblem::titled("Otro")).await;
@@ -399,4 +456,27 @@ async fn a_reply_stored_as_its_comment_goes_with_a_leave_stays_under_a_placehold
     let stored = stored_comments(&pool).await.into_iter();
     let stored: Vec<_> = stored.map(|row| (row.number, row.text)).collect();
     assert_eq!(stored, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_leave_that_removes_them_takes_the_votes_in_the_order_of_their_key(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    let anas = with_comment(&pool, &ana, PROBLEM, "Uno").await;
+    let joses = with_comment(&pool, &jose, SOLUTION, "Dos").await;
+    with_votes_on_comments(&pool, &[&jose], &[anas]).await;
+    with_votes_on_comments(&pool, &[&ana], &[joses]).await;
+    let mut held = pool.begin().await.unwrap();
+    lock_votes_on_comment(&mut held, anas).await;
+
+    // Were Ana leaving too, she would take his on hers and then hers on his, as is done here: were
+    // his leave holding those on his own already, each would wait for the other.
+    tokio::join!(leave_removing_comments(&pool, &jose), async {
+        until_a_statement_waits(&pool).await;
+        lock_votes_on_comment(&mut held, joses).await;
+        held.commit().await.unwrap();
+    });
+
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "comment_votes").await, 0);
 }

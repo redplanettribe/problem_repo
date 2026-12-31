@@ -1,6 +1,7 @@
-//! What the routes that cast and withdraw a **Vote** share, on a **Problem** and on a
-//! **Solution** (ADR 0027): the two actions, the pill a **Member** pressed, and what each answer
-//! of a use case becomes. Which use case runs, over which rows, is each feature's own.
+//! What the routes that cast and withdraw a **Vote** share (ADR 0027). The two actions are for
+//! those on a **Comment** too; `PillPressed`, the pill of a post and what each answer of a use
+//! case becomes, is for those on a **Problem** and on a **Solution** alone. Which use case runs,
+//! over which rows, is each feature's own.
 
 use axum::response::Response;
 use domain::members::Member;
@@ -77,7 +78,7 @@ impl PillPressed {
                 tracing::info!(member_id = %self.member.id(), "a Blocked Member's Vote was refused");
                 self.blocked(visible_title).await
             }
-            Err(VoteError::NoPost) => Ok(vote_outcome::no_post(post)),
+            Err(VoteError::NotFound) => Ok(vote_outcome::no_post(post)),
             Err(VoteError::NoMember) => Ok(site_pages::log_in_to_return_to(post)),
             Err(VoteError::Repository(error)) => Err(error.into()),
         }

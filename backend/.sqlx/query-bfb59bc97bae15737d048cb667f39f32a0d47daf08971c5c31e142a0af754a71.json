@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO comment_votes (comment_id, member_id, cast_at) VALUES ($1, $2, $3)\n                 ON CONFLICT (comment_id, member_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfb59bc97bae15737d048cb667f39f32a0d47daf08971c5c31e142a0af754a71"
+}

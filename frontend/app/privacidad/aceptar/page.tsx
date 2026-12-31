@@ -16,7 +16,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 // The day of the last material change to the Privacy notice: the one that bumped the consent
 // version the API holds. It is rewritten with each bump, together with `change` in the message
 // catalogue, which says what changed (CONTRIBUTING.md, "Changing the Privacy notice"). A change
-// that only fixes wording moves neither.
+// that only fixes wording never moves the day, and rewrites `change` only when something it says is
+// still to come has arrived.
 const CHANGED_ON = "2026-12-29";
 
 const ERRORS = {

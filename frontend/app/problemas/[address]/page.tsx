@@ -163,7 +163,7 @@ export default async function ProblemPage({
   const post = { kind: "problem", ...problem } as const;
   const [problemSolutions, thread] = await Promise.all([
     readProblemSolutions(problem.number),
-    threadAt(post, query.pagina),
+    threadAt(post, query),
   ]);
   // Hidden or Removed since it was read a moment ago.
   if (!problemSolutions) notFound();
@@ -193,7 +193,7 @@ export default async function ProblemPage({
   // leads to the login page, which then lands on this Problem; logging in casts nothing.
   const pill = (
     <VotePill
-      post="Problem"
+      kind="Problem"
       on={problem}
       loggedIn={member !== null}
       loginPath={logInToProblemPath(problem.number)}

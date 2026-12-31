@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT comments.id, comments.number, comments.replies_to,\n            (SELECT username FROM members\n              WHERE members.id = comments.posted_by AND seen.readable) AS \"posted_by?\",\n            (SELECT avatar_key FROM members\n              WHERE members.id = comments.posted_by AND seen.readable) AS \"avatar_key?\",\n            COALESCE(comments.posted_by = $1, false) AS \"posted_by_reader!\",\n            CASE WHEN seen.readable THEN comments.written_at END AS written_at,\n            CASE WHEN seen.readable THEN comments.edited_at END AS edited_at,\n            CASE WHEN seen.readable THEN comments.text END AS text,\n            comments.hidden_at IS NOT NULL AS \"hidden!\",\n            CASE WHEN NOT $3 THEN seen.votes END AS votes,\n            EXISTS (SELECT 1 FROM comment_votes\n                     WHERE comment_id = comments.id AND member_id = $1) AS \"voted_by_reader!\",\n            (SELECT count(*) FROM comments AS reply WHERE reply.replies_to = comments.id)\n                AS \"stored_replies!\" FROM comments\n                    CROSS JOIN LATERAL (\n                        SELECT comments.text IS NOT NULL\n                               AND (comments.hidden_at IS NULL\n                                    OR COALESCE(comments.posted_by = $1, false)) AS readable,\n                               CASE WHEN comments.text IS NOT NULL AND comments.hidden_at IS NULL\n                                    THEN (SELECT count(*) FROM comment_votes\n                                           WHERE comment_id = comments.id) END AS votes\n                    ) AS seen\n                    WHERE (seen.readable\n                           OR EXISTS (SELECT 1 FROM comments AS reply\n                                      WHERE reply.replies_to = comments.id\n                                        AND (reply.hidden_at IS NULL OR reply.posted_by = $1))) AND (comments.id = ANY($2) OR comments.replies_to = ANY($2))\n         ORDER BY comments.number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "replies_to",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "comments",
+            "name": "replies_to"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "posted_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "avatar_key?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "posted_by_reader!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "written_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "edited_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "text",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "votes",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "voted_by_reader!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "stored_replies!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d2f39e7667e85f5f5e7a8502bd2467e373d6a1575c3d66c90db3dde953e5c2d4"
+}

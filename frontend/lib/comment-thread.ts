@@ -7,10 +7,12 @@ import {
   commentInThreadPath,
   commentPath,
   commentRemovalFormPath,
+  DEFAULT_THREAD_ORDER,
   logInToReplyPath,
   readComment,
   readThread,
   type SingleComment,
+  type ThreadOrder,
   type ThreadPage,
   threadPath,
 } from "@/lib/api/comments";
@@ -21,25 +23,33 @@ import { pageNumber } from "@/lib/page-number";
 import { postNumberIn, publicNumberIn } from "@/lib/post-number";
 import { problemAt } from "@/lib/problem-address";
 import { solutionAt } from "@/lib/solution-address";
+import type { Query } from "@/lib/typed-in-query";
+
+// The order an `orden` in the query names: newest first for `recientes`, and the default for any other.
+function threadOrderOf(orden: Query[string]): ThreadOrder {
+  return orden === "recientes" ? orden : DEFAULT_THREAD_ORDER;
+}
 
 /**
- * The page of the thread of `post` that a `pagina` in the query names, or the 404 page when it is
- * no page number, as in the lists.
+ * The page of the thread of `post` that `query` names, a `pagina` in the order of its `orden`, or the
+ * 404 page when it is no page number, as in the lists.
  *
- * A page past the last leads to the last one instead of the 404 page, since a removal can shorten
- * a thread under a link somebody kept. That redirect names no fragment, so a browser keeps the
- * one it had, which finds its Comment again when it moved to the last page. Both are thrown before
- * anything renders, so they are the response's real status.
+ * A page past the last leads to the last one in the same order instead of the 404 page, since a
+ * removal can shorten a thread under a link somebody kept. That redirect names no fragment, so a
+ * browser keeps the one it had, which finds its Comment again when it moved to the last page. Both are
+ * thrown before anything renders, so they are the response's real status.
  */
 export async function threadAt(
   post: CommentedPost,
-  pagina: string | string[] | undefined,
+  query: Query,
 ): Promise<ThreadPage> {
-  const page = pageNumber(pagina);
-  const thread = await readThread(post, page);
+  const page = pageNumber(query.pagina);
+  const thread = await readThread(post, page, threadOrderOf(query.orden));
   // Hidden or Removed since its Post was read a moment ago.
   if (!thread) notFound();
-  if (page > thread.totalPages) redirect(threadPath(post, thread.totalPages));
+  if (page > thread.totalPages) {
+    redirect(threadPath(post, thread.totalPages, thread.order));
+  }
   return thread;
 }
 
@@ -124,6 +134,8 @@ type CommentShown = {
   comment: Comment;
   /** How many Replies the person asking reads under it; a Reply has none. */
   replyCount: number;
+  /** How many Votes are stored on it, which only its own Member is told: null to anyone else. */
+  storedVotes: number | null;
   /** Whether the person asking may write, as the thread says it. */
   commenting: ThreadPage["commenting"];
 };
@@ -139,7 +151,7 @@ async function commentShownAt(
   commentSegment: string,
   pathOf: (post: CommentedPost, number: number) => string,
 ): Promise<CommentShown> {
-  const { post, page, number } = await commentAt(
+  const { post, page, number, storedVotes } = await commentAt(
     kind,
     postSegment,
     commentSegment,
@@ -166,6 +178,7 @@ async function commentShownAt(
     page,
     comment,
     replyCount: directlyUnderThePost ? place.replies.length : 0,
+    storedVotes,
     commenting: thread.commenting,
   };
 }
@@ -246,11 +259,11 @@ export const editableCommentAt = cache(
   },
 );
 
-/** A Comment of the Member asking, and how many Replies stay when it is removed. */
+/** A Comment of the Member asking, and how many Replies stay and Votes go when it is removed. */
 export type RemovableComment = Pick<
   CommentShown,
   "post" | "page" | "comment" | "replyCount"
->;
+> & { storedVotes: number };
 
 /**
  * The Comment that a confirmation page is for, at its address followed by /eliminar; read once per
@@ -269,12 +282,14 @@ export const removableCommentAt = cache(
     postSegment: string,
     commentSegment: string,
   ): Promise<RemovableComment> => {
-    const [{ post, page, comment, replyCount }, member] = await Promise.all([
+    const [shown, member] = await Promise.all([
       commentShownAt(kind, postSegment, commentSegment, commentRemovalFormPath),
       currentMember(),
     ]);
+    const { post, page, comment, replyCount, storedVotes } = shown;
     if (!member) redirect(logInToReplyPath(post, comment.number));
-    if (!comment.postedByMe) notFound();
-    return { post, page, comment, replyCount };
+    // The API tells its own Member the count, unless it was removed meanwhile.
+    if (!comment.postedByMe || storedVotes === null) notFound();
+    return { post, page, comment, replyCount, storedVotes };
   },
 );

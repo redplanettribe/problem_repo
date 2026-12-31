@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use super::ports::{NamedSolution, SolutionVoteRepository};
 use crate::members::application::MemberRepository;
-use crate::problems::application::{VoteError, VoteRequest, may_vote, voted_post};
+use crate::problems::application::{VoteError, VoteRequest, may_vote, voted};
 
 /// A **Member** withdraws their **Vote** on a **Solution** at `now`, and answers the
 /// **Solution**. A **Member** who holds none is answered the same. Only the Member's own
@@ -23,7 +23,7 @@ pub async fn withdraw_vote<M: MemberRepository, V: SolutionVoteRepository>(
 ) -> Result<NamedSolution, VoteError> {
     may_vote(members, request, now).await?;
     let voting = votes.withdraw(request.number, request.member.id()).await?;
-    voted_post(voting)
+    voted(voting)
 }
 
 #[cfg(test)]
@@ -98,8 +98,8 @@ mod tests {
         let by_another = withdraw(&site(), &solutions, request(&ana, 1));
         let by_its_poster = withdraw(&site(), &solutions, request(&beto, 1));
 
-        assert_eq!(by_another, Err(VoteError::NoPost));
-        assert_eq!(by_its_poster, Err(VoteError::NoPost));
+        assert_eq!(by_another, Err(VoteError::NotFound));
+        assert_eq!(by_its_poster, Err(VoteError::NotFound));
         assert_eq!(solutions.votes().len(), 2);
     }
 

@@ -20,9 +20,10 @@ use sqlx::PgPool;
 use common::{
     LoggedIn, NewProblem, PROBLEM, SOLUTION, ana_and_two_posts, block, block_hiding_posts,
     comment_hides, hide_problem, hides, lock_comment, lock_post, logged_in_member, read_as,
-    refuse_comment_hides, remove_comment_by_command, thread_uri,
+    refuse_comment_hides, remove_comment_by_command, thread_uri, unhide_comment_by_command,
     unhide_comment_with_replies_by_command, until_a_statement_waits, until_statements_wait,
-    with_comment, with_problem, with_reply, write_comment_as,
+    votes_on_comments, with_comment, with_problem, with_reply, with_votes_on_comments,
+    write_comment_as,
 };
 
 /// What the block answers when it hid `comments` **Comments** and no **Post**.
@@ -211,6 +212,28 @@ async fn neither_unblocking_nor_showing_the_comment_above_shows_what_the_block_h
         .await
         .unwrap();
     assert_eq!(hidden(&pool).await, [reply]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn what_the_block_hides_keeps_its_votes_and_has_them_once_shown_again(pool: PgPool) {
+    let ana = ana_and_two_posts(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    let comment = with_comment(&pool, &jose, PROBLEM, "Uno").await;
+    let reply = with_reply(&pool, &jose, comment, "Dos").await;
+    // Those the Blocked Member cast stay too.
+    with_votes_on_comments(&pool, &[&ana, &jose], &[comment, reply]).await;
+    let cast = votes_on_comments(&pool).await;
+
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
+    assert_eq!(hidden(&pool).await, [comment, reply]);
+    assert_eq!(votes_on_comments(&pool).await, cast);
+
+    for number in [comment, reply] {
+        unhide_comment_by_command(&pool, number).await.unwrap();
+    }
+    assert_eq!(votes_on_comments(&pool).await, cast);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

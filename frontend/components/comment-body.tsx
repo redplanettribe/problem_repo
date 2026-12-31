@@ -9,21 +9,25 @@ import {
   type CommentedPost,
   commentInThreadPath,
   type TextPiece,
+  type ThreadOrder,
 } from "@/lib/api/comments";
 import { publicPagePath } from "@/lib/api/problems";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
 /**
- * A Comment or a Reply, which read the same, in its thread, on page `page`, or on a page about it: who
- * wrote it and when, and its text; and to its own Member, who alone is sent one, that it is Hidden.
+ * A Comment or a Reply, which read the same, in its thread, on page `page` of it in `order`, or on a
+ * page about it, which names no order: who wrote it and when, and its text; and to its own Member, who
+ * alone is sent one, that it is Hidden.
  */
 export async function CommentBody({
   post,
   page,
+  order,
   comment,
 }: {
   post: CommentedPost;
   page: number;
+  order?: ThreadOrder;
   comment: Comment;
 }) {
   const [t, format] = await Promise.all([
@@ -58,7 +62,7 @@ export async function CommentBody({
         )}
         {/* A plain link: following a next/link to a fragment leaves `:target` as it was, so the
             Comment would not be outlined. */}
-        <a href={commentInThreadPath(post, page, number)}>
+        <a href={commentInThreadPath(post, page, number, order)}>
           <time dateTime={writtenAt}>{dateOf(writtenAt)}</time>
         </a>
         {editedAt !== null && (

@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use super::ports::{NamedSolution, SolutionVoteRepository};
 use crate::members::application::MemberRepository;
-use crate::problems::application::{VoteError, VoteRequest, may_vote, voted_post};
+use crate::problems::application::{VoteError, VoteRequest, may_vote, voted};
 
 /// A **Member** casts a **Vote** on a **Solution** at `now`, that it deserves to be used
 /// (ADR 0027), and answers the **Solution**. The rules are those of a **Vote** on a **Problem**:
@@ -25,7 +25,7 @@ pub async fn cast_vote<M: MemberRepository, V: SolutionVoteRepository>(
 ) -> Result<NamedSolution, VoteError> {
     may_vote(members, request, now).await?;
     let voting = votes.cast(request.number, request.member.id(), now).await?;
-    voted_post(voting)
+    voted(voting)
 }
 
 #[cfg(test)]
@@ -109,9 +109,9 @@ mod tests {
         let by_its_poster = cast(&site(), &solutions, request(&beto, 1));
         let of_no_solution = cast(&site(), &solutions, request(&ana, 2));
 
-        assert_eq!(by_another, Err(VoteError::NoPost));
-        assert_eq!(by_its_poster, Err(VoteError::NoPost));
-        assert_eq!(of_no_solution, Err(VoteError::NoPost));
+        assert_eq!(by_another, Err(VoteError::NotFound));
+        assert_eq!(by_its_poster, Err(VoteError::NotFound));
+        assert_eq!(of_no_solution, Err(VoteError::NotFound));
         assert_eq!(solutions.votes(), []);
     }
 

@@ -144,7 +144,7 @@ export default async function SolutionPage({
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, solution.postedByMe);
   const post = { kind: "solution", ...solution } as const;
-  const thread = await threadAt(post, query.pagina);
+  const thread = await threadAt(post, query);
   const { error } = query;
   const { repository, whereToUse, editedAt } = solution;
   const notice = readOutcome(NOTICES, query.aviso).copy;
@@ -198,7 +198,7 @@ export default async function SolutionPage({
           {/* Pressed here, the pill sends no `desde`, so the API answers back on this page. */}
           {!solution.hidden && (
             <VotePill
-              post="Solution"
+              kind="Solution"
               on={solution}
               loggedIn={member !== null}
               loginPath={logInToSolutionPath(solution.number)}

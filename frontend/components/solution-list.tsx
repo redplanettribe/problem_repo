@@ -58,7 +58,7 @@ export async function SolutionList({
               </Heading>
               {!solution.hidden && (
                 <VotePill
-                  post="Solution"
+                  kind="Solution"
                   on={solution}
                   loggedIn={loggedIn}
                   from={from}

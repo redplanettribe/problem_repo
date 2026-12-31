@@ -2,6 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
+use domain::comments::ThreadOrder;
 use domain::comments::application::{self, CommentingState, SentTo};
 use domain::members::Member;
 use domain::problems::{PostId, PostNumber};
@@ -15,19 +16,22 @@ use super::outcome_codes::{CommentEditPageError, OwnCommentsPageNotice};
 use super::own_comments;
 use super::removing;
 use super::requests::{
-    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, ReplyForm,
+    CommentEditForm, CommentForm, CommentPageParams, CommentRemovalForm, CommentVoteForm,
+    ReplyForm, ThreadOrderParams,
 };
 use super::responses::{
-    CommentedPostResponse, OwnCommentResponse, SingleCommentResponse, ThreadPageResponse,
+    CommentedPostResponse, OwnCommentResponse, OwnCommentToRemoveResponse, SingleCommentResponse,
+    ThreadPageResponse,
 };
 use super::seen_comment::comment_seen_by;
+use super::voting;
 use super::writing::{self, SentForm};
 use crate::app::AppState;
 use crate::comments::infrastructure::{self, PgCommentRepository};
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
-use crate::problems::{self, post_number};
+use crate::problems::{self, VoteAction, post_number};
 use crate::solutions;
 
 /// How many **Comments** directly under a **Post** a page of its thread holds, each with every
@@ -55,15 +59,17 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(solution_thread, write_solution_comment))
 }
 
-/// The routes of one **Comment**, which read it, answer it, edit it and remove it, relative to where
-/// `app` nests the Comments' own routes: its number is unique across the site, so it names no **Post**
-/// (ADR 0029).
+/// The routes of one **Comment**, which read it, answer it, edit it, remove it, and cast and
+/// withdraw a **Vote** on it, relative to where `app` nests the Comments' own routes: its number is
+/// unique across the site, so it names no **Post** (ADR 0029).
 pub fn comment_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(OutcomeCodes::openapi())
         .routes(routes!(read_comment))
         .routes(routes!(write_reply))
         .routes(routes!(edit_comment))
         .routes(routes!(remove_comment))
+        .routes(routes!(cast_comment_vote))
+        .routes(routes!(withdraw_comment_vote))
 }
 
 /// The routes a **Member** reads their own **Comments** by, relative to where `app` nests those of the
@@ -74,18 +80,24 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read_own_comment))
 }
 
-/// One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
-/// Comments directly under it, each with every one of its Replies, oldest first too, with how many
-/// pages there are and how many Comments, Replies included.
+/// One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly
+/// under it, each with every one of its Replies, with how many pages there are and how many
+/// Comments, Replies included.
 ///
-/// Each says who posted it, with their Avatar, or nobody once they left the site, whether they
-/// are who posted the Problem, when it was written and last edited, and its text split into plain
-/// text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-/// else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
-/// leaves a place that says it is not available while a Reply under it is in view, and nothing
-/// otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
-/// the person asking. The count of Comments is the same for everyone, with no Hidden one and no
-/// place of a removed one.
+/// They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;
+/// the Replies under each read oldest first in both, and their Votes do not move it. The place of a
+/// removed or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`
+/// names the order read.
+///
+/// Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
+/// who posted the Problem, when it was written and last edited, and its text split into plain text
+/// and links. Each says too how many Votes it holds, never who cast them, and whether the Member
+/// asking holds one; the count is null while the Comment or the Problem is Hidden. A removed
+/// Comment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden
+/// Comment is read by its own Member alone, marked as such; to anyone else it leaves a place that
+/// says it is not available while a Reply under it is in view, and nothing otherwise. Either place
+/// takes one of the 20 for those who see it, so the pages are counted for the person asking. The
+/// count of Comments is the same for everyone, with no Hidden one and no place of a removed one.
 ///
 /// A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
 /// one is. `commenting` says whether the Member asking may write now, and is null when nobody is
@@ -102,6 +114,7 @@ pub fn own_comment_routes() -> OpenApiRouter<AppState> {
     params(
         ("number" = i64, Path, description = "The Problem's public number, from 1"),
         CommentPageParams,
+        ThreadOrderParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -131,32 +144,31 @@ async fn problem_thread(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<CommentPageParams>, QueryRejection>,
+    order: Result<Query<ThreadOrderParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let page = page_asked_for(params)?;
+    let Query(order) = order?;
     let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    let post = PostId::problem(problem.id);
-    thread(
-        &state,
-        post,
-        problem.posted_by.as_deref(),
-        member.as_ref(),
-        page,
-    )
-    .await
+    let post = ReadPost {
+        id: PostId::problem(problem.id),
+        posted_by: problem.posted_by.as_deref(),
+        hidden: problem.hidden,
+    };
+    thread(&state, &post, member.as_ref(), page, order.into()).await
 }
 
-/// One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
+/// One page of the Comments under a Solution, for anyone, logged in or not.
 ///
-/// What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
-/// The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
-/// to anyone else it answers the same `404` as a number no Solution has.
+/// What it answers, how it is ordered and paged and what it leaves out are those of the thread of
+/// a Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the
+/// Solution; to anyone else it answers the same `404` as a number no Solution has.
 #[utoipa::path(
     get,
     path = "/{number}/comments",
@@ -166,6 +178,7 @@ async fn problem_thread(
     params(
         ("number" = i64, Path, description = "The Solution's public number, from 1"),
         CommentPageParams,
+        ThreadOrderParams,
     ),
     responses(
         (status = OK, description = "The page of the thread", body = ThreadPageResponse),
@@ -195,30 +208,30 @@ async fn solution_thread(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<CommentPageParams>, QueryRejection>,
+    order: Result<Query<ThreadOrderParams>, QueryRejection>,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoSolution)?;
     let page = page_asked_for(params)?;
+    let Query(order) = order?;
     let reader = member.as_ref().map(|CurrentMember(member)| member.id());
     let solution = solutions::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoSolution)?;
-    let post = PostId::solution(solution.id);
-    thread(
-        &state,
-        post,
-        solution.posted_by.as_deref(),
-        member.as_ref(),
-        page,
-    )
-    .await
+    let post = ReadPost {
+        id: PostId::solution(solution.id),
+        posted_by: solution.posted_by.as_deref(),
+        hidden: solution.hidden,
+    };
+    thread(&state, &post, member.as_ref(), page, order.into()).await
 }
 
 /// One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-/// that Post's thread that holds it for the person asking, and its text split into plain text and
-/// links.
+/// that Post's thread, in its default order, that holds it for the person asking, its text split into
+/// plain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they
+/// remove it.
 ///
 /// A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
 /// `404`, and the same `404` answers for a removed Comment, though its place may stand in the
@@ -261,9 +274,16 @@ async fn read_comment(
     let seen = comment_seen_by(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoComment)?;
-    let page = seen.page_for(&state.pool, reader).await?;
+    let page = seen
+        .page_for(&state.pool, reader, ThreadOrder::default())
+        .await?;
+    let stored_votes = match reader {
+        Some(reader) => infrastructure::stored_votes_on_own(&state.pool, reader, number).await?,
+        None => None,
+    };
     let post = CommentedPostResponse::new(seen.comment.post, &seen.post_title);
-    Ok(Json(SingleCommentResponse::new(&seen.comment, post, page)))
+    let comment = SingleCommentResponse::new(&seen.comment, post, page, stored_votes);
+    Ok(Json(comment))
 }
 
 /// A logged-in Member writes a Comment directly under a Problem, which appears on the site at once,
@@ -273,6 +293,9 @@ async fn read_comment(
 /// malformed or cross-site request, or a number that is not one, is a `303`. The text is stored
 /// trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
 /// does not count.
+///
+/// Every answer that leads to a page of the thread leads to one in the order `orden` names, whose
+/// address carries `orden=recientes` when that is the order.
 ///
 /// Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
 /// with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
@@ -503,9 +526,9 @@ async fn write_reply(
 /// nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
 /// Member's other Comments.
 ///
-/// Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
-/// `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
-/// kind of its Post.
+/// Saved, or with nothing to change, `Location` is the page of the thread, in its default order, that
+/// holds the Comment, at `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of
+/// `SolutionPageNotice`, by the kind of its Post.
 ///
 /// The checks run in this order, and the first that fails answers; nothing is written on any refusal.
 /// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
@@ -591,9 +614,9 @@ async fn edit_comment(
 /// and one on an older consent remove too.
 ///
 /// The Comment was removed, or this Member removed it a moment before, as when the button is pressed
-/// twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
-/// last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
-/// `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+/// twice: `Location` is the thread of the Post that `post` names, in its default order, on the page that
+/// `page` names, or the last one when it has fewer by now, at `#comentarios`, with an `aviso` of
+/// `ProblemPageNotice` or of `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
 /// `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
 /// that `page` names or the last one; and on its first page when the Member sees no such Post, as when
 /// somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread
@@ -663,6 +686,137 @@ async fn remove_comment(
     removing::remove(&state.pool, &member, number, &form).await
 }
 
+/// A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,
+/// then the browser is sent back to it.
+///
+/// The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,
+/// not a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and
+/// keeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,
+/// and one that closes commenting leaves voting open.
+///
+/// Cast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in
+/// the order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or
+/// `/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the
+/// first. The page of a Reply is that of the Comment it hangs under.
+///
+/// The checks run in this order, and the first that fails answers; nothing changes on any refusal.
+/// Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+/// it, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy
+/// notice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,
+/// with the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the
+/// number, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:
+/// `/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view
+/// under a Hidden or a removed Comment is one anyone can read.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote",
+    tag = "comments",
+    operation_id = "castCommentVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentVoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was cast, or already was, and `Location` is the Comment's place \
+                           in the thread; or it was refused and `Location` is the login page, the \
+                           page that asks to accept the Privacy notice, the head of the thread \
+                           with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn cast_comment_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Cast, member, number, form).await
+}
+
+/// A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to
+/// it.
+///
+/// It answers as casting one does, from the same checks in the same order, with the same `orden` and the
+/// same addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and
+/// only the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote/withdraw",
+    tag = "comments",
+    operation_id = "withdrawCommentVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Comment's public number, from 1")),
+    request_body(content = CommentVoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was withdrawn, or there was none, and `Location` is the \
+                           Comment's place in the thread; or it was refused and `Location` is the \
+                           login page, the page that asks to accept the Privacy notice, the head \
+                           of the thread with an `error`, or the `404` page.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Comment could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn withdraw_comment_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Withdraw, member, number, form).await
+}
+
 /// One page of the Comments the logged-in Member wrote, under Posts of both kinds, Replies included,
 /// newest first, 20 to a page. Nobody else reads it.
 ///
@@ -709,9 +863,9 @@ async fn read_own_comments(
     Ok(Json(comments))
 }
 
-/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
-/// that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
-/// nowhere else.
+/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how
+/// many Votes go with it, for the page that confirms removing it from there: one under a Hidden Post
+/// somebody else posted is read here and nowhere else.
 #[utoipa::path(
     get,
     path = "/me/comments/{number}",
@@ -720,7 +874,7 @@ async fn read_own_comments(
     security(("sessionCookie" = [])),
     params(("number" = i64, Path, description = "The Comment's public number, from 1")),
     responses(
-        (status = OK, description = "The Comment", body = OwnCommentResponse),
+        (status = OK, description = "The Comment", body = OwnCommentToRemoveResponse),
         (
             status = UNAUTHORIZED,
             description = "Nobody is logged in",
@@ -746,7 +900,7 @@ async fn read_own_comment(
     State(state): State<AppState>,
     CurrentMember(member): CurrentMember,
     number: Result<Path<String>, PathRejection>,
-) -> Result<Json<OwnCommentResponse>, AppError> {
+) -> Result<Json<OwnCommentToRemoveResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| post_number(&number))
@@ -772,6 +926,26 @@ async fn write_under(
     writing::write(state, &member, &SentForm::at_the_end(post, &form)).await
 }
 
+/// What the two forms of the pill of a **Comment** share.
+async fn vote(
+    state: &AppState,
+    action: VoteAction,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<CommentVoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| post_number(&number))
+        .ok_or(AppError::NoComment)?;
+    // Nobody logged in is the first check, so it answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return writing::log_in_first(&state.pool, SentTo::Comment(number)).await;
+    };
+    let Form(form) = form?;
+    voting::vote(state, action, &member, number, &form).await
+}
+
 fn page_asked_for(
     params: Result<Query<CommentPageParams>, QueryRejection>,
 ) -> Result<PageRequest, AppError> {
@@ -779,13 +953,21 @@ fn page_asked_for(
     PageRequest::of_size(params.page, COMMENTS_PER_PAGE)
 }
 
-/// The page `page` of the thread of `post`, which `reader` sees and `post_posted_by` posted.
+/// What the read of a thread takes of its **Post**, of either kind, which the reader sees.
+struct ReadPost<'a> {
+    id: PostId,
+    /// The **Username** of the **Member** it was posted by; `None` once they left the site.
+    posted_by: Option<&'a str>,
+    hidden: bool,
+}
+
+/// The page `page` of the thread of `post`, which `reader` sees, in `order`.
 async fn thread(
     state: &AppState,
-    post: PostId,
-    post_posted_by: Option<&str>,
+    post: &ReadPost<'_>,
     reader: Option<&CurrentMember>,
     page: PageRequest,
+    order: ThreadOrder,
 ) -> Result<Json<ThreadPageResponse>, AppError> {
     let pool = &state.pool;
     let commenting = match reader {
@@ -794,13 +976,16 @@ async fn thread(
     };
     let reader = reader.map(|CurrentMember(member)| member.id());
     let (limit, offset) = (page.limit(), page.offset());
-    let comments = infrastructure::thread_page(pool, post, reader, limit, offset).await?;
-    let count = infrastructure::count_thread(pool, post, reader).await?;
+    let comments =
+        infrastructure::thread_page(pool, post.id, post.hidden, reader, order, limit, offset)
+            .await?;
+    let count = infrastructure::count_thread(pool, post.id, reader).await?;
     Ok(Json(ThreadPageResponse::new(
         page,
+        order,
         comments,
         &count,
-        post_posted_by,
+        post.posted_by,
         commenting,
     )))
 }

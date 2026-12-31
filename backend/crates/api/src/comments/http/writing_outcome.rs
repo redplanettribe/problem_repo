@@ -8,13 +8,14 @@
 //! from a bare number drops the query string.
 
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::comments::application::EarlierComment;
 use domain::members::{DestinationNumber, LoginDestination};
 use domain::problems::{CapReached, PostKind, PostNumber};
 
 use super::address::{
-    COMMENT_FORM, comment_fragment, comment_number_path, comment_path, reply_form_fragment,
-    thread_page_path,
+    COMMENT_FORM, comment_fragment, comment_number_path, comment_path, ordered_thread_page_path,
+    reply_form_fragment,
 };
 use super::outcome_codes::{CommentCode, CommentNoticeCode};
 use crate::http::redirect::{see_other, with_code, with_parameter};
@@ -29,12 +30,25 @@ pub struct ThreadPageAddress {
     pub post: PostNumber,
     /// The title of the **Problem** or the name of the **Solution**, which its slug is made from.
     pub post_title: String,
+    /// The order `page` is one of.
+    pub order: ThreadOrder,
     pub page: i64,
 }
 
 impl ThreadPageAddress {
-    fn path(&self) -> String {
-        thread_page_path(&post_path(self.post, &self.post_title), self.page)
+    /// The page, with no fragment.
+    pub fn path(&self) -> String {
+        let post_page = post_path(self.post, &self.post_title);
+        ordered_thread_page_path(&post_page, self.order, self.page)
+    }
+
+    /// The page, told why something sent from its thread was refused.
+    pub fn refusing(&self, code: CommentCode) -> String {
+        let path = self.path();
+        match self.post.kind {
+            PostKind::Problem => with_code(&path, ProblemPageError::Comment(code)),
+            PostKind::Solution => with_code(&path, SolutionPageError::Comment(code)),
+        }
     }
 
     /// The page, which says `notice` at the head of the thread.
@@ -122,11 +136,7 @@ pub fn refused(
     refusal: Refusal,
     text: &str,
 ) -> Response {
-    let path = page.path();
-    let address = match page.post.kind {
-        PostKind::Problem => with_code(&path, ProblemPageError::Comment(refusal.code)),
-        PostKind::Solution => with_code(&path, SolutionPageError::Comment(refusal.code)),
-    };
+    let address = page.refusing(refusal.code);
     let (answered, fragment) = match form {
         ThreadForm::AtTheEnd => (None, COMMENT_FORM.to_owned()),
         ThreadForm::Under(number) => (

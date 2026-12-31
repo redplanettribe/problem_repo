@@ -1,19 +1,22 @@
 //! **Comments** and **Replies**, stored by the adapter production writes one with, and what is
-//! stored of them, and of the removed ones. SQL that writes is left only for a hide under way, which
+//! stored of them, of the **Votes** on them and of the removed ones; and a thread as it is read. SQL that writes is left only for a hide under way, which
 //! the maintainer's command commits by itself.
 
 use api::{
     CONSENT_VERSION, CommentCommandError, CommentToHide, CommentToRemove, CommentToUnhide,
-    PgCommentRepository, PgMemberRepository, RecordingSender, SenderAdapter,
-    hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
+    PgCommentRepository, PgCommentVoteRepository, PgMemberRepository, RecordingSender,
+    SenderAdapter, hide_comment_by_number, remove_comment_by_number, unhide_comment_by_number,
 };
+use axum::http::StatusCode;
 use domain::comments::CommentText;
 use domain::comments::application::{
     CommentEditing, CommentRemoved, CommentRepository, CommentWritten, CommentingState, NewComment,
-    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, commenting_state,
-    remove_comment, write_comment,
+    RemoveCommentError, SentTo, WriteCommentError, WriteCommentRequest, cast_vote,
+    commenting_state, remove_comment, withdraw_vote, write_comment,
 };
+use domain::problems::application::{VoteError, VoteRequest};
 use domain::problems::{PostKind, PostNumber, Remover};
+use serde_json::Value;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -22,7 +25,7 @@ use super::posts::refuse_hides_in;
 use super::problems::caps_refusing_nothing;
 use super::{
     LoggedIn, NewProblem, NewSolution, OnTheSite, TestResponse, block_list_key, logged_in_member,
-    press, with_problem, with_solution,
+    press, read_as, with_problem, with_solution,
 };
 
 /// Where the thread of `post` is read.
@@ -108,6 +111,162 @@ pub async fn write_comment_telling(
     .await
 }
 
+/// What the use case of either action is asked when `member` votes on the **Comment** numbered
+/// `number`.
+const fn vote_request(member: &LoggedIn, number: i64) -> VoteRequest<'_> {
+    VoteRequest {
+        member: &member.member,
+        consent_version: CONSENT_VERSION,
+        number,
+    }
+}
+
+/// `member` casts a **Vote** on the **Comment** numbered `number`, now: the use case, over the
+/// adapters production uses, for a test about what it answers or one that arranges a **Vote**.
+pub async fn cast_vote_on_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<(), VoteError> {
+    cast_vote(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentVoteRepository::new(pool),
+        vote_request(member, number),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// `member` withdraws their **Vote** on the **Comment** numbered `number`, as
+/// [`cast_vote_on_comment_as`] casts one.
+pub async fn withdraw_vote_on_comment_as(
+    pool: &PgPool,
+    member: &LoggedIn,
+    number: i64,
+) -> Result<(), VoteError> {
+    withdraw_vote(
+        &PgMemberRepository::new(pool, &block_list_key()),
+        &PgCommentVoteRepository::new(pool),
+        vote_request(member, number),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+}
+
+/// Where the pill of the **Comment** numbered `number` posts to cast a **Vote**.
+pub fn comment_vote_uri(number: i64) -> String {
+    format!("/api/v1/comments/{number}/vote")
+}
+
+/// Where that pill posts to withdraw one.
+pub fn comment_vote_withdrawal_uri(number: i64) -> String {
+    format!("{}/withdraw", comment_vote_uri(number))
+}
+
+/// `member` presses the pill of the **Comment** numbered `number` to cast a **Vote**, with `body` as
+/// the form writes it, such as `orden=recientes`.
+pub async fn press_vote_on_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    press(on, &comment_vote_uri(number), body, Some(&member.cookie)).await
+}
+
+/// `member` presses it again to withdraw their **Vote**, with `body` as [`press_vote_on_comment_as`]
+/// takes it.
+pub async fn press_withdraw_vote_on_comment_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = comment_vote_withdrawal_uri(number);
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// Every **Vote** on a **Comment**: the number of that one and the **Username** of who holds it, in
+/// that order.
+pub async fn votes_on_comments(pool: &PgPool) -> Vec<(i64, String)> {
+    sqlx::query_as(
+        "SELECT number, username FROM comment_votes
+         JOIN comments ON comments.id = comment_id
+         JOIN members ON members.id = member_id
+         ORDER BY number, username",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// What `reader` (nobody when `None`) reads of the page `page` of the thread of `post`, in its
+/// default order.
+pub async fn thread_page_of(
+    pool: &PgPool,
+    post: PostNumber,
+    page: u32,
+    reader: Option<&LoggedIn>,
+) -> Value {
+    let uri = format!("{}?page={page}", thread_uri(post));
+    let response = read_as(pool, &uri, reader).await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body
+}
+
+/// The number of each **Comment** and **Reply** of `thread`, in the order they are read, with its count
+/// of **Votes**, null where none is told, and whether the reader holds one. The line in the place of a
+/// **Comment** has neither field, which reads as null and false.
+pub fn votes_in(thread: &Value) -> Vec<(i64, Option<i64>, bool)> {
+    let told = |comment: &Value| {
+        (
+            comment["number"].as_i64().unwrap(),
+            comment["votes"].as_i64(),
+            comment["votedByMe"] == true,
+        )
+    };
+    let places = thread["comments"].as_array().unwrap().iter();
+    places
+        .flat_map(|place| {
+            let replies = place["replies"].as_array().unwrap().iter();
+            std::iter::once(told(place)).chain(replies.map(told))
+        })
+        .collect()
+}
+
+/// Each of `voters` casts a **Vote** on each of the **Comments** `numbers`, in that order.
+pub async fn with_votes_on_comments(pool: &PgPool, voters: &[&LoggedIn], numbers: &[i64]) {
+    for number in numbers {
+        for voter in voters {
+            cast_vote_on_comment_as(pool, voter, *number)
+                .await
+                .unwrap_or_else(|refused| panic!("no Vote was cast on {number}: {refused}"));
+        }
+    }
+}
+
+/// The number of each **Comment**, or placeholder, that holds a **Vote**, by number.
+pub async fn voted_comments(pool: &PgPool) -> Vec<i64> {
+    let votes = votes_on_comments(pool).await.into_iter();
+    let mut numbers: Vec<_> = votes.map(|(number, _)| number).collect();
+    numbers.dedup();
+    numbers
+}
+
+/// Locks every **Vote** on the **Comment** numbered `number` on `transaction`, as whatever deletes
+/// them does, so that a test decides when what waits for them goes on.
+pub async fn lock_votes_on_comment(transaction: &mut PgConnection, number: i64) {
+    let locked = sqlx::query(
+        "SELECT FROM comment_votes
+         WHERE comment_id = (SELECT id FROM comments WHERE number = $1) FOR UPDATE",
+    )
+    .bind(number)
+    .execute(transaction)
+    .await
+    .unwrap();
+    assert_ne!(locked.rows_affected(), 0, "no Vote on {number}");
+}
+
 /// Whether `member` may write a **Comment** now, as the thread asks before it shows the form.
 pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> CommentingState {
     commenting_state(
@@ -127,6 +286,18 @@ pub async fn commenting_state_of(pool: &PgPool, member: &LoggedIn) -> Commenting
 /// test.
 pub async fn with_comment(pool: &PgPool, poster: &LoggedIn, post: PostNumber, text: &str) -> i64 {
     store(pool, poster, SentTo::Post(post), text, Duration::ZERO).await
+}
+
+/// Gives the **Comment** numbered `number` the number `to`, for a test that looks for one nothing else
+/// it reads holds by chance.
+pub async fn renumber_comment(pool: &PgPool, number: i64, to: i64) {
+    let renumbered = sqlx::query("UPDATE comments SET number = $1 WHERE number = $2")
+        .bind(to)
+        .bind(number)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(renumbered.rows_affected(), 1, "no Comment {number}");
 }
 
 /// Stores `count` **Comments** directly under `post`, written by `poster` `ago` before now, as

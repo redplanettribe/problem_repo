@@ -9,7 +9,7 @@ import {
 } from "@/components/comment-removal";
 import { OwnCommentByline } from "@/components/own-comment-byline";
 import {
-  type OwnComment,
+  type OwnCommentToRemove,
   ownCommentsPath,
   readOwnComment,
 } from "@/lib/api/comments";
@@ -23,13 +23,15 @@ type Props = PageProps<"/perfil/comentarios/[comment]/eliminar">;
 // logged in wrote, Hidden or not, whatever became of its Post, or the 404 page.
 //
 // The Member is read without asking for consent to the Privacy notice in force, as on the list.
-const ownCommentAt = cache(async (segment: string): Promise<OwnComment> => {
-  if (!(await currentMember())) redirect("/entrar");
-  const number = publicNumberIn(segment);
-  const comment = number === null ? null : await readOwnComment(number);
-  if (!comment) notFound();
-  return comment;
-});
+const ownCommentAt = cache(
+  async (segment: string): Promise<OwnCommentToRemove> => {
+    if (!(await currentMember())) redirect("/entrar");
+    const number = publicNumberIn(segment);
+    const comment = number === null ? null : await readOwnComment(number);
+    if (!comment) notFound();
+    return comment;
+  },
+);
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await ownCommentAt((await params).comment);
@@ -52,6 +54,7 @@ export default async function OwnCommentRemovalPage({
     <CommentRemovalConfirmation
       number={comment.number}
       replyCount={comment.replyCount}
+      storedVotes={comment.storedVotes}
       pressedFrom={<PageOfTheForm page={page} />}
       cancelHref={ownCommentsPath(page)}
     >

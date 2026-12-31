@@ -2,6 +2,7 @@
 //! where the browser goes next.
 
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::comments::application::{
     self, CommentEdited, EditCommentError, EditCommentRequest, SentTo,
 };
@@ -75,7 +76,8 @@ pub async fn edit(
 }
 
 /// To the **Comment** numbered `number`, on the page of the thread that holds it for `reader`, which
-/// says that it was edited.
+/// says that it was edited. It is in the default order: the edit page is reached by a link that
+/// carries none.
 async fn to_the_comment(
     pool: &PgPool,
     reader: MemberId,
@@ -85,7 +87,7 @@ async fn to_the_comment(
         // Removed since it was saved.
         return Ok(edit_outcome::no_comment(number));
     };
-    let page = page_that_holds(pool, reader, seen).await?;
+    let page = page_that_holds(pool, reader, seen, ThreadOrder::default()).await?;
     let notice = CommentNoticeCode::Edited;
     Ok(writing_outcome::at_the_comment(&page, number, notice))
 }

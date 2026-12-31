@@ -21,6 +21,17 @@ pub struct CommentReadModel {
     pub text: String,
     /// Whether it is **Hidden**, which only its own **Member** is shown.
     pub hidden: bool,
+    /// `None` while it or its **Post** is **Hidden**, when nobody is told them.
+    pub votes: Option<CommentVotesReadModel>,
+}
+
+/// The **Votes** on a **Comment** anyone can read.
+#[derive(Debug)]
+pub struct CommentVotesReadModel {
+    /// How many it holds, a **Blocked** **Member's** included, counted from their rows.
+    pub votes: i64,
+    /// Whether the reader holds one of them; false for nobody.
+    pub voted_by_reader: bool,
 }
 
 /// One place on a page of a thread, directly under the **Post**: a **Comment**, or the line in

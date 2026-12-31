@@ -33,8 +33,8 @@ pub enum RemoveCommentError {
 }
 
 /// `remover` erases the **Comment** numbered `number`, a **Reply** or not, at `now` (spec #480,
-/// "Removing"; ADR 0022): its text and its **Reports** go at once, and a record with no text is
-/// left, as [`CommentRemovalRecord::new`](crate::comments::CommentRemovalRecord::new) builds it.
+/// "Removing"; ADR 0022): its text, its **Votes** and its **Reports** go at once, and a record with
+/// no text is left, as [`CommentRemovalRecord::new`](crate::comments::CommentRemovalRecord::new) builds it.
 /// The **Replies** under it are other **Members'** words and stay, under a placeholder.
 ///
 /// The **Member** it is posted by removes it, **Hidden** or not, and under a **Hidden** **Post**
@@ -189,6 +189,41 @@ mod tests {
         // One for each Comment, and none more for the placeholder.
         let numbers: Vec<_> = records(&comments).iter().map(|record| record.0).collect();
         assert_eq!(numbers, [1, 2, 3]);
+    }
+
+    #[test]
+    fn the_votes_on_what_is_removed_go_in_each_way_and_those_on_the_rest_stay() {
+        // Ana's Comment with its two Replies, and one of Beto's, each with a Vote of both.
+        let voted = || {
+            let comments =
+                anas_comment_with_replies().with_comment_by(&beto(), PROBLEM, None, Shown);
+            (1..=4).fold(comments, |comments, number| {
+                comments
+                    .with_vote(number, &ana())
+                    .with_vote(number, &beto())
+            })
+        };
+        let voted_for = |comments: &InMemoryComments| {
+            let mut numbers: Vec<_> = comments.votes().iter().map(|vote| vote.0).collect();
+            numbers.dedup();
+            numbers
+        };
+
+        let by_its_member = voted();
+        remove_as(&by_its_member, 1, &ana()).unwrap();
+        assert_eq!(rows(&by_its_member)[0], (1, Placeholder));
+        assert_eq!(voted_for(&by_its_member), [2, 3, 4]);
+        remove_as(&by_its_member, 2, &beto()).unwrap();
+        assert_eq!(voted_for(&by_its_member), [3, 4]);
+
+        let by_a_maintainer = voted();
+        let maintainer = Remover::Maintainer(REASON);
+        block_on(remove_comment(&by_a_maintainer, 1, maintainer, NOW)).unwrap();
+        assert_eq!(voted_for(&by_a_maintainer), [2, 3, 4]);
+
+        let with_replies = voted();
+        block_on(remove_comment_with_replies(&with_replies, 1, REASON, NOW)).unwrap();
+        assert_eq!(voted_for(&with_replies), [4]);
     }
 
     #[test]

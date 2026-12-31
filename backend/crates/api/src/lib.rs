@@ -24,13 +24,14 @@ mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
-// The repository is for the tests that arrange a Comment, or ask its use cases without a page.
+// The repositories are for the tests that arrange a Comment or a Vote on one, or ask their use cases
+// without a page.
 pub use comments::{
     CommentCommandError, CommentRemovals, CommentToHide, CommentToRemove, CommentToUnhide,
-    PgCommentRepository, ReapplyCommentRemovalsError, UnreadableCommentCommand,
-    UnreadableCommentRemovals, comment_removals_since, hide_comment_by_number,
-    list_comment_removals, reapply_comment_removals, remove_comment_by_number,
-    unhide_comment_by_number,
+    PgCommentRepository, PgCommentVoteRepository, ReapplyCommentRemovalsError,
+    UnreadableCommentCommand, UnreadableCommentRemovals, comment_removals_since,
+    hide_comment_by_number, list_comment_removals, reapply_comment_removals,
+    remove_comment_by_number, unhide_comment_by_number,
 };
 // What `member leave` is told of the Comments, for `server`, which does not depend on `domain`.
 pub use domain::members::CommentsOnLeaving;

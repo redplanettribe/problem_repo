@@ -62,6 +62,11 @@
 # 1, and withdrawn; those an earlier run that failed left are forgotten when a run starts, since the
 # lists by Votes are read in the seed's order.
 #
+# Those on Comments are cast by the first Member on the Comment 1, the Reply 2 and the Comments 48 and
+# 29, which are on the second page of their thread most voted first and newest first, and withdrawn, and
+# are forgotten when a run starts in the same way, since a thread is read in the order of its Votes. A
+# Member logs in from the pill of the Reply 2.
+#
 # The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
 # check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.
 #
@@ -80,7 +85,9 @@
 # their first login and on a later one, and write nothing. The Comment 1 is Hidden for a moment with
 # `backend comment hide`, and vecina reads her own Hidden ones. The run's first Member writes theirs
 # on the Problem the run posts, and edits two, before they are Blocked, and those are removed from
-# the thread or with `backend comment remove` within the same checks. Three more are written in the
+# the thread or with `backend comment remove` within the same checks. A Comment and a Reply more are
+# written from the second page of the seed's Problem 4, newest first, and deleted in the same check, or
+# when a run starts if an earlier one failed within it. Three more are written in the
 # `prod-db` container for a moment, one for a read of the edit page under a Hidden Solution, one that
 # a Blocked Member may not edit and removes, and one under somebody else's Hidden Solution, which
 # they remove from the list of their own Comments. Before the block, their consent is moved back to an
@@ -197,6 +204,17 @@ restore_the_pairing
 
 run_sql "DELETE FROM solution_votes USING members
          WHERE member_id = members.id AND username LIKE 'e2e%'" "forgetting the Votes of earlier runs on Solutions"
+run_sql "DELETE FROM comment_votes USING members
+         WHERE member_id = members.id AND username LIKE 'e2e%'" "forgetting the Votes of earlier runs on Comments"
+
+# Deletes what the runs' Members wrote in the seed's long thread, on the Problem 4, whose pages the checks
+# read: at the end of the check that writes there, and here in case an earlier run failed within it.
+forget_long_thread_writing() {
+    run_sql "DELETE FROM comments USING problems, members
+             WHERE problem_id = problems.id AND problems.number = 4
+               AND comments.posted_by = members.id AND username LIKE 'e2e%'" "deleting the runs' Comments on the Problem 4"
+}
+forget_long_thread_writing
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
@@ -768,6 +786,8 @@ seeded_login="/entrar?destino=problema-${seeded}"
 check "logged out, both pills on a Problem's page link to ${seeded_login}"
 open_page "/problemas/${seeded}"
 seeded_page="${E2E_PAGE}"
+# Without its thread, whose pills lead each to its Comment.
+E2E_BODY="${E2E_BODY%%<section class=\"comment-thread\"*}"
 every_pill_links_to "${seeded_login}"
 [[ "${E2E_PILLS}" == 2 ]] || fail "${seeded_page} shows ${E2E_PILLS} pills, not 2"
 [[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${seeded_page}'s pill names no count"
@@ -974,7 +994,7 @@ expect_redirect() {
         fail "$1 answered ${E2E_STATUS} to \"${E2E_LOCATION}\", not $2 to $3"
 }
 
-# The numbers of the Comments directly under the Post on the page fetched last, on one line.
+# The numbers of the Comments on the page fetched last, each followed by its Replies, on one line.
 comments_shown() {
     grep -oE '<li id="comentario-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' | paste -sd ' ' -
 }
@@ -1025,6 +1045,57 @@ for shown in "/problemas/5 problema-5" "/soluciones/3 solucion-3" "${COMMENTED_P
 done
 open_page /problemas/11
 expect_full_thread
+pass
+
+# Narrows the page fetched last to what may be done with the Comment $1, whose pill comes first.
+look_within_comment_actions() {
+    look_within "<li id=\"comentario-$1\">" '</li>' "Comment $1"
+    look_within '<div class="comment-actions">' '</div>' "row of actions under the Comment $1"
+}
+
+# The order in which the page fetched last shows its thread, by its address, as its forms send it.
+order_read() {
+    if [[ "${E2E_PAGE}" == *[?\&]orden=recientes* ]]; then echo recientes; else echo votos; fi
+}
+
+# On the page fetched last, the pill of the Comment $1 opens the row of actions under it, and says what
+# pressing it does, $2, "Votar: merece leerse" or "Quitar mi voto", with the count $3. For a Member it is
+# a form of the button and one hidden field; with $4, a login destination, it is a link to log in.
+expect_comment_pill() {
+    local number="$1" destination="${4:-}" name body="${E2E_BODY}" class="vote-pill" route=vote pill
+    name="$2 ($(votes_of "$3"))"
+    if [[ "$2" == "Quitar mi voto" ]]; then
+        class+=" vote-pill-voted"
+        route+="/withdraw"
+    fi
+    if [[ -n "${destination}" ]]; then
+        pill="<a class=\"${class}\" aria-label=\"${name}\" title=\"${name}\" href=\"/entrar?destino=${destination}\">"
+    else
+        pill="<form class=\"vote-pill-form\" action=\"/api/v1/comments/${number}/${route}\" method=\"post\"><input type=\"hidden\" name=\"orden\" value=\"$(order_read)\"/><button type=\"submit\" class=\"${class}\" aria-label=\"${name}\" title=\"${name}\">"
+    fi
+    look_within_comment_actions "${number}"
+    expect_page "<div class=\"comment-actions\">${pill}<span aria-hidden=\"true\">▲</span> <!-- -->$3</" "pill \"${name}\" first under the Comment ${number}"
+    E2E_BODY="${body}"
+}
+
+# The page fetched last shows $1 pills of Comments, in either state.
+expect_comment_pills() {
+    local shown
+    shown="$({ grep -oE '<div class="comment-actions"><(form|a) class="vote-pill' <<<"${E2E_BODY}" || true; } | wc -l)"
+    [[ "${shown}" == "$1" ]] || fail "${E2E_PAGE} shows ${shown} pills of Comments, not $1"
+}
+
+check "logged out, the pill of each Comment and Reply is a link to log in and back to it, with its count, and no line in the place of one has a pill"
+for shown in "${COMMENTED_PROBLEM} problema-1 1:1 2:3 3:0 4:0 5:2 6:2 8:0 11:0 14:3" \
+    "${COMMENTED_SOLUTION} solucion-2 15:0 16:0 17:0 18:1 20:0 24:0"; do
+    read -r page code pills <<<"${shown}"
+    open_page "${page}"
+    for pill in ${pills}; do
+        expect_comment_pill "${pill%:*}" "Votar: merece leerse" "${pill#*:}" "${code}-comentario-${pill%:*}"
+    done
+    # The lines in the place of a removed and of a Hidden one have none, so there are no others.
+    expect_comment_pills "$(wc -w <<<"${pills}")"
+done
 pass
 
 check "nobody logged in is led from the list of a Member's own Comments, and from the page that removes one, to log in"
@@ -1139,6 +1210,50 @@ request GET "${long_thread}?pagina=0"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${long_thread}?pagina=0 answered ${E2E_STATUS}, not 404"
 pass
 
+# The head of the thread on the page fetched last, of the Post at $1, links to its two orders, the $2 one,
+# `votos` or `recientes`, being marked, and the thread shows the Comments $3 in that order.
+expect_thread_order() {
+    local votes=' aria-current="page"' newest=""
+    [[ "$2" == votos ]] || { votes="" newest=' aria-current="page"'; }
+    expect_page "</h2><nav class=\"list-order\" aria-label=\"Orden de los comentarios\"><a${votes} href=\"$1#comentarios\">Más votados</a><a${newest} href=\"$1?orden=recientes#comentarios\">Más recientes</a></nav>" "links to both orders under the title of the thread, \"$2\" marked"
+    [[ "$(comments_shown)" == "$3" ]] || fail "${E2E_PAGE} shows the Comments $(comments_shown), not $3"
+    [[ "$(canonical)" == "${site_origin}$1" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+}
+
+check "a thread reads most voted first, and newest first at orden=recientes, each marked at its head, and one with no Comments has no links to them"
+for thread in "${COMMENTED_PROBLEM}|14 5 6 1 2 3 4 7 8 10 11|14 10 11 7 8 6 5 4 1 2 3" \
+    "${COMMENTED_SOLUTION}|18 15 16 17 19 20 23 24|23 24 19 20 18 17 15 16"; do
+    IFS='|' read -r page by_votes newest_first <<<"${thread}"
+    open_page "${page}"
+    expect_thread_order "${page}" votos "${by_votes}"
+    open_page "${page}?orden=recientes"
+    expect_thread_order "${page}" recientes "${newest_first}"
+    for other in otra votos ""; do
+        open_page "${page}?orden=${other}"
+        expect_thread_order "${page}" votos "${by_votes}"
+    done
+done
+for page in /problemas/5 /soluciones/3; do
+    open_page "${page}"
+    expect_page '>0 comentarios</h2>' 'count of no Comments'
+    [[ "${E2E_BODY}" != *'class="list-order"'* ]] || fail "${E2E_PAGE} links to the orders of a thread with no Comments"
+done
+pass
+
+check "the page links and the dates of a thread read newest first keep that order, a page past the last leads to the last in it, and the links to a page about a Comment carry none"
+open_page "${long_thread}?orden=recientes"
+expect_thread_order "${long_thread}" recientes "$(seq -s ' ' 49 -1 30)"
+expect_page "<a class=\"page-links-next\" href=\"${long_thread}?orden=recientes&amp;pagina=2#comentarios\">" 'link to the second page'
+expect_page "<a href=\"${long_thread}?orden=recientes#comentario-48\"><time" 'date of Comment 48 as a link to it on its page'
+open_page "${long_thread}?orden=recientes&pagina=2"
+expect_thread_order "${long_thread}" recientes "29 28 27"
+expect_page "<a class=\"page-links-previous\" href=\"${long_thread}?orden=recientes#comentarios\">" 'link to the first page'
+expect_page "<a href=\"${long_thread}?orden=recientes&amp;pagina=2#comentario-28\"><time" 'date of Comment 28 as a link to it on its page'
+expect_page "<a href=\"${long_thread}/comentarios/28/reportar\">Reportar</a>" '"Reportar" with no order'
+expect_redirect "${long_thread}?orden=recientes&pagina=9" 307 "${long_thread}?orden=recientes&pagina=2"
+expect_redirect "${COMMENTED_SOLUTION}?orden=recientes&pagina=2" 307 "${COMMENTED_SOLUTION}?orden=recientes"
+pass
+
 check "a Comment's address leads for now to its page of the thread, for good to the right Post when it names another, and answers 404 for no Comment"
 expect_redirect /problemas/4/comentarios/48 307 "${long_thread}?pagina=2#comentario-48"
 expect_redirect "${long_thread}/comentarios/27" 307 "${long_thread}#comentario-27"
@@ -1249,6 +1364,17 @@ forget_commenters_codes
 open_log_in_to_reply "${COMMENTED_SOLUTION}" 24
 log_in "${replier_email}" "${E2E_LOGIN}"
 expect_landed_on_comment "${COMMENTED_SOLUTION}" 24
+E2E_COOKIES=()
+forget_commenters_codes
+pass
+
+check "a Member logs in from the pill of a Reply and lands at it, having cast nothing"
+open_page "${COMMENTED_PROBLEM}"
+look_within_comment_actions 2
+[[ "${E2E_BODY}" =~ \<a\ class=\"vote-pill\"[^\>]*\ href=\"(/entrar[^\"]*)\" ]] || fail "the pill of the Reply 2 links nowhere to log in"
+log_in "${replier_email}" "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "${COMMENTED_PROBLEM}#comentario-2" ]] || fail "logging in from the pill landed on ${E2E_PAGE}"
+expect_comment_pill 2 "Votar: merece leerse" 3
 E2E_COOKIES=()
 forget_commenters_codes
 pass
@@ -1492,7 +1618,16 @@ for own in 7 9 13; do
     expect_page '<span class="hidden-badge">Oculto</span>' 'mark "Oculto"'
     [[ "${E2E_BODY}" =~ Este\ comentario\ fue\ ocultado\ por\ el\ equipo\ del\ sitio\.\ Solo\ tú\ puedes\ verlo\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
         fail "Comment ${own} on ${E2E_PAGE} does not say that it is Hidden"
+    E2E_BODY="${page}"
+    look_within_comment_actions "${own}"
+    [[ "${E2E_BODY}" != *'vote-pill'* ]] || fail "the Hidden Comment ${own} shows its own Member a pill"
 done
+# vecina voted for the 14 and for the Reply 2, and the 1 is one she did not.
+E2E_BODY="${page}"
+expect_comment_pills 9
+expect_comment_pill 14 "Quitar mi voto" 3
+expect_comment_pill 2 "Quitar mi voto" 3
+expect_comment_pill 1 "Votar: merece leerse" 1
 # The Reply 13 is hers, so the place of the removed Comment above it shows to her.
 E2E_BODY="${page}"
 look_within '<li id="comentario-12">' '<ol class="replies">' 'removed Comment 12'
@@ -1547,6 +1682,8 @@ open_page "${COMMENTED_SOLUTION}"
 [[ "${hidden_post_status}" == 404 ]] || fail "the Report form of a Comment under a Hidden Solution answered ${hidden_post_status}, not 404"
 expect_page '<li id="comentario-16">' 'Comment 16, under the Hidden Solution'
 [[ "${E2E_BODY}" != *'/reportar"'* ]] || fail "${E2E_PAGE}, Hidden, offers a Report"
+expect_comment_pills 0
+[[ "${E2E_BODY}" != *'aria-label="Votar'* && "${E2E_BODY}" != *'aria-label="Quitar mi voto'* ]] || fail "${E2E_PAGE}, Hidden, shows a pill"
 [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="comentar"'* ]] || fail "${E2E_PAGE}, Hidden, shows a form"
 expect_redirect "/problemas/1/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
 expect_redirect "/soluciones/4/comentarios/3/reportar" 308 "${COMMENTED_PROBLEM}/comentarios/3/reportar"
@@ -2118,7 +2255,7 @@ pass
 check "logged out, the Privacy notice says which features have not arrived yet, and the Posting rules say what a good Comment is"
 put_session_aside
 open_page /privacidad
-expect_page '<li>Los votos en los comentarios, las menciones y las notificaciones todavía no están en el sitio.' 'line on what has not arrived yet'
+expect_page '<li>Las menciones y las notificaciones todavía no están en el sitio. Este aviso ya las explica' 'line on what has not arrived yet'
 open_page /normas
 expect_page '>Qué es un buen comentario</h2><p>Un buen comentario ayuda a entender el Problema o a mejorar la Solución' 'section "Qué es un buen comentario"'
 take_session_back
@@ -4780,6 +4917,56 @@ for page in "/problemas?pagina=2" "/problemas?categoria=movilidad&etiqueta=buses
 done
 pass
 
+# Presses the pill of the Comment $2 on the page at $1, and lands at $3, which defaults to the Comment on
+# that page.
+press_comment_pill() {
+    open_page "$1"
+    look_within_comment_actions "$2"
+    read_form orden
+    expect_field orden "$(order_read)"
+    press
+    [[ "$(location_path "${E2E_LOCATION}")" == "${3:-$1#comentario-$2}" ]] || fail "the pill of the Comment $2 led to ${E2E_LOCATION}"
+    follow
+}
+
+check "a Member votes for a Comment and for a Reply from their pills, lands at each with its pill filled and its count one higher, and withdraws the same way"
+for pill in 1:1 2:3; do
+    read -r voted votes <<<"${pill/:/ }"
+    open_page "${COMMENTED_PROBLEM}"
+    expect_comment_pill "${voted}" "Votar: merece leerse" "${votes}"
+    press_comment_pill "${COMMENTED_PROBLEM}" "${voted}"
+    expect_comment_pill "${voted}" "Quitar mi voto" "$((votes + 1))"
+    press_comment_pill "${COMMENTED_PROBLEM}" "${voted}"
+    expect_comment_pill "${voted}" "Votar: merece leerse" "${votes}"
+done
+pass
+
+check "a Vote that moves a Comment to another page of its thread lands at it there, and so does its withdrawal"
+press_comment_pill "${long_thread}?pagina=2" 48 "${long_thread}#comentario-48"
+expect_comment_pill 48 "Quitar mi voto" 1
+press_comment_pill "${long_thread}" 48 "${long_thread}?pagina=2#comentario-48"
+expect_comment_pill 48 "Votar: merece leerse" 0
+pass
+
+check "a Vote cast from a thread read newest first lands back in that order, at the Comment, and so does its withdrawal"
+# Most voted first, the 29 is on the first page.
+for pill in "${long_thread}?orden=recientes&pagina=2 29 0" "${COMMENTED_PROBLEM}?orden=recientes 2 3"; do
+    read -r page voted votes <<<"${pill}"
+    press_comment_pill "${page}" "${voted}"
+    expect_comment_pill "${voted}" "Quitar mi voto" "$((votes + 1))"
+    press_comment_pill "${page}" "${voted}"
+    expect_comment_pill "${voted}" "Votar: merece leerse" "${votes}"
+done
+pass
+
+check "a press of a Comment's pill on a page left open after the session ended answers 303 to the login that comes back to it"
+open_page "${COMMENTED_SOLUTION}"
+look_within_comment_actions 16
+read_form orden
+press_without_cookies
+expect_location '^/entrar\?destino=solucion-2-comentario-16$'
+pass
+
 # The Comments of this run are written on the Problem it posted, by its poster, and removed again at the
 # end of these checks. A Member writes 2 a minute, so theirs are made older when a third is due, and 10
 # on their first day, which these stay under until the last check fills the day.
@@ -4789,6 +4976,17 @@ REMINDER='<p class="form-hint">Tu comentario es público. No incluyas datos pers
 age_comments() {
     run_sql "UPDATE comments SET written_at = written_at - interval '$1 minutes' FROM members
              WHERE posted_by = members.id AND username = '${username}'" "making the run's Comments older"
+}
+
+# Stores a Vote on the Comment $1 of each of the seed's Members whose Usernames follow.
+store_votes_on_comment() {
+    local number="$1" voter
+    shift
+    for voter in "$@"; do
+        run_sql "INSERT INTO comment_votes (comment_id, member_id, cast_at)
+                 SELECT comments.id, members.id, now() FROM comments, members
+                 WHERE comments.number = ${number} AND username = '${voter}'" "storing the Vote of ${voter} on the Comment ${number}"
+    done
 }
 
 # Narrows the page fetched last to the form at the end of its thread.
@@ -5069,7 +5267,7 @@ look_within 'id="solucion-3"' '</article>' "card of Solution 3"
 expect_page "<a href=\"${commented_solution}#comentarios\">1 comentario</a>" "\"1 comentario\" on the Solution's card"
 pass
 
-check "a Member removes a Comment from the thread, whose Reply stays under a line with nothing of theirs, and then the Reply"
+check "a Member removes a Comment from the thread, told how many Replies stay and Votes go, whose Reply stays under a line with nothing of theirs, and then the Reply"
 age_comments 15
 open_page "${commented_solution}"
 look_within_reply_form "${solution_comment}" folded
@@ -5083,6 +5281,9 @@ follow
 age_comments 15
 expect_page "<a href=\"${commented_solution}/comentarios/${solution_comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${solution_comment}"
 expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. No se puede deshacer."
+store_votes_on_comment "${solution_comment}" vecina tendera
+expect_comment_removal "/perfil/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. Tiene 2 votos, que se borran. No se puede deshacer."
+expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. Tiene 2 votos, que se borran. No se puede deshacer."
 expect_page "<a href=\"${commented_solution}#comentario-${solution_comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
 read_form post
 press
@@ -5094,7 +5295,9 @@ look_within "<li id=\"comentario-${solution_comment}\">" '<ol class="replies">' 
 expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario eliminado"'
 [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
     fail "the place of the Comment ${solution_comment} shows a link, a date or an Avatar"
-expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "No se puede deshacer."
+store_votes_on_comment "${solution_reply}" vecina
+expect_comment_removal "/perfil/comentarios/${solution_reply}" "Tiene 1 voto, que se borra. No se puede deshacer."
+expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "Tiene 1 voto, que se borra. No se puede deshacer."
 read_form post
 press
 follow
@@ -5103,9 +5306,53 @@ expect_page '>0 comentarios</h2>' 'count of no Comments'
 [[ "${E2E_BODY}" != *'class="comment-gone"'* ]] || fail "${E2E_PAGE} keeps a line for the Comment ${solution_comment}"
 pass
 
-# Said in place of the form at the end and of each "Responder" of the seed's Problem 1.
+check "a Comment and a Reply sent from a thread read newest first land back in that order, each refused first where it was sent from"
+newest_first="${long_thread}?orden=recientes"
+open_page "${newest_first}&pagina=2"
+look_within_new_comment
+read_form text
+expect_field orden recientes
+fill text $' \r\n '
+press
+expect_location "^${newest_first/\?/\\?}&pagina=2&error=comentario-vacio&text=[^#]+#comentar\$"
+follow
+expect_thread_order "${long_thread}" recientes "29 28 27"
+look_within_new_comment
+expect_reason "Escribe tu comentario."
+read_form text
+fill text "El más reciente ${run}"
+press
+expect_location "^${newest_first/\?/\\?}&aviso=comentario-publicado#comentario-([1-9][0-9]*)\$"
+newest="${BASH_REMATCH[1]}"
+follow
+expect_page '<p class="form-status" role="status">Tu comentario fue publicado.</p>' 'notice at the head of the thread'
+expect_thread_order "${long_thread}" recientes "${newest} $(seq -s ' ' 49 -1 31)"
+# The Reply is the third of the minute, a removed one included.
+age_comments 15
+open_page "${newest_first}&pagina=2"
+look_within_reply_form 29 folded
+read_form text
+expect_field orden recientes
+fill text $' \r\n '
+press
+expect_location "^${newest_first/\?/\\?}&pagina=2&error=comentario-vacio&responder=29&text=[^#]+#responder-29\$"
+follow
+expect_thread_order "${long_thread}" recientes "30 29 28 27"
+look_within_reply_form 29 open
+expect_reason "Escribe tu comentario."
+read_form text
+fill text "Una respuesta desde los más recientes ${run}"
+press
+expect_location "^${newest_first/\?/\\?}&pagina=2&aviso=respuesta-publicada#comentario-([1-9][0-9]*)\$"
+newest="${BASH_REMATCH[1]}"
+follow
+expect_thread_order "${long_thread}" recientes "30 29 ${newest} 28 27"
+forget_long_thread_writing
+pass
+
+# Said in place of the form at the end and of each "Responder" of the seed's Problem 1, whose pills stay.
 expect_commenting_closed() {
-    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'action="/api/v1/comments/'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
+    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'/replies"'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
         fail "${E2E_PAGE} shows a form"
     local number
     for number in 1 2 3 4 5 6 11; do
@@ -5114,6 +5361,7 @@ expect_commenting_closed() {
     # The 8 is under a Hidden Comment, where nobody writes, whoever they are.
     [[ "${E2E_BODY}" != *'id="responder-8"'* ]] || fail "${E2E_PAGE} shows a place for a form under 8"
     expect_page "<div id=\"comentar\" class=\"new-comment\"><p class=\"comment-closed\">$1" 'sentence in place of the form at the end'
+    expect_comment_pills 9
 }
 
 check "a Member who wrote 10 Comments on their first day reads the limit and its wait in place of the form and of every \"Responder\", with the text of one refused for it"
@@ -5153,11 +5401,12 @@ move_consent() {
 # any Comment, and still shows the text $3 of their own, $2, with its links, and the Post's "Eliminar".
 expect_consent_asked_first() {
     [[ "${E2E_PAGE}" == "$1" ]] || fail "$1 sent its poster, on an older consent, to ${E2E_PAGE}"
-    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="responder-'* && "${E2E_BODY}" != *'action="/api/v1/comments/'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
+    [[ "${E2E_BODY}" != *'>Responder<'* && "${E2E_BODY}" != *'id="responder-'* && "${E2E_BODY}" != *'/replies"'* && "${E2E_BODY}" != *'/comments" method="post"'* ]] ||
         fail "$1 shows a form to a Member on an older consent"
     expect_page '<div id="comentar" class="new-comment"><p class="comment-closed">Cambiamos el Aviso de privacidad. Para comentar, primero <a href="/privacidad/aceptar">acepta el aviso vigente</a>.</p>' 'sentence in place of the form at the end'
     expect_page "<li id=\"comentario-$2\">" "Comment $2"
     expect_page "$3</p>" "text of the Comment $2"
+    expect_comment_pill "$2" "Votar: merece leerse" 0
     local link
     for link in editar:Editar eliminar:Eliminar reportar:Reportar; do
         expect_page "<a href=\"$1/comentarios/$2/${link%:*}\">${link#*:}</a>" "\"${link#*:}\" of the Comment $2"
@@ -5262,6 +5511,18 @@ follow
 expect_solution_pill "Votar: merece usarse" 2
 pass
 
+check "a Blocked Member's press of a Comment's pill is refused, on the page that holds it in the order read, and the head of the thread says so once"
+for pressed in "${COMMENTED_PROBLEM} 1 1 ${COMMENTED_PROBLEM}?" "${long_thread}?pagina=2 48 0 ${long_thread}?pagina=2&" \
+    "${long_thread}?orden=recientes&pagina=2 29 0 ${long_thread}?orden=recientes&pagina=2&"; do
+    read -r page voted votes back <<<"${pressed}"
+    press_comment_pill "${page}" "${voted}" "${back}error=voto-comentario-bloqueado#comentarios"
+    [[ "$(grep -o '>No se contó tu voto' <<<"${E2E_BODY}" | wc -l)" == 1 ]] || fail "${E2E_PAGE} does not say once that the Vote was not counted"
+    expect_comment_pill "${voted}" "Votar: merece leerse" "${votes}"
+    look_within '<section class="comment-thread" id="comentarios"' '<ol class="comments">' 'head of the thread'
+    expect_page 'No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <a href="mailto:' "notice that the Vote was not counted"
+done
+pass
+
 check "a Blocked Member reads the sentence posting shows in the block \"Proponer una Solución\", in place of the field"
 open_page "${problem}"
 look_within "${PROPOSING[@]}"
@@ -5311,7 +5572,8 @@ open_page /perfil/comentarios
 look_within_own_comment "${unseen_place_comment}"
 expect_page '<span>en una publicación que ya no está visible</span>' 'sentence in place of the title'
 [[ "${E2E_BODY}" != *'>Editar<'* && "${E2E_BODY}" != *'/soluciones/'* ]] || fail "the list offers an edit or a link under a Hidden Solution"
-expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "No se puede deshacer."
+store_votes_on_comment "${unseen_place_comment}" vecina tendera ciclista
+expect_comment_removal "/perfil/comentarios/${unseen_place_comment}" "Tiene 3 votos, que se borran. No se puede deshacer."
 [[ "${E2E_BODY%%</main>*}" != *'/soluciones/'* ]] || fail "${E2E_PAGE} links to the Hidden Solution"
 read_form page
 press
@@ -5330,7 +5592,7 @@ pass
 check "the same Member is told what changed in the Privacy notice, is refused with the box unticked, accepts it, and is not asked again"
 open_page "${COMMENTED_PROBLEM}"
 [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${COMMENTED_PROBLEM} sent a Member on an older consent to ${E2E_PAGE}"
-expect_page ': ahora los Miembros pueden escribir comentarios, y más adelante podrán votar por ellos, mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
+expect_page ': ahora los Miembros pueden escribir comentarios y votar por ellos, y más adelante podrán mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
 expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
 expect_page '<a href="/perfil/dejar">No acepto</a>' 'link "No acepto"'
 read_form accepts_privacy_notice

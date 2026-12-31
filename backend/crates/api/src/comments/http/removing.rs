@@ -2,6 +2,7 @@
 //! the browser goes next.
 
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::comments::application::{self, CommentRemoved, RemoveCommentError, SentTo};
 use domain::members::{Member, MemberId};
 use domain::problems::Remover;
@@ -67,9 +68,9 @@ pub async fn remove(
     Ok(removal_outcome::removed_from_the_list(page.min(last)))
 }
 
-/// The page of the thread that `form` names, or `None` when it names none, as on the list, or when
-/// `member` may not read it: they see no such **Post**, or its page would send them on to accept the
-/// **Privacy notice** in force, and tell them nothing.
+/// The page of the thread that `form` names, in its default order, or `None` when it names none, as on
+/// the list, or when `member` may not read it: they see no such **Post**, or its page would send them
+/// on to accept the **Privacy notice** in force, and tell them nothing.
 async fn thread_to_return_to(
     pool: &PgPool,
     member: &Member,
@@ -77,7 +78,9 @@ async fn thread_to_return_to(
 ) -> Result<Option<ThreadPageAddress>, AppError> {
     match form.post() {
         Some(post) if member.consent_is_current(CONSENT_VERSION) => {
-            thread_page_seen_by(pool, member.id(), post, form.page()).await
+            // The confirmation page is reached by a link that carries no order.
+            let order = ThreadOrder::default();
+            thread_page_seen_by(pool, member.id(), post, form.page(), order).await
         }
         _ => Ok(None),
     }

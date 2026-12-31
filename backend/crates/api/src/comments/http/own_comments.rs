@@ -8,7 +8,7 @@ use domain::problems::PostKind;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::responses::OwnCommentResponse;
+use super::responses::{OwnCommentResponse, OwnCommentToRemoveResponse};
 use crate::comments::infrastructure::{self, OwnCommentReadModel};
 use crate::http::pagination::{Page, PageRequest};
 use crate::problems::{self, PostTitleReadModel};
@@ -31,7 +31,8 @@ pub async fn page_of(
     Ok(Page::new(request, items, total))
 }
 
-/// The **Comment** numbered `number`, or `None` when `member` posted none with it.
+/// The **Comment** numbered `number`, with the **Votes** stored on it, or `None` when `member` posted
+/// none with it.
 ///
 /// # Errors
 ///
@@ -40,9 +41,17 @@ pub async fn numbered(
     pool: &PgPool,
     member: MemberId,
     number: i64,
-) -> Result<Option<OwnCommentResponse>, sqlx::Error> {
+) -> Result<Option<OwnCommentToRemoveResponse>, sqlx::Error> {
     let comment = infrastructure::own_comment(pool, member, number).await?;
-    Ok(with_their_posts(pool, member, comment).await?.pop())
+    let comment = with_their_posts(pool, member, comment).await?.pop();
+    let stored_votes = infrastructure::stored_votes_on_own(pool, member, number).await?;
+    // Removed between the two reads, it has no count, and is no Comment of theirs any more.
+    Ok(comment
+        .zip(stored_votes)
+        .map(|(comment, stored_votes)| OwnCommentToRemoveResponse {
+            comment,
+            stored_votes,
+        }))
 }
 
 /// `comments`, in their order, each with its **Post** when `member` sees that: the feature that owns the

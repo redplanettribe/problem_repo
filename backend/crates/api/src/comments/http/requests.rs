@@ -1,7 +1,9 @@
+use domain::comments::ThreadOrder;
 use domain::problems::{PostKind, PostNumber};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
+use super::responses::ThreadOrderResponse;
 use crate::problems::post_number;
 
 /// Which page is asked for, of a thread or of a **Member's** own **Comments**. How many it holds is not the request's to say.
@@ -11,6 +13,22 @@ pub struct CommentPageParams {
     /// The 1-based page number; defaults to 1.
     #[param(minimum = 1)]
     pub page: Option<u32>,
+}
+
+/// The order a thread is read in, beside its page.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ThreadOrderParams {
+    /// The order of the thread; `votos` when left out, and for any value that names no order.
+    #[param(inline, value_type = Option<ThreadOrderResponse>)]
+    #[serde(default, rename = "orden")]
+    order: String,
+}
+
+impl From<ThreadOrderParams> for ThreadOrder {
+    fn from(params: ThreadOrderParams) -> Self {
+        Self::named(&params.order)
+    }
 }
 
 /// What the form at the end of a thread posts, to write a **Comment** directly under its **Post**.
@@ -23,12 +41,21 @@ pub struct CommentForm {
     /// from 1 is the first, and one past the last is the last.
     #[serde(default)]
     pub page: String,
+    /// The order the thread was being read in, which `page` is one of and the browser is sent back
+    /// in: `recientes`, or `votos`, the default for any other value.
+    #[serde(default, rename = "orden")]
+    pub order: String,
 }
 
 impl CommentForm {
     /// The page the form says it is on.
     pub fn page(&self) -> i64 {
         page_named(&self.page)
+    }
+
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
     }
 }
 
@@ -46,6 +73,10 @@ pub struct ReplyForm {
     /// The page of that thread the form is on, for the same case, read as that of `CommentForm`.
     #[serde(default)]
     pub page: String,
+    /// The order that thread was being read in, which the browser is sent back in, read as that of
+    /// `CommentForm`.
+    #[serde(default, rename = "orden")]
+    pub order: String,
 }
 
 impl ReplyForm {
@@ -57,6 +88,11 @@ impl ReplyForm {
     /// The page the form says it is on.
     pub fn page(&self) -> i64 {
         page_named(&self.page)
+    }
+
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
     }
 }
 
@@ -91,6 +127,22 @@ impl CommentRemovalForm {
     /// The page the form names.
     pub fn page(&self) -> i64 {
         page_named(&self.page)
+    }
+}
+
+/// What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CommentVoteForm {
+    /// The order the thread was being read in, which the browser is sent back in: `recientes`, or
+    /// `votos`, the default for any other value.
+    #[serde(default, rename = "orden")]
+    pub order: String,
+}
+
+impl CommentVoteForm {
+    /// The order the form names.
+    pub fn order(&self) -> ThreadOrder {
+        ThreadOrder::named(&self.order)
     }
 }
 

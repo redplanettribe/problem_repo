@@ -342,37 +342,39 @@ pub struct VotedProblem {
     pub title: String,
 }
 
-/// What became of a **Vote** handed to the port that keeps those of a kind of post, whose
-/// answer names the post as `P`: [`VoteRepository`] for a **Problem's**.
+/// What became of a **Vote** handed to the port that keeps those on **Problems**, on **Solutions**
+/// or on **Comments**. The answer names a post as `P`: [`VoteRepository`] for a **Problem's**. That
+/// about a **Comment** names nothing, so its `P` is `()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Voting<P> {
-    /// The **Member** now holds a **Vote** on the post, or now holds none, whether or not they
-    /// already did.
+    /// The **Member** now holds a **Vote** there, or now holds none, whether or not they already
+    /// did.
     Done(P),
-    /// Nothing changed: no post of the kind anyone can see has the number, as when it is
-    /// **Hidden**.
-    NoPost,
+    /// Nothing changed: nothing anyone can see has the number, as when it is **Hidden**.
+    NotFound,
     /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
 
-/// How many **Votes** of a **Member** a maintainer's command removed, on posts of each kind,
-/// **Hidden** ones counted.
+/// How many **Votes** of a **Member** a maintainer's command removed, on **Posts** of each kind and
+/// on **Comments**, **Hidden** ones counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovedVotes {
     /// How many on **Problems**.
     pub on_problems: u64,
     /// How many on **Solutions**.
     pub on_solutions: u64,
+    /// How many on **Comments**.
+    pub on_comments: u64,
 }
 
-/// Where the **Votes** on **Problems** are kept, and where all of a **Member's**, on either kind,
-/// are removed. A **Problem** is named by its public number (ADR 0018).
+/// Where the **Votes** on **Problems** are kept, and where all of a **Member's**, whatever they are
+/// on, are removed. A **Problem** is named by its public number (ADR 0018).
 ///
 /// Casting and withdrawing are one step each, which acts only on a **Problem** anyone can see, so
-/// a **Hidden** one answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
-/// Removing every **Vote** of a **Member** reaches those on **Solutions** too, since the
-/// maintainer's command takes both kinds or none (spec #402).
+/// a **Hidden** one answers [`Voting::NotFound`], even to the **Member** it is **posted by**.
+/// Removing every **Vote** of a **Member** reaches those on **Solutions** and on **Comments** too,
+/// since the maintainer's command takes all of them or none (specs #402 and #516).
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -395,9 +397,9 @@ pub trait VoteRepository {
         member_id: MemberId,
     ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
-    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem** and every
-    /// **Solution**, **Hidden** ones included, in one step, and answers how many it deleted on
-    /// each kind.
+    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**, every
+    /// **Solution** and every **Comment**, **Hidden** ones included, in one step, and answers how
+    /// many it deleted on each.
     async fn remove_every_vote_of(
         &self,
         member_id: MemberId,

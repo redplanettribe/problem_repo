@@ -74,8 +74,9 @@ export interface paths {
         };
         /**
          * One Comment, a Reply or not, for anyone, logged in or not: the Post it is under, the page of
-         *     that Post's thread that holds it for the person asking, and its text split into plain text and
-         *     links.
+         *     that Post's thread, in its default order, that holds it for the person asking, its text split into
+         *     plain text and links, and, to the logged-in Member who posted it alone, how many Votes go when they
+         *     remove it.
          * @description A Reply's page is that of the Comment it hangs under. A number no Comment was ever given answers
          *     `404`, and the same `404` answers for a removed Comment, though its place may stand in the
          *     thread, for a Hidden one, to anyone but the logged-in Member who posted it, and for one under a
@@ -108,9 +109,9 @@ export interface paths {
          *     nothing writes nothing and marks nothing. No cap counts an edit, and it is not compared with the
          *     Member's other Comments.
          *
-         *     Saved, or with nothing to change, `Location` is the page of the thread that holds the Comment, at
-         *     `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of `SolutionPageNotice`, by the
-         *     kind of its Post.
+         *     Saved, or with nothing to change, `Location` is the page of the thread, in its default order, that
+         *     holds the Comment, at `#comentario-<number>`, with an `aviso` of `ProblemPageNotice` or of
+         *     `SolutionPageNotice`, by the kind of its Post.
          *
          *     The checks run in this order, and the first that fails answers; nothing is written on any refusal.
          *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
@@ -152,9 +153,9 @@ export interface paths {
          *     and one on an older consent remove too.
          *
          *     The Comment was removed, or this Member removed it a moment before, as when the button is pressed
-         *     twice: `Location` is the thread of the Post that `post` names, on the page that `page` names, or the
-         *     last one when it has fewer by now, at `#comentarios`, with an `aviso` of `ProblemPageNotice` or of
-         *     `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
+         *     twice: `Location` is the thread of the Post that `post` names, in its default order, on the page that
+         *     `page` names, or the last one when it has fewer by now, at `#comentarios`, with an `aviso` of
+         *     `ProblemPageNotice` or of `SolutionPageNotice`. It is the Member's own list, `/perfil/comentarios`, with an `aviso` of
          *     `OwnCommentsPageNotice`, when `post` names none, as the form reached from the list does, on the page
          *     that `page` names or the last one; and on its first page when the Member sees no such Post, as when
          *     somebody else's was Hidden, or when their consent is to an older Privacy notice, since the thread
@@ -242,6 +243,67 @@ export interface paths {
          *     ends with `incompleto=1`.
          */
         post: operations["sendCommentReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{number}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member casts a Vote on a Comment, a Reply or not, which says that it deserves to be read,
+         *     then the browser is sent back to it.
+         * @description The pill of a Comment is a plain HTML form that posts here, and another that withdraws: two actions,
+         *     not a toggle, each safe to repeat. A Member who already holds a Vote on it is answered the same and
+         *     keeps the one they hold. They may vote for a Comment they posted. No cap of any kind counts a Vote,
+         *     and one that closes commenting leaves voting open.
+         *
+         *     Cast, or already so, `Location` is the page of the thread that holds the Comment at that moment, in
+         *     the order `orden` names, at `#comentario-<number>`: `/problemas/<number>-<slug>` or
+         *     `/soluciones/<number>-<slug>`, with `orden=recientes` when that is the order and `pagina` past the
+         *     first. The page of a Reply is that of the Comment it hangs under.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing changes on any refusal.
+         *     Nobody is logged in: `Location` is the login page, which leads back to the Comment as for a Reply to
+         *     it, in the default order, and logging in casts nothing. The Member's consent is to an older Privacy
+         *     notice: `/privacidad/aceptar`. The Member is Blocked: the same page of the thread at `#comentarios`,
+         *     with the `error` `voto-comentario-bloqueado` of `CommentCode`. No Comment anyone can read has the
+         *     number, as when it was removed or it or its Post is Hidden, even to the Member it is posted by:
+         *     `/comentarios/<number>`, which renders the `404` page, for a Blocked Member too. A Reply in view
+         *     under a Hidden or a removed Comment is one anyone can read.
+         */
+        post: operations["castCommentVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{number}/vote/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member withdraws their Vote on a Comment, a Reply or not, then the browser is sent back to
+         *     it.
+         * @description It answers as casting one does, from the same checks in the same order, with the same `orden` and the
+         *     same addresses. A Member who holds no Vote on the Comment is answered the same as one who did, and
+         *     only the Member's own Vote is ever withdrawn. A Blocked Member's Vote stays.
+         */
+        post: operations["withdrawCommentVote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -504,9 +566,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One of the Comments the logged-in Member wrote, a Reply or not, as their list has it, for the page
-         *     that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
-         *     nowhere else.
+         * One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how
+         *     many Votes go with it, for the page that confirms removing it from there: one under a Hidden Post
+         *     somebody else posted is read here and nowhere else.
          */
         get: operations["readOwnComment"];
         put?: never;
@@ -878,17 +940,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One page of the Comments under a Problem, oldest first, for anyone, logged in or not: 20
-         *     Comments directly under it, each with every one of its Replies, oldest first too, with how many
-         *     pages there are and how many Comments, Replies included.
-         * @description Each says who posted it, with their Avatar, or nobody once they left the site, whether they
-         *     are who posted the Problem, when it was written and last edited, and its text split into plain
-         *     text and links. A removed Comment with a Reply in view leaves a place that says so, and nothing
-         *     else of it. A Hidden Comment is read by its own Member alone, marked as such; to anyone else it
-         *     leaves a place that says it is not available while a Reply under it is in view, and nothing
-         *     otherwise. Either place takes one of the 20 for those who see it, so the pages are counted for
-         *     the person asking. The count of Comments is the same for everyone, with no Hidden one and no
-         *     place of a removed one.
+         * One page of the Comments under a Problem, for anyone, logged in or not: 20 Comments directly
+         *     under it, each with every one of its Replies, with how many pages there are and how many
+         *     Comments, Replies included.
+         * @description They read most voted first, equal counts oldest first, or newest first with `orden=recientes`;
+         *     the Replies under each read oldest first in both, and their Votes do not move it. The place of a
+         *     removed or Hidden Comment, which its own Member reads there, is ordered as having no Votes. `order`
+         *     names the order read.
+         *
+         *     Each says who posted it, with their Avatar, or nobody once they left the site, whether they are
+         *     who posted the Problem, when it was written and last edited, and its text split into plain text
+         *     and links. Each says too how many Votes it holds, never who cast them, and whether the Member
+         *     asking holds one; the count is null while the Comment or the Problem is Hidden. A removed
+         *     Comment with a Reply in view leaves a place that says so, and nothing else of it. A Hidden
+         *     Comment is read by its own Member alone, marked as such; to anyone else it leaves a place that
+         *     says it is not available while a Reply under it is in view, and nothing otherwise. Either place
+         *     takes one of the 20 for those who see it, so the pages are counted for the person asking. The
+         *     count of Comments is the same for everyone, with no Hidden one and no place of a removed one.
          *
          *     A page past the last is not a `404`: it holds no Comments, and `totalPages` says which the last
          *     one is. `commenting` says whether the Member asking may write now, and is null when nobody is
@@ -906,6 +974,9 @@ export interface paths {
          *     malformed or cross-site request, or a number that is not one, is a `303`. The text is stored
          *     trimmed, with its line endings made `\n` and runs of blank lines made one. How old the Problem is
          *     does not count.
+         *
+         *     Every answer that leads to a page of the thread leads to one in the order `orden` names, whose
+         *     address carries `orden=recientes` when that is the order.
          *
          *     Written, `Location` is the page of the thread that holds the Comment, at `#comentario-<number>`,
          *     with an `aviso` of `ProblemPageNotice`. So it is when the same Member wrote the same text directly
@@ -1742,10 +1813,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One page of the Comments under a Solution, oldest first, for anyone, logged in or not.
-         * @description What it answers, how it is paged and what it leaves out are those of the thread of a Problem.
-         *     The thread of a Hidden Solution is read only by the logged-in Member who posted the Solution;
-         *     to anyone else it answers the same `404` as a number no Solution has.
+         * One page of the Comments under a Solution, for anyone, logged in or not.
+         * @description What it answers, how it is ordered and paged and what it leaves out are those of the thread of
+         *     a Problem. The thread of a Hidden Solution is read only by the logged-in Member who posted the
+         *     Solution; to anyone else it answers the same `404` as a number no Solution has.
          */
         get: operations["readSolutionThread"];
         put?: never;
@@ -2122,18 +2193,30 @@ export interface components {
              */
             text: components["schemas"]["TextPiece"][];
             /**
+             * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+             *     logged in, and whenever `votes` is null.
+             */
+            votedByMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,
+             *     while it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.
+             */
+            votes: number | null;
+            /**
              * Format: date-time
              * @description When it was written. RFC 3339.
              */
             writtenAt: string;
         };
         /**
-         * @description Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
-         *     sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
-         *     of the **Comment** whose form that is.
+         * @description Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the
+         *     order of the checks, then a **Vote** on one. The form that writes comes back with its text. For
+         *     a **Reply**, `responder` travels with the code: the number of the **Comment** whose form that
+         *     is.
          * @enum {string}
          */
-        CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario";
+        CommentCode: "comentario-bloqueado" | "comentario-vacio" | "comentario-largo" | "comentario-publicacion-oculta" | "comentario-no-disponible" | "comentario-repetido" | "respuestas-completas" | "limite-comentarios-sitio" | "limite-comentarios-minuto" | "limite-comentarios-primer-dia" | "limite-comentarios-diario" | "voto-comentario-bloqueado";
         /** @description What the edit form of a **Comment** posts, a **Reply** or not. */
         CommentEditForm: {
             /** @description The text that replaces the one stored, by the rules of `CommentForm`. */
@@ -2147,6 +2230,11 @@ export interface components {
         CommentEditPageError: "comentario-bloqueado" | "comentario-publicacion-oculta" | "comentario-oculto" | "comentario-vacio" | "comentario-largo";
         /** @description What the form at the end of a thread posts, to write a **Comment** directly under its **Post**. */
         CommentForm: {
+            /**
+             * @description The order the thread was being read in, which `page` is one of and the browser is sent back
+             *     in: `recientes`, or `votos`, the default for any other value.
+             */
+            orden?: string;
             /**
              * @description The page of the thread the form is on, which a refusal leads back to. Anything but a number
              *     from 1 is the first, and one past the last is the last.
@@ -2173,6 +2261,14 @@ export interface components {
              *     It only says where to go next: the number in the path is what is removed.
              */
             post?: string;
+        };
+        /** @description What the pill of a **Comment** posts, a **Reply** or not, to cast a **Vote** or to withdraw one. */
+        CommentVoteForm: {
+            /**
+             * @description The order the thread was being read in, which the browser is sent back in: `recientes`, or
+             *     `votos`, the default for any other value.
+             */
+            orden?: string;
         };
         /** @description The **Post** a **Comment** is under: its kind, and what its address is built from. */
         CommentedPost: {
@@ -2475,6 +2571,18 @@ export interface components {
             hidden: boolean;
             /** @description The title of the **Problem** or the name of the **Solution**. */
             title: string;
+        };
+        /**
+         * @description One of a **Member's** own **Comments**, as their list has it, with what the page that confirms
+         *     removing it says besides.
+         */
+        OwnCommentToRemove: components["schemas"]["OwnComment"] & {
+            /**
+             * Format: int64
+             * @description How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+             *     **Post** is **Hidden** too.
+             */
+            storedVotes: number;
         };
         /**
          * @description What was done to a **Comment** just before the browser was sent to its **Member's** own list of the
@@ -3210,6 +3318,11 @@ export interface components {
         };
         /** @description What the form under a **Comment** or a **Reply** posts, to write a **Reply**. */
         ReplyForm: {
+            /**
+             * @description The order that thread was being read in, which the browser is sent back in, read as that of
+             *     `CommentForm`.
+             */
+            orden?: string;
             /** @description The page of that thread the form is on, for the same case, read as that of `CommentForm`. */
             page?: string;
             /**
@@ -3285,12 +3398,18 @@ export interface components {
         SingleComment: {
             /**
              * Format: int64
-             * @description The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
-             *     that of the **Comment** it hangs under. It can change, so it is worked out each time.
+             * @description The page of that **Post's** thread, in its default order, that holds it for the reader asking; a
+             *     **Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.
              */
             page: number;
             /** @description The **Post** it is under. */
             post: components["schemas"]["CommentedPost"];
+            /**
+             * Format: int64
+             * @description How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+             *     **Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.
+             */
+            storedVotes: number | null;
             /** @description Its text split into pieces, as `Comment` carries it. */
             text: components["schemas"]["TextPiece"][];
         };
@@ -3659,7 +3778,13 @@ export interface components {
              */
             takesReplies: boolean;
         };
-        /** @description One page of the thread of a **Post**: the **Comments** under it, oldest first. */
+        /**
+         * @description The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest
+         *     first in either.
+         * @enum {string}
+         */
+        ThreadOrder: "votos" | "recientes";
+        /** @description One page of the thread of a **Post**: the **Comments** under it, in `order`. */
         ThreadPage: {
             /**
              * Format: int64
@@ -3671,10 +3796,12 @@ export interface components {
             commenting: components["schemas"]["CommentingState"] | null;
             /**
              * @description The **Comments** directly under the **Post** that this page holds, and the lines in the
-             *     place of one the person asking does not read, at most 20 in all, oldest first; empty when
+             *     place of one the person asking does not read, at most 20 in all, in `order`; empty when
              *     the thread is, and past its last page.
              */
             comments: components["schemas"]["ThreadPlace"][];
+            /** @description The order they are read in, whichever value asked for it. */
+            order: components["schemas"]["ThreadOrder"];
             /**
              * Format: int32
              * @description The page asked for, which may be past the last.
@@ -4160,6 +4287,132 @@ export interface operations {
         };
         responses: {
             /** @description The Report was received and `Location` is the Comment in its thread, with an `aviso`; or it was refused and `Location` is the Report form with an `error`; or no visible Comment has the number and `Location` is `/comentarios/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    castCommentVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentVoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was cast, or already was, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Comment could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    withdrawCommentVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Comment's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["CommentVoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was withdrawn, or there was none, and `Location` is the Comment's place in the thread; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the head of the thread with an `error`, or the `404` page. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -4737,7 +4990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OwnComment"];
+                    "application/json": components["schemas"]["OwnCommentToRemove"];
                 };
             };
             /** @description Nobody is logged in */
@@ -5371,6 +5624,8 @@ export interface operations {
             query?: {
                 /** @description The 1-based page number; defaults to 1. */
                 page?: number;
+                /** @description The order of the thread; `votos` when left out, and for any value that names no order. */
+                orden?: "votos" | "recientes";
             };
             header?: never;
             path: {
@@ -6750,6 +7005,8 @@ export interface operations {
             query?: {
                 /** @description The 1-based page number; defaults to 1. */
                 page?: number;
+                /** @description The order of the thread; `votos` when left out, and for any value that names no order. */
+                orden?: "votos" | "recientes";
             };
             header?: never;
             path: {

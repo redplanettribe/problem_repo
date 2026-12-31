@@ -6,12 +6,13 @@ use time::OffsetDateTime;
 
 use super::storage::failed;
 use super::vote_found::{VoteFound, cast_failed};
+use crate::comments;
 
 /// The **Votes** on **Problems** in Postgres. A **Member's** cast and withdraw are one statement
 /// each, which finds the **Problem** among those anyone can see, as `visible_problems!` decides
 /// for the reads, so a **Hidden** one is no **Problem** here, even to the **Member** it is
-/// **posted by**; the maintainer's removal is one transaction, which reaches every Problem and
-/// every **Solution**.
+/// **posted by**; the maintainer's removal is one transaction, which reaches every Problem,
+/// every **Solution** and every **Comment**.
 pub struct PgVoteRepository<'a> {
     pool: &'a PgPool,
 }
@@ -86,11 +87,13 @@ impl VoteRepository for PgVoteRepository<'_> {
         &self,
         member_id: MemberId,
     ) -> Result<RemovedVotes, RepositoryError> {
-        // One transaction: every Vote goes, on either kind and on a Hidden post too, or none. The
-        // Problems before the Solutions, as the erasure of a Member takes them.
+        // One transaction: every Vote goes, Hidden ones and those on a Hidden Post too, or
+        // none. The Comments, the Problems, then the Solutions, as the erasure of a Member takes
+        // them.
         let remove = async {
             let mut transaction = self.pool.begin().await?;
             let id = member_id.as_uuid();
+            let on_comments = comments::delete_votes_cast_by(&mut transaction, member_id).await?;
             let on_problems = sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
                 .execute(&mut *transaction)
                 .await?
@@ -103,6 +106,7 @@ impl VoteRepository for PgVoteRepository<'_> {
             Ok(RemovedVotes {
                 on_problems,
                 on_solutions,
+                on_comments,
             })
         };
         remove.await.map_err(failed("remove the Member's Votes"))

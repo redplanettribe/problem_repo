@@ -11,9 +11,10 @@ use utoipa::ToSchema;
 
 use crate::http::redirect::{OutcomeCode, OutcomeKind};
 
-/// Why a **Comment** or a **Reply** was not written, in the order of the checks. The form it was
-/// sent from comes back with its text. For a **Reply**, `responder` travels with the code: the number
-/// of the **Comment** whose form that is.
+/// Why something sent from a thread was refused: a **Comment** or a **Reply** not written, in the
+/// order of the checks, then a **Vote** on one. The form that writes comes back with its text. For
+/// a **Reply**, `responder` travels with the code: the number of the **Comment** whose form that
+/// is.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub enum CommentCode {
     /// The **Member** is **Blocked**. Judged before the text.
@@ -54,6 +55,11 @@ pub enum CommentCode {
     /// The **Member** wrote 50 in the last day.
     #[serde(rename = "limite-comentarios-diario")]
     PerDay,
+    /// The pill of a **Comment** or of a **Reply** was pressed by a **Blocked** **Member**, who neither
+    /// casts a **Vote** nor withdraws one. Told at the head of the thread, with no form and no text.
+    /// Apart from the code of a **Post's** pill, which the page tells above the thread.
+    #[serde(rename = "voto-comentario-bloqueado")]
+    VoteBlocked,
 }
 
 impl From<CommentTextError> for CommentCode {

@@ -1,5 +1,7 @@
 use domain::comments::application::CommentingState;
-use domain::comments::{AnsweredComment, CommentState, StoredComment, TextPiece, text_pieces};
+use domain::comments::{
+    AnsweredComment, CommentState, StoredComment, TextPiece, ThreadOrder, text_pieces,
+};
 use domain::problems::{CapReached, PostKind, PostNumber};
 use domain::text;
 use serde::Serialize;
@@ -15,16 +17,18 @@ use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::PostTitleReadModel;
 
-/// One page of the thread of a **Post**: the **Comments** under it, oldest first.
+/// One page of the thread of a **Post**: the **Comments** under it, in `order`.
 // Named `ThreadPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = ThreadPage)]
 pub struct ThreadPageResponse {
     /// The **Comments** directly under the **Post** that this page holds, and the lines in the
-    /// place of one the person asking does not read, at most 20 in all, oldest first; empty when
+    /// place of one the person asking does not read, at most 20 in all, in `order`; empty when
     /// the thread is, and past its last page.
     pub comments: Vec<ThreadPlaceResponse>,
+    /// The order they are read in, whichever value asked for it.
+    pub order: ThreadOrderResponse,
     /// The page asked for, which may be past the last.
     #[schema(minimum = 1)]
     pub page: u32,
@@ -41,6 +45,29 @@ pub struct ThreadPageResponse {
     /// logged in. It says nothing of the **Post**: under a **Hidden** one nobody writes.
     #[schema(required = true)]
     pub commenting: Option<CommentingStateResponse>,
+}
+
+/// The order of a thread: that of the **Comments** directly under its **Post**. **Replies** read oldest
+/// first in either.
+// Named `ThreadOrder` in the API contract, whose values are the names the domain crate reads.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ThreadOrder)]
+pub enum ThreadOrderResponse {
+    /// Most **Votes** first, equal counts oldest first.
+    #[serde(rename = "votos")]
+    MostVoted,
+    /// Newest first.
+    #[serde(rename = "recientes")]
+    Newest,
+}
+
+impl From<ThreadOrder> for ThreadOrderResponse {
+    fn from(order: ThreadOrder) -> Self {
+        match order {
+            ThreadOrder::MostVoted => Self::MostVoted,
+            ThreadOrder::Newest => Self::Newest,
+        }
+    }
 }
 
 /// Whether the **Member** asking may write a **Comment** now, so the thread tells them before they
@@ -109,10 +136,11 @@ pub enum CommentingRefusalResponse {
 }
 
 impl ThreadPageResponse {
-    /// The page `request` asked for of the thread of a **Post** that `post_posted_by` posted, to a
+    /// The page `request` asked for, in `order`, of the thread of a **Post** that `post_posted_by` posted, to a
     /// reader who may write as `commenting` says, or who is nobody.
     pub fn new(
         request: PageRequest,
+        order: ThreadOrder,
         places: Vec<ThreadPlaceReadModel>,
         count: &ThreadCountReadModel,
         post_posted_by: Option<&str>,
@@ -123,6 +151,7 @@ impl ThreadPageResponse {
                 .into_iter()
                 .map(|place| ThreadPlaceResponse::new(place, post_posted_by))
                 .collect(),
+            order: order.into(),
             page: request.page,
             total_pages: count.pages_of(request.limit()),
             comment_count: count.comment_count,
@@ -282,6 +311,13 @@ pub struct CommentResponse {
     /// Whether it is **Hidden**: true only to the **Member** it was **posted by**, since nobody else
     /// is sent one.
     pub hidden: bool,
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included; null, and not 0,
+    /// while it or its **Post** is **Hidden**, when nobody votes for it and no count is shown.
+    #[schema(required = true, minimum = 0)]
+    pub votes: Option<i64>,
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+    /// logged in, and whenever `votes` is null.
+    pub voted_by_me: bool,
     /// Its text split into pieces, in order: put together they are the text exactly, its line
     /// breaks included.
     pub text: Vec<TextPieceResponse>,
@@ -300,6 +336,8 @@ impl CommentResponse {
             written_at: comment.written_at,
             edited_at: comment.edited_at,
             hidden: comment.hidden,
+            votes: comment.votes.as_ref().map(|votes| votes.votes),
+            voted_by_me: comment.votes.is_some_and(|votes| votes.voted_by_reader),
             text: pieces_of(&comment.text),
         }
     }
@@ -313,20 +351,31 @@ impl CommentResponse {
 pub struct SingleCommentResponse {
     /// The **Post** it is under.
     pub post: CommentedPostResponse,
-    /// The page of that **Post's** thread that holds it for the reader asking; a **Reply's** is
-    /// that of the **Comment** it hangs under. It can change, so it is worked out each time.
+    /// The page of that **Post's** thread, in its default order, that holds it for the reader asking; a
+    /// **Reply's** is that of the **Comment** it hangs under. It can change, so it is worked out each time.
     #[schema(minimum = 1)]
     pub page: i64,
+    /// How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+    /// **Post** is **Hidden** too. Null to anyone but the logged-in **Member** it was **posted by**.
+    #[schema(required = true, minimum = 0)]
+    pub stored_votes: Option<i64>,
     /// Its text split into pieces, as `Comment` carries it.
     pub text: Vec<TextPieceResponse>,
 }
 
 impl SingleCommentResponse {
-    /// `comment`, on the page `page` of the thread of `post`.
-    pub fn new(comment: &SingleCommentReadModel, post: CommentedPostResponse, page: i64) -> Self {
+    /// `comment`, on the page `page` of the thread of `post`, with its `stored_votes` when its own
+    /// **Member** asks.
+    pub fn new(
+        comment: &SingleCommentReadModel,
+        post: CommentedPostResponse,
+        page: i64,
+        stored_votes: Option<i64>,
+    ) -> Self {
         Self {
             post,
             page,
+            stored_votes,
             text: pieces_of(&comment.text),
         }
     }
@@ -396,6 +445,21 @@ impl OwnCommentResponse {
             text: pieces_of(&comment.text),
         }
     }
+}
+
+/// One of a **Member's** own **Comments**, as their list has it, with what the page that confirms
+/// removing it says besides.
+// Named `OwnCommentToRemove` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = OwnCommentToRemove)]
+pub struct OwnCommentToRemoveResponse {
+    #[serde(flatten)]
+    pub comment: OwnCommentResponse,
+    /// How many **Votes** are stored on it, from 0, which go when it is removed: while it or its
+    /// **Post** is **Hidden** too.
+    #[schema(minimum = 0)]
+    pub stored_votes: i64,
 }
 
 /// The **Post** one of a **Member's** own **Comments** is under, which they see.

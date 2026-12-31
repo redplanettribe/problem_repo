@@ -1,9 +1,10 @@
 //! What the routes that write a **Comment** share, under a **Problem**, under a **Solution** and in
 //! answer to another: the one use case, the log line each answer leaves, and which page of the thread
-//! the browser goes to next. An edit takes from here where nobody logged in goes and that page, and a
-//! removal where nobody logged in goes and the page of a thread it leads back to.
+//! the browser goes to next. An edit and a **Vote** take from here where nobody logged in goes and
+//! that page, and a removal where nobody logged in goes and the page of a thread it leads back to.
 
 use axum::response::Response;
+use domain::comments::ThreadOrder;
 use domain::comments::application::{
     self, CommentWritten, NotWritten, SentTo, WriteCommentError, WriteCommentRequest,
     WrittenComment,
@@ -32,8 +33,10 @@ pub struct SentForm<'a> {
     /// The **Post** whose thread it stands in; `None` when a form that answers a **Comment** names
     /// none.
     post: Option<PostNumber>,
-    /// The page of that thread it stands on, as it says.
+    /// The page of that thread it stands on, in `order`, as it says.
     page: i64,
+    /// The order that thread was being read in, as is every page of it an answer leads to.
+    order: ThreadOrder,
 }
 
 impl<'a> SentForm<'a> {
@@ -44,6 +47,7 @@ impl<'a> SentForm<'a> {
             text: &form.text,
             post: Some(post),
             page: form.page(),
+            order: form.order(),
         }
     }
 
@@ -54,6 +58,7 @@ impl<'a> SentForm<'a> {
             text: &form.text,
             post: form.post(),
             page: form.page(),
+            order: form.order(),
         }
     }
 }
@@ -87,7 +92,7 @@ pub async fn write(
     let refusal = match written {
         Ok(written) => {
             log_written(reader, &written);
-            return to_the_comment(&state.pool, reader, written.comment()).await;
+            return to_the_comment(&state.pool, reader, written.comment(), form.order).await;
         }
         Err(WriteCommentError::ConsentNotCurrent) => {
             return Ok(site_pages::accept_privacy_notice_first());
@@ -158,11 +163,12 @@ fn refusal_of(member_id: MemberId, refused: NotWritten) -> Option<Refusal> {
     })
 }
 
-/// To `comment`, on the page of the thread that holds it for `reader`, who wrote it.
+/// To `comment`, on the page of the thread, in `order`, that holds it for `reader`, who wrote it.
 async fn to_the_comment(
     pool: &PgPool,
     reader: MemberId,
     comment: WrittenComment,
+    order: ThreadOrder,
 ) -> Result<Response, AppError> {
     let WrittenComment {
         number,
@@ -172,7 +178,7 @@ async fn to_the_comment(
     let Some(seen) = comment_seen_by(pool, number, Some(reader)).await? else {
         return Ok(writing_outcome::written_and_gone(post, number));
     };
-    let page = page_that_holds(pool, reader, seen).await?;
+    let page = page_that_holds(pool, reader, seen, order).await?;
     let notice = match reply {
         None => CommentNoticeCode::Written,
         Some(_) => CommentNoticeCode::ReplyWritten,
@@ -180,7 +186,7 @@ async fn to_the_comment(
     Ok(writing_outcome::at_the_comment(&page, number, notice))
 }
 
-/// The page of the thread that holds `seen` for `reader`.
+/// The page of the thread, in `order`, that holds `seen` for `reader`.
 ///
 /// # Errors
 ///
@@ -189,16 +195,18 @@ pub async fn page_that_holds(
     pool: &PgPool,
     reader: MemberId,
     seen: SeenComment,
+    order: ThreadOrder,
 ) -> Result<ThreadPageAddress, AppError> {
     Ok(ThreadPageAddress {
         post: seen.comment.post,
-        page: seen.page_for(pool, Some(reader)).await?,
+        order,
+        page: seen.page_for(pool, Some(reader), order).await?,
         post_title: seen.post_title,
     })
 }
 
-/// The page `page` of the thread of `post`, or the last one when `reader` has fewer; or `None` when
-/// they see no such **Post**.
+/// The page `page` of the thread of `post`, in `order`, or the last one when `reader` has fewer; or
+/// `None` when they see no such **Post**.
 ///
 /// The site leads a page past the last to the last one too, but drops the query string, which holds
 /// what the page has to say.
@@ -211,6 +219,7 @@ pub async fn thread_page_seen_by(
     reader: MemberId,
     post: PostNumber,
     page: i64,
+    order: ThreadOrder,
 ) -> Result<Option<ThreadPageAddress>, AppError> {
     let Some((id, post_title)) = post_seen_by(pool, post, Some(reader)).await? else {
         return Ok(None);
@@ -219,12 +228,14 @@ pub async fn thread_page_seen_by(
     Ok(Some(ThreadPageAddress {
         post,
         post_title,
+        order,
         page: page.min(thread.pages_of(COMMENTS_PER_PAGE.into())),
     }))
 }
 
-/// Back to the form `reader` sent, told the `refusal`: the one under a **Comment** on the page that
-/// holds it now, while they still see it and may answer it; else the one at the end of the thread.
+/// Back to the form `reader` sent, told the `refusal`, in the order it was sent from: the one under a
+/// **Comment** on the page that holds it now, while they still see it and may answer it; else the one
+/// at the end of the thread.
 async fn back_to_the_form(
     pool: &PgPool,
     reader: MemberId,
@@ -237,7 +248,7 @@ async fn back_to_the_form(
         // The text is judged first, so a refusal about it says nothing of a Comment Hidden meanwhile.
         && !seen.comment.hidden_or_under_hidden
     {
-        let page = page_that_holds(pool, reader, seen).await?;
+        let page = page_that_holds(pool, reader, seen, form.order).await?;
         let under_it = ThreadForm::Under(number);
         return Ok(writing_outcome::refused(
             &page, under_it, refusal, form.text,
@@ -247,7 +258,7 @@ async fn back_to_the_form(
         (Some(post), _) | (None, SentTo::Post(post)) => post,
         (None, SentTo::Comment(number)) => return Ok(writing_outcome::no_comment(number)),
     };
-    let Some(page) = thread_page_seen_by(pool, reader, post, form.page).await? else {
+    let Some(page) = thread_page_seen_by(pool, reader, post, form.page, form.order).await? else {
         return Ok(writing_outcome::no_post(post));
     };
     let at_the_end = ThreadForm::AtTheEnd;

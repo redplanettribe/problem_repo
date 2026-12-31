@@ -1,12 +1,15 @@
 import type { components, paths } from "../api-types";
+import type { ThreadOrder } from "./comments";
 
-/** Why the API refused a press of the pill, a group of codes that every page with one receives. */
+/** Why the API refused a press of a Post's pill, a group of codes that every page with one receives. */
 export type VoteCode = components["schemas"]["VoteCode"];
 
 /** The kinds of post a Vote is on. */
 export type VotedPost = "Problem" | "Solution";
+/** Everything a Vote is on: a Post of either kind, or a Comment, a Reply or not. */
+export type VotedKind = VotedPost | "Comment";
 
-// Where the pill posts to cast a Vote and to withdraw one, for each kind of post. The browser
+// Where the pill posts to cast a Vote and to withdraw one, for each kind. The browser
 // itself makes those requests, to a path of the site which Next forwards to the API (ADR 0003), so
 // they are not calls made from here; typing them as paths of the contract makes a renamed route a
 // type error.
@@ -19,18 +22,22 @@ const VOTE_PATHS = {
     cast: "/api/v1/solutions/{number}/vote",
     withdraw: "/api/v1/solutions/{number}/vote/withdraw",
   },
+  Comment: {
+    cast: "/api/v1/comments/{number}/vote",
+    withdraw: "/api/v1/comments/{number}/vote/withdraw",
+  },
 } as const satisfies Record<
-  VotedPost,
+  VotedKind,
   Record<"cast" | "withdraw", keyof paths>
 >;
 
-/** Where the pill of the post of kind `post` with the public `number` posts to do `action`. */
+/** Where the pill of the `kind` with the public `number` posts to do `action`. */
 export function votePath(
-  post: VotedPost,
+  kind: VotedKind,
   action: "cast" | "withdraw",
   number: number,
 ): string {
-  return VOTE_PATHS[post][action].replace("{number}", String(number));
+  return VOTE_PATHS[kind][action].replace("{number}", String(number));
 }
 
 /**
@@ -41,3 +48,11 @@ export function votePath(
 export type VotedFrom = Omit<components["schemas"]["VoteForm"], "desde"> & {
   desde: "lista" | "mas-votados" | "inicio";
 };
+
+/**
+ * What the pill of a Comment sends instead: the order the thread was being read in, as the API named
+ * it, since the page the Comment is on is worked out again in that order.
+ */
+export type VotedFromThread = Required<
+  components["schemas"]["CommentVoteForm"]
+> & { orden: ThreadOrder };

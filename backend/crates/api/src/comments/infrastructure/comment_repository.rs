@@ -495,19 +495,19 @@ impl Destination {
     }
 }
 
-/// A **Post** as a **Comment** is judged against it.
-struct FoundPost {
+/// A **Post** as a **Comment** or a **Vote** on one is judged against it.
+pub(super) struct FoundPost {
     id: Uuid,
-    hidden: bool,
+    pub(super) hidden: bool,
 }
 
 /// Locks `post` until the transaction ends, **Hidden** or not, and answers it if it is there.
-async fn lock_post(
+pub(super) async fn lock_post(
     transaction: &mut PgConnection,
     post: PostNumber,
 ) -> Result<Option<FoundPost>, sqlx::Error> {
-    // Shared, so two Comments under one Post do not wait for each other, while a hide or a
-    // removal of the Post waits for both.
+    // Shared, so two Comments under one Post, or Votes on them, do not wait for each other, while a
+    // hide or a removal of the Post waits for them all.
     match post.kind {
         PostKind::Problem => {
             sqlx::query_as!(
@@ -617,7 +617,7 @@ async fn count_replies(transaction: &mut PgConnection, number: i64) -> Result<us
 /// The **Post** of the row numbered `number` and the number of the **Comment** above it, if it is
 /// a **Reply**, or `None` when there is no such row. Neither ever changes, so they are read with
 /// no lock, to know what to lock and in which order.
-async fn place_of(
+pub(super) async fn place_of(
     transaction: &mut PgConnection,
     number: i64,
 ) -> Result<Option<(PostNumber, Option<i64>)>, sqlx::Error> {

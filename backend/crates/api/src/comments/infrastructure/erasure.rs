@@ -1,8 +1,9 @@
 //! Locking a **Comment** with its **Replies**, for whatever changes what becomes of them, and erasing
-//! them within a transaction: what a removal leaves of the rows, as the `domain` crate decides it,
-//! and the records in `removed_comments` (ADR 0022). So go every one under a **Post** within the
-//! transaction that removes it, which the feature of that **Post** owns, and every one of a **Member**
-//! who asks for it within the one in which they leave, which the Members feature owns.
+//! them within a transaction: what a removal leaves of the rows and of the **Votes** on them, as the
+//! `domain` crate decides it, and the records in `removed_comments` (ADR 0022). So go every one
+//! under a **Post** within the transaction that removes it, which the feature of that **Post** owns,
+//! and every one of a **Member** who asks for it within the one in which they leave, which the
+//! Members feature owns.
 
 use std::collections::HashMap;
 
@@ -286,6 +287,15 @@ pub async fn erase_comments_of(
     removed_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let threads = lock_threads_with(transaction, member_id).await?;
+    // At once, since each thread is erased by itself and the Votes they cast go after them all. A
+    // placeholder goes with its last Reply, and may hold some after a rollback.
+    let may_go: Vec<Uuid> = threads
+        .iter()
+        .flat_map(LockedWithReplies::rows)
+        .filter(|row| row.is_placeholder() || row.posted_by == Some(member_id.as_uuid()))
+        .map(|row| row.id)
+        .collect();
+    lock_votes(transaction, &may_go, Some(member_id)).await?;
     let posts = posts_of(transaction, &threads).await?;
     for thread in threads {
         let post = *posts
@@ -298,6 +308,28 @@ pub async fn erase_comments_of(
             .collect();
         erase(transaction, post, &[thread], &theirs, None, removed_at).await?;
     }
+    Ok(())
+}
+
+/// Locks every **Vote** on the rows `comment_ids`, and every one cast by `cast_by`, until the
+/// transaction ends.
+///
+/// In the order of their key: the **Votes** of one **Member** are on **Comments** of many, so a leave,
+/// or a maintainer's removal of theirs, and the removal of a **Comment** at once may both take some,
+/// and two that each held one the other waits for would deadlock.
+pub async fn lock_votes(
+    transaction: &mut PgConnection,
+    comment_ids: &[Uuid],
+    cast_by: Option<MemberId>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT FROM comment_votes WHERE comment_id = ANY($1) OR member_id = $2
+         ORDER BY comment_id, member_id FOR UPDATE",
+        comment_ids,
+        cast_by.map(|member_id| member_id.as_uuid()),
+    )
+    .execute(transaction)
+    .await?;
     Ok(())
 }
 
@@ -366,7 +398,8 @@ pub struct Erased {
 
 /// Removes the ones of `threads`, under `post`, whose numbers `removed` holds, at `removed_at`, for
 /// `reason` when a maintainer does: a record of each is stored, their **Reports** go, and of their
-/// rows stays what [`CommentWithReplies::after_removing`] says. A placeholder is not removed again.
+/// rows and their **Votes** stays what [`CommentWithReplies::after_removing`] says. A placeholder is
+/// not removed again.
 pub async fn erase(
     transaction: &mut PgConnection,
     post: PostNumber,
@@ -378,6 +411,7 @@ pub async fn erase(
     let mut ids = Vec::with_capacity(removed.len());
     let mut placeholders = Vec::new();
     let mut gone = Vec::with_capacity(removed.len());
+    let mut votes_gone = Vec::with_capacity(removed.len());
     for thread in threads {
         for row in thread.rows().filter(|row| removed.contains(&row.number)) {
             let Some(comment) = row.to_record(post)? else {
@@ -390,7 +424,16 @@ pub async fn erase(
         let left = thread.judged().after_removing(removed);
         placeholders.extend(left.placeholder);
         gone.extend(left.gone);
+        let voted = left.votes_gone.iter();
+        votes_gone.extend(voted.filter_map(|number| Some(thread.numbered(*number)?.id)));
     }
+    lock_votes(transaction, &votes_gone, None).await?;
+    sqlx::query!(
+        "DELETE FROM comment_votes WHERE comment_id = ANY($1)",
+        &votes_gone
+    )
+    .execute(&mut *transaction)
+    .await?;
     // By themselves rather than through the reference, which a placeholder's row would keep.
     let reports = sqlx::query!("DELETE FROM reports WHERE comment_id = ANY($1)", &ids)
         .execute(&mut *transaction)

@@ -8,6 +8,8 @@ import { logInToSolutionPath, solutionPath } from "./solutions";
  * a removed one and of a Hidden one, told apart by their `kind`, each with its Replies.
  */
 export type ThreadPage = components["schemas"]["ThreadPage"];
+/** The order a thread reads in: most voted first, the default, or newest first. */
+export type ThreadOrder = components["schemas"]["ThreadOrder"];
 /** A Comment, a Reply or not; `hidden` is true only to its own Member, who alone is sent one. */
 export type Comment = components["schemas"]["Comment"];
 /** A stretch of a Comment's text: plain, or an address that is a link. */
@@ -16,9 +18,14 @@ export type TextPiece = components["schemas"]["TextPiece"];
 export type CommentedPost = components["schemas"]["CommentedPost"];
 /** A Comment as its Member finds it on their own list; `post` is null when they see it no more. */
 export type OwnComment = components["schemas"]["OwnComment"];
+/** One of them, with how many Votes go when they remove it, which the list does not say. */
+export type OwnCommentToRemove = components["schemas"]["OwnCommentToRemove"];
 /** One page of that list, with how many Comments it holds across every page. */
 export type OwnCommentsPage = components["schemas"]["Page_OwnComment"];
-/** One Comment read by its number: its Post, the page of the thread that holds it, its text. */
+/**
+ * One Comment read by its number: its Post, the page of the thread that holds it, its text, and the
+ * Votes stored on it, which only its own Member is told: null to anyone else.
+ */
 export type SingleComment = components["schemas"]["SingleComment"];
 
 /**
@@ -38,6 +45,9 @@ export type CommentEditPageError =
  * limit by the minute is judged only when a Comment is sent, so it is never said here.
  */
 export type CommentingState = components["schemas"]["CommentingState"];
+
+/** The order whose address names none: that of a Comment's own address, and of every page about one. */
+export const DEFAULT_THREAD_ORDER = "votos" satisfies ThreadOrder;
 
 /** The id of the thread on its Post's page, which an address names as its fragment. */
 export const THREAD_ANCHOR = "comentarios";
@@ -102,8 +112,8 @@ export function logInToCommentPath(post: CommentedPost): string {
 
 /**
  * The login page, told to come back to the Comment with the public `answered`, a Reply or not,
- * under `post`: a destination the API keeps, and the one it sends a logged-out Reply to,
- * and a logged-out edit or removal of that Comment.
+ * under `post`: a destination the API keeps, and the one it sends whoever answers that
+ * Comment, votes for it, edits it or removes it while logged out.
  */
 export function logInToReplyPath(
   post: CommentedPost,
@@ -119,24 +129,33 @@ function postPath(post: CommentedPost): string {
 }
 
 /**
- * The address of page `page` of the thread of `post`, which is that of the Post's own page: the
- * bare address for page 1, as in the lists, and `?pagina=N` for any later one.
+ * The address of page `page` of the thread of `post` in `order`, which is that of the Post's own page:
+ * the bare address for page 1 of the default order, as in the lists, with `orden` for the other one and
+ * `pagina` for any later page, as the API writes them.
  */
-export function threadPath(post: CommentedPost, page: number): string {
+export function threadPath(
+  post: CommentedPost,
+  page: number,
+  order: ThreadOrder = DEFAULT_THREAD_ORDER,
+): string {
+  const query = new URLSearchParams();
+  if (order !== DEFAULT_THREAD_ORDER) query.set("orden", order);
+  if (page !== 1) query.set("pagina", String(page));
   const path = postPath(post);
-  return page === 1 ? path : `${path}?pagina=${page}`;
+  return query.size === 0 ? path : `${path}?${query}`;
 }
 
 /**
- * Where the Comment with the public `number` is read now: page `page` of the thread of `post`, at
- * the Comment. The page can change, so an address to keep is `commentPath`.
+ * Where the Comment with the public `number` is read now: page `page` of the thread of `post` in
+ * `order`, at the Comment. The page can change, so an address to keep is `commentPath`.
  */
 export function commentInThreadPath(
   post: CommentedPost,
   page: number,
   number: number,
+  order?: ThreadOrder,
 ): string {
-  return `${threadPath(post, page)}#${commentAnchor(number)}`;
+  return `${threadPath(post, page, order)}#${commentAnchor(number)}`;
 }
 
 /**
@@ -181,9 +200,9 @@ export function ownCommentRemovalFormPath(
 }
 
 /**
- * Page `page` of the thread of `post`, 20 Comments and lines in the place of one oldest first, each
- * with its Replies, or null when the person whose request is being rendered may see no such Post,
- * the API knowing who asks from the cookies the client forwards. The pages are counted for them. A
+ * Page `page` of the thread of `post` in `order`, 20 Comments and lines in the place of one, each
+ * with its Replies, or null when the person whose request is being rendered may see no such Post, the
+ * API knowing who asks from the cookies the client forwards. The pages are counted for them. A
  * page past the last comes with no Comments, and `totalPages` says which the last one is.
  *
  * Only the API's 404 is null; any other failure throws, so the error page renders rather than a
@@ -192,9 +211,10 @@ export function ownCommentRemovalFormPath(
 export async function readThread(
   { kind, number }: Pick<CommentedPost, "kind" | "number">,
   page: number,
+  order: ThreadOrder = DEFAULT_THREAD_ORDER,
 ): Promise<ThreadPage | null> {
   const request = {
-    params: { path: { number }, query: { page } },
+    params: { path: { number }, query: { page, orden: order } },
     cache: "no-store",
   } as const;
   const { data, response } =
@@ -242,12 +262,12 @@ export async function readOwnComments(
 }
 
 /**
- * The Comment with the public `number` as that list has it, or null when the Member logged in wrote
- * none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
+ * The Comment with the public `number` as that list has it, with its Votes, or null when the Member
+ * logged in wrote none with it. Only the API's 404 is null; any other failure throws, as `readThread`.
  */
 export async function readOwnComment(
   number: number,
-): Promise<OwnComment | null> {
+): Promise<OwnCommentToRemove | null> {
   const { data, response } = await api.GET("/api/v1/me/comments/{number}", {
     params: { path: { number } },
     cache: "no-store",

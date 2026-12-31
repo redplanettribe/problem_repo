@@ -26,7 +26,8 @@ pub enum SolutionPageError {
     Vote(VoteCode),
     /// What its poster sent would change a **Hidden** **Solution**.
     Edit(HiddenPostCode),
-    /// A **Comment** was not written, which the form it was sent from says.
+    /// A **Comment** was not written, which the form it was sent from says, or a **Vote** on one was
+    /// neither cast nor withdrawn, which the head of the thread says.
     Comment(CommentCode),
 }
 

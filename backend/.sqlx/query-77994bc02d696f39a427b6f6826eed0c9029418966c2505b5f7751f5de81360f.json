@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM comment_votes WHERE comment_id = ANY($1) OR member_id = $2\n         ORDER BY comment_id, member_id FOR UPDATE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77994bc02d696f39a427b6f6826eed0c9029418966c2505b5f7751f5de81360f"
+}

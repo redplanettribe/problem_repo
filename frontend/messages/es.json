@@ -85,7 +85,7 @@
     "tags": "Etiquetas:"
   },
   "Vote": {
-    "cast": "{post, select, Solution {Votar: merece usarse} other {Votar}}",
+    "cast": "{kind, select, Solution {Votar: merece usarse} Comment {Votar: merece leerse} other {Votar}}",
     "withdraw": "Quitar mi voto",
     "label": "{action} ({count, plural, one {# voto} other {# votos}})",
     "count": "{count, plural, one {# voto} other {# votos}}",
@@ -522,6 +522,11 @@
   },
   "CommentThread": {
     "title": "{count, plural, one {# comentario} other {# comentarios}}",
+    "order": {
+      "label": "Orden de los comentarios",
+      "mostVoted": "Más votados",
+      "newest": "Más recientes"
+    },
     "postedByNobody": "alguien que dejó el sitio",
     "removed": "Comentario eliminado",
     "unavailable": "Este comentario no está disponible",
@@ -583,7 +588,7 @@
   },
   "CommentRemovalPage": {
     "title": "¿Eliminar este comentario?",
-    "consequences": "{replies, plural, =0 {} one {Tiene # respuesta, que se queda. } other {Tiene # respuestas, que se quedan. }}No se puede deshacer."
+    "consequences": "{replies, plural, =0 {} one {Tiene # respuesta, que se queda. } other {Tiene # respuestas, que se quedan. }}{votes, plural, =0 {} one {Tiene # voto, que se borra. } other {Tiene # votos, que se borran. }}No se puede deshacer."
   },
   "OwnCommentsPage": {
     "title": "Tus comentarios",
@@ -761,7 +766,7 @@
   "ConsentPage": {
     "title": "Actualizamos el aviso de privacidad",
     "greeting": "Hola, {username}. Cambiamos el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>: {change}. Para seguir entrando necesitamos que lo aceptes.",
-    "change": "ahora los Miembros pueden escribir comentarios, y más adelante podrán votar por ellos, mencionar a otros Miembros y recibir notificaciones en el sitio",
+    "change": "ahora los Miembros pueden escribir comentarios y votar por ellos, y más adelante podrán mencionar a otros Miembros y recibir notificaciones en el sitio",
     "accepts": "Acepto el Aviso de privacidad vigente. Mi nombre de usuario, lo que publique, mis comentarios y mi página pública son visibles para cualquier persona, y otros Miembros pueden mencionarme.",
     "submit": "Aceptar y seguir",
     "decline": "No acepto",
@@ -776,7 +781,7 @@
     "intro": "Este aviso explica qué datos personales tuyos trata Problem Repository, para qué y qué puedes hacer al respecto. Contiene todo lo que pide el artículo 12 de la Ley Orgánica de Protección de Datos Personales de Ecuador. Vale para los Miembros y, en la sección «Si no eres Miembro», para quien envía un reporte o aparece en algo que publicó otra persona.",
     "summary": {
       "title": "En pocas palabras",
-      "body": "<ul><li>Puedes leer todo el sitio sin entrar.</li><li>Si entras, guardamos tu correo. Solo lo usamos para enviarte códigos de acceso, y no se muestra en el sitio.</li><li>Al hacerte Miembro eliges un nombre de usuario. Ese nombre es público: se muestra junto a lo que publiques y a tus comentarios, y otros Miembros pueden mencionarte con él.</li><li>Lo que publiques (problemas, soluciones y fotos) y tus comentarios son públicos y cualquiera puede verlos. Los buscadores pueden mostrarlos.</li><li>Tienes una página pública con tu nombre de usuario y lo que publicaste. No la ofrecemos a los buscadores y desaparece en el momento si dejas el sitio.</li><li>Tu foto de perfil se muestra en tu página pública y junto a tus comentarios.</li><li>De tus fotos guardamos solo una copia limpia, sin la ubicación ni los demás datos del archivo.</li><li>Tus votos no se muestran: solo se ve el total.</li><li>Puedes eliminar lo que publicaste y tus comentarios cuando quieras, y se borran en el momento. Si dejas el sitio, se quedan sin tu nombre y ya no podrás eliminarlos, salvo que al irte pidas que borremos todos tus comentarios.</li><li>Para ser Miembro tienes que tener 15 años o más.</li><li>No vendemos tus datos, no mostramos publicidad y lo único que te enviamos por correo son los códigos de acceso y las respuestas a lo que nos escribas.</li><li>Los votos en los comentarios, las menciones y las notificaciones todavía no están en el sitio. Este aviso ya los explica para no pedirte otra vez que lo aceptes cuando lleguen.</li><li>Tus datos se guardan en Estados Unidos, con empresas que trabajan para nosotros: Sevalla, Amazon y Cloudflare.</li><li>Puedes dejar el sitio cuando quieras, por tu cuenta, y borramos tus datos en el momento, salvo lo que dice el punto sobre bloqueos.</li><li>Si bloqueamos tu acceso para publicar por abuso, guardamos una huella cifrada de tu correo hasta por 1 año, aunque dejes el sitio, para que el bloqueo siga.</li><li>Si no eres Miembro y algo publicado aquí tiene datos tuyos, puedes reportarlo o escribirnos y lo ocultamos mientras lo revisamos.</li><li>Si tienes dudas o quieres ejercer tus derechos, escríbenos a <contact>{email}</contact>.</li></ul>"
+      "body": "<ul><li>Puedes leer todo el sitio sin entrar.</li><li>Si entras, guardamos tu correo. Solo lo usamos para enviarte códigos de acceso, y no se muestra en el sitio.</li><li>Al hacerte Miembro eliges un nombre de usuario. Ese nombre es público: se muestra junto a lo que publiques y a tus comentarios, y otros Miembros pueden mencionarte con él.</li><li>Lo que publiques (problemas, soluciones y fotos) y tus comentarios son públicos y cualquiera puede verlos. Los buscadores pueden mostrarlos.</li><li>Tienes una página pública con tu nombre de usuario y lo que publicaste. No la ofrecemos a los buscadores y desaparece en el momento si dejas el sitio.</li><li>Tu foto de perfil se muestra en tu página pública y junto a tus comentarios.</li><li>De tus fotos guardamos solo una copia limpia, sin la ubicación ni los demás datos del archivo.</li><li>Tus votos no se muestran: solo se ve el total.</li><li>Puedes eliminar lo que publicaste y tus comentarios cuando quieras, y se borran en el momento. Si dejas el sitio, se quedan sin tu nombre y ya no podrás eliminarlos, salvo que al irte pidas que borremos todos tus comentarios.</li><li>Para ser Miembro tienes que tener 15 años o más.</li><li>No vendemos tus datos, no mostramos publicidad y lo único que te enviamos por correo son los códigos de acceso y las respuestas a lo que nos escribas.</li><li>Las menciones y las notificaciones todavía no están en el sitio. Este aviso ya las explica para no pedirte otra vez que lo aceptes cuando lleguen.</li><li>Tus datos se guardan en Estados Unidos, con empresas que trabajan para nosotros: Sevalla, Amazon y Cloudflare.</li><li>Puedes dejar el sitio cuando quieras, por tu cuenta, y borramos tus datos en el momento, salvo lo que dice el punto sobre bloqueos.</li><li>Si bloqueamos tu acceso para publicar por abuso, guardamos una huella cifrada de tu correo hasta por 1 año, aunque dejes el sitio, para que el bloqueo siga.</li><li>Si no eres Miembro y algo publicado aquí tiene datos tuyos, puedes reportarlo o escribirnos y lo ocultamos mientras lo revisamos.</li><li>Si tienes dudas o quieres ejercer tus derechos, escríbenos a <contact>{email}</contact>.</li></ul>"
     },
     "details": {
       "title": "El aviso completo"
