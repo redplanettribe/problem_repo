@@ -307,6 +307,7 @@ The **Privacy notice** is `frontend/app/privacidad/page.tsx`, with its text in `
 Which kind of change you make decides what else the pull request touches.
 
 A change that only fixes wording, such as a typo or a clearer sentence, moves `EFFECTIVE_FROM` in that page, the date behind "Vigente desde", and nothing else.
+Taking out of it that a feature has not arrived, once it has, is such a change; it also rewrites `ConsentPage.change` in `frontend/messages/es.json` when that sentence says the feature is still to come, and leaves `CHANGED_ON` as it is.
 
 A material change, which is a new purpose, a new kind of data or a new recipient, also asks every **Member** to accept the notice again, so in the same pull request:
 

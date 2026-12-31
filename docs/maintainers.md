@@ -103,7 +103,7 @@ What stays is a record with no content: the number, that it was a **Problem**, w
 The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
 The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
 
-The command's log line is its output: the number, the reason and how many **Comments**, **Votes**, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted, never the text.
+The command's log line is its output: the number, the reason and how many **Comments**, **Votes**, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted and the **Votes** on them not, never the text.
 It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a reason it cannot read is refused before it connects to the database.
 
 A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
@@ -121,7 +121,7 @@ The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many **Comments**, **Votes**, statements, **Reports** and **Images** went with it, the **Reports** about those **Comments** counted and the **Votes** on them not, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -472,6 +472,7 @@ The number is the last one in the **Comment's** address, `/problemas/<address>/c
 From the next request only the **Member** it is **posted by** reads it, in its place, marked "Oculto" and with the address to write to if they think it a mistake.
 To everyone else, whoever posted the **Post** included, its address answers `404`, and the thread says "Este comentario no está disponible" in its place while a **Reply** under it is in view, and nothing otherwise.
 It leaves the thread's count of **Comments**, still counts toward its **Member's** caps and toward the 100 **Replies** of the **Comment** above it, and takes no **Reply** until it is shown again.
+Its **Votes** are kept but shown to nobody, and nobody casts or withdraws one until then; meanwhile its place in the thread is that of a **Comment** with none.
 
 - **Without `--with-replies`** the **Replies** under it stay as they are, since they are other **Members'** words.
 - **`hide --with-replies`** hides them too, with the same reason and note; one that was already **Hidden** keeps its own.

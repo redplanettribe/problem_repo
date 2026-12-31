@@ -41,6 +41,9 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
 - **Comments and Replies.**
   A **Member** writes a **Comment** under a **Problem** or a **Solution**, or a **Reply** to one, and edits and removes theirs; anyone reads the thread at the foot of the page, and every card counts its **Comments**.
   A **Member** finds all of theirs on a private list, and may remove them all as they leave; anyone can report a **Comment**, and a maintainer can hide it or remove it ([spec #480](https://github.com/redplanettribe/problem_repo/issues/480)).
+- **Votes on Comments.**
+  A **Member** gives a **Comment**, or a **Reply**, a **Vote**, which says it deserves to be read, and withdraws it from the same place.
+  A thread opens with its most voted **Comments**, and a link reads it newest first instead ([spec #516](https://github.com/redplanettribe/problem_repo/issues/516)).
 
 ## Now
 
@@ -50,7 +53,6 @@ Nothing is being built: the next entry becomes work when a maintainer writes its
 
 Committed, and built in this order now that the site is open for posting.
 
-- **Votes on Comments**: a **Member's** mark that a **Comment** deserves to be read; a thread then opens with the most voted.
 - **Mentions and Notifications**: a **Member** names another in a **Comment** with `@` and their **Username**, and the site tells a **Member** when somebody mentions them, replies to them or comments on their **Post**, or when a **Solution** addresses their **Problem**.
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 

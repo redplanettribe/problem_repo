@@ -2255,7 +2255,7 @@ pass
 check "logged out, the Privacy notice says which features have not arrived yet, and the Posting rules say what a good Comment is"
 put_session_aside
 open_page /privacidad
-expect_page '<li>Los votos en los comentarios, las menciones y las notificaciones todavía no están en el sitio.' 'line on what has not arrived yet'
+expect_page '<li>Las menciones y las notificaciones todavía no están en el sitio. Este aviso ya las explica' 'line on what has not arrived yet'
 open_page /normas
 expect_page '>Qué es un buen comentario</h2><p>Un buen comentario ayuda a entender el Problema o a mejorar la Solución' 'section "Qué es un buen comentario"'
 take_session_back
@@ -5592,7 +5592,7 @@ pass
 check "the same Member is told what changed in the Privacy notice, is refused with the box unticked, accepts it, and is not asked again"
 open_page "${COMMENTED_PROBLEM}"
 [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${COMMENTED_PROBLEM} sent a Member on an older consent to ${E2E_PAGE}"
-expect_page ': ahora los Miembros pueden escribir comentarios, y más adelante podrán votar por ellos, mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
+expect_page ': ahora los Miembros pueden escribir comentarios y votar por ellos, y más adelante podrán mencionar a otros Miembros y recibir notificaciones en el sitio. Para seguir' 'sentence of what changed'
 expect_page "${WHAT_IS_PUBLIC}" "box that says the Comments are public and others can mention them"
 expect_page '<a href="/perfil/dejar">No acepto</a>' 'link "No acepto"'
 read_form accepts_privacy_notice
