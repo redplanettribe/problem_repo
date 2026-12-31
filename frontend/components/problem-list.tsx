@@ -64,7 +64,7 @@ export async function ProblemList({
               </Heading>
               {!problem.hidden && (
                 <VotePill
-                  post="Problem"
+                  kind="Problem"
                   on={problem}
                   loggedIn={loggedIn}
                   from={from}

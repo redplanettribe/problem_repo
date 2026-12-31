@@ -198,7 +198,7 @@ export default async function SolutionPage({
           {/* Pressed here, the pill sends no `desde`, so the API answers back on this page. */}
           {!solution.hidden && (
             <VotePill
-              post="Solution"
+              kind="Solution"
               on={solution}
               loggedIn={member !== null}
               loginPath={logInToSolutionPath(solution.number)}

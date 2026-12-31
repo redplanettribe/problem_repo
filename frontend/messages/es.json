@@ -85,7 +85,7 @@
     "tags": "Etiquetas:"
   },
   "Vote": {
-    "cast": "{post, select, Solution {Votar: merece usarse} other {Votar}}",
+    "cast": "{kind, select, Solution {Votar: merece usarse} Comment {Votar: merece leerse} other {Votar}}",
     "withdraw": "Quitar mi voto",
     "label": "{action} ({count, plural, one {# voto} other {# votos}})",
     "count": "{count, plural, one {# voto} other {# votos}}",

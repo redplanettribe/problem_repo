@@ -13,6 +13,7 @@ import {
   ReplyForm,
 } from "@/components/comment-forms";
 import { PageLinks } from "@/components/page-links";
+import { VotePill } from "@/components/vote-pill";
 import { VoteRefusedNotice } from "@/components/vote-refused-notice";
 import {
   type Comment,
@@ -22,6 +23,7 @@ import {
   commentRemovalFormPath,
   type CommentedPost,
   type CommentingState,
+  logInToReplyPath,
   THREAD_ANCHOR,
   type ThreadPage,
   threadPath,
@@ -94,6 +96,9 @@ function whatCloses(
  * Reply in view is a line in its place, with no name, Avatar, date or action, and so is a Hidden one,
  * to everyone but its own Member.
  *
+ * Under each Comment anyone may read stands its pill, whatever closes the forms: pressing it is what
+ * tells a Blocked Member, or one on an older consent, that no Vote was cast.
+ *
  * "Responder" under each Comment unfolds the form that answers it. A block, a limit and a Comment with
  * 100 Replies put their sentence in the place of each form they close. To a Member on an older consent,
  * who reads the page of a Post they posted, the one at the end asks to accept the Privacy notice in
@@ -137,6 +142,19 @@ export async function CommentThread({
       refused: cameBack,
     };
   };
+  const pill = (comment: Comment) => {
+    // The API tells no count where nobody votes: a Hidden Comment, and any under a Hidden Post.
+    if (comment.votes === null) return null;
+    return (
+      <VotePill
+        kind="Comment"
+        on={{ ...comment, votes: comment.votes }}
+        loggedIn={commenting !== null}
+        from={{ orden: thread.order }}
+        loginPath={logInToReplyPath(post, comment.number)}
+      />
+    );
+  };
   const replyForm = async (number: number, place: ThreadPlace) => {
     if (!answerable.has(number)) return null;
     if (commenting === null && repliesTakenAt(place) === "open") {
@@ -175,6 +193,7 @@ export async function CommentThread({
                   post={post}
                   page={page}
                   comment={place}
+                  pill={pill(place)}
                   replyForm={replyForm(place.number, place)}
                 />
               ) : (
@@ -188,6 +207,7 @@ export async function CommentThread({
                         post={post}
                         page={page}
                         comment={reply}
+                        pill={pill(reply)}
                         replyForm={replyForm(reply.number, place)}
                       />
                     </li>
@@ -209,18 +229,20 @@ export async function CommentThread({
 }
 
 // A Comment or a Reply of the thread, with what may be done with it. A Hidden one, or one under a
-// Hidden Post, which only its own Member or the Post's poster reads, offers no Report and no edit: the
-// API takes neither. "Editar" shows to a Blocked Member too, as on a Post: its page says the block.
+// Hidden Post, which only its own Member or the Post's poster reads, offers no pill, no Report and no
+// edit: the API takes none of them. "Editar" shows to a Blocked Member too, as on a Post: its page says the block.
 // "Eliminar" stands under each of the reader's own, whatever its state.
 async function CommentInThread({
   post,
   page,
   comment,
+  pill,
   replyForm,
 }: {
   post: ThreadPost;
   page: number;
   comment: Comment;
+  pill: ReactNode;
   replyForm: Promise<ReactNode>;
 }) {
   const [t, form] = await Promise.all([
@@ -234,6 +256,7 @@ async function CommentInThread({
       <CommentBody post={post} page={page} comment={comment} />
       {(form !== null || reportable || comment.postedByMe) && (
         <div className="comment-actions">
+          {pill}
           {form}
           {/* None is fetched ahead: a page may hold hundreds, and few are ever followed. */}
           {editable && (
