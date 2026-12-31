@@ -1075,7 +1075,8 @@ crates/api/src/
                            tag_wait_in_query), as one posted with a new Problem shares
                            earlier_post, judge_new_problem, store_problem, log_problem_posted,
                            duplicate_in_query, and as their Votes share VoteForm,
-                           VoteAction, PillPressed, VoteFound and cast_failed; addressed_by and
+                           PillPressed, VoteFound and cast_failed; VoteAction, which the Votes on
+                           Solutions and on Comments share; addressed_by and
                            addressed_by_each, the Problems a Solution addresses, and
                            lock_visible_problem; PgPostRepository, which tells the Solutions'
                            stop_addressing whether a Solution is there and their cleanup
@@ -1155,8 +1156,9 @@ crates/api/src/
                            Hidden, the re-consent page, the login page or the bare number
       removal_outcome.rs   where the browser is sent after pressing "Sí, eliminar": the home page,
                            the login page or the bare number
-      voting.rs            what the vote routes of both kinds share: VoteAction, cast or
-                           withdraw, and PillPressed, which builds what the feature's use case is
+      voting.rs            what the vote routes share: VoteAction, cast or withdraw, which those
+                           of a Comment take too, and, for both kinds of post alone,
+                           PillPressed, which builds what the feature's use case is
                            asked and turns its answer into the browser's next page, logging a Blocked Member's
                            refusal
       vote_outcome.rs      where the browser is sent after pressing the pill of either kind: back
