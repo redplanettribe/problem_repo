@@ -5095,6 +5095,7 @@ age_comments 15
 expect_page "<a href=\"${commented_solution}/comentarios/${solution_comment}/eliminar\">Eliminar</a>" "\"Eliminar\" of the Comment ${solution_comment}"
 expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. No se puede deshacer."
 store_votes_on_comment "${solution_comment}" vecina tendera
+expect_comment_removal "/perfil/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. Tiene 2 votos, que se borran. No se puede deshacer."
 expect_comment_removal "${commented_solution}/comentarios/${solution_comment}" "Tiene 1 respuesta, que se queda. Tiene 2 votos, que se borran. No se puede deshacer."
 expect_page "<a href=\"${commented_solution}#comentario-${solution_comment}\">Cancelar</a>" '"Cancelar" back to the Comment'
 read_form post
@@ -5108,6 +5109,7 @@ expect_page '<p class="comment-gone">Comentario eliminado</p>' 'line "Comentario
 [[ "${E2E_BODY}" != *'<a '* && "${E2E_BODY}" != *'<time'* && "${E2E_BODY}" != *'avatar-circle'* ]] ||
     fail "the place of the Comment ${solution_comment} shows a link, a date or an Avatar"
 store_votes_on_comment "${solution_reply}" vecina
+expect_comment_removal "/perfil/comentarios/${solution_reply}" "Tiene 1 voto, que se borra. No se puede deshacer."
 expect_comment_removal "${commented_solution}/comentarios/${solution_reply}" "Tiene 1 voto, que se borra. No se puede deshacer."
 read_form post
 press

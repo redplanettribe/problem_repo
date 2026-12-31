@@ -726,9 +726,9 @@ async fn read_own_comments(
     Ok(Json(comments))
 }
 
-/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how many
-/// Votes go with it, for the page that confirms removing it from there: one under a Hidden Post somebody else posted is read here and
-/// nowhere else.
+/// One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how
+/// many Votes go with it, for the page that confirms removing it from there: one under a Hidden Post
+/// somebody else posted is read here and nowhere else.
 #[utoipa::path(
     get,
     path = "/me/comments/{number}",

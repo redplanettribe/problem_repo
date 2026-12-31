@@ -36,9 +36,9 @@ export function CommentRemoval({
 }
 
 /**
- * What both confirmation pages show: how many Replies stay and how many Votes go, when there are any, that
- * removing cannot be undone, and the Comment itself, as `children`, so its Member sees it is the one they meant. Opening it
- * changes nothing; "Sí, eliminar" does.
+ * What both confirmation pages show: how many Replies stay and how many Votes go, when there are any,
+ * that removing cannot be undone, and the Comment itself, as `children`, so its Member sees it is the
+ * one they meant. Opening it changes nothing; "Sí, eliminar" does.
  */
 export async function CommentRemovalConfirmation({
   number,

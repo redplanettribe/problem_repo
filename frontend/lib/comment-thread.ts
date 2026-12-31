@@ -278,7 +278,7 @@ export const removableCommentAt = cache(
     ]);
     const { post, page, comment, replyCount, storedVotes } = shown;
     if (!member) redirect(logInToReplyPath(post, comment.number));
-    // The API tells the count to its own Member, so it is null only with the first.
+    // The API tells its own Member the count, unless it was removed meanwhile.
     if (!comment.postedByMe || storedVotes === null) notFound();
     return { post, page, comment, replyCount, storedVotes };
   },

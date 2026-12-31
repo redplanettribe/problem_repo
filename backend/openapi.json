@@ -1372,7 +1372,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how many\nVotes go with it, for the page that confirms removing it from there: one under a Hidden Post somebody else posted is read here and\nnowhere else.",
+        "summary": "One of the Comments the logged-in Member wrote, a Reply or not, as their list has it and with how\nmany Votes go with it, for the page that confirms removing it from there: one under a Hidden Post\nsomebody else posted is read here and nowhere else.",
         "operationId": "readOwnComment",
         "parameters": [
           {

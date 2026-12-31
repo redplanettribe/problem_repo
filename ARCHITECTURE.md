@@ -2063,8 +2063,8 @@ frontend/
                            edit page of one, with the field and what stands in the place of a
                            closed form taken from those, and the copy of its own codes;
                            comment-removal.tsx, the page that confirms removing one, with how
-                           many Replies stay, how many Votes go and the Comment, from its thread or from its
-                           Member's own list; own-comment-byline.tsx, the line over one on that
+                           many Replies stay, how many Votes go and the Comment, from its
+                           thread or from its Member's own list; own-comment-byline.tsx, the line over one on that
                            list, with its Post's title and its date;
                            comment-count.tsx, how
                            many Comments a Post has, on its card, a link to its thread;
