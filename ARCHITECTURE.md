@@ -2061,8 +2061,8 @@ frontend/
                            /perfil; avatar-circle.tsx, the smaller one of the Member menu and of
                            each Comment, or the first letter of the Username without one (ADR
                            0021); comment-thread.tsx, a page of the thread of a Post of either
-                           kind, the links to its two orders, which its page links, dates and
-                           forms keep, its Comments with their Replies, a Hidden one marked "Oculto"
+                           kind, the links to its two orders, which its page links, dates,
+                           pills and forms keep, its Comments with their Replies, a Hidden one marked "Oculto"
                            to its own Member, and the line where one was removed or is not
                            available, with its pill and "Reportar" under each that anyone may see and "Editar" under
                            the reader's own, "Eliminar" under those in any state, that one was

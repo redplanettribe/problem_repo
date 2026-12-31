@@ -62,9 +62,10 @@
 # 1, and withdrawn; those an earlier run that failed left are forgotten when a run starts, since the
 # lists by Votes are read in the seed's order.
 #
-# Those on Comments are cast by the first Member on the Comment 1, the Reply 2 and the Comments 48 and 29,
-# each on the second page of its thread in one of its orders, and withdrawn, and are forgotten when a run starts in the same way, since a
-# thread is read in the order of its Votes. A Member logs in from the pill of the Reply 2.
+# Those on Comments are cast by the first Member on the Comment 1, the Reply 2 and the Comments 48 and
+# 29, which are on the second page of their thread most voted first and newest first, and withdrawn, and
+# are forgotten when a run starts in the same way, since a thread is read in the order of its Votes. A
+# Member logs in from the pill of the Reply 2.
 #
 # The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
 # check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.

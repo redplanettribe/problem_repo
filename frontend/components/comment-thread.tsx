@@ -92,10 +92,11 @@ function whatCloses(
 
 /**
  * One page of the thread at the foot of a Post's page: how many Comments it has, the links to its two
- * orders once it has any, that one was just written, edited or removed, or that a Blocked Member's Vote
- * on one was not counted, those of the page in the order the API answers, each with its Replies indented
- * under it, the page links, and the form that writes one. Its links and its forms keep that order, but
- * those that lead to a page about one Comment, which returns in the default one. A Post with no Comments
+ * orders once anything stands in it, a line in the place of a Comment included, that one was just
+ * written, edited or removed, or that a Blocked Member's Vote on one was not counted, those of the
+ * page in the order the API answers, each with its Replies indented under it, the page links, and the
+ * form that writes one. Its page links, its dates and its forms keep that order; the links to log in
+ * and to a page about one Comment, which return in the default one, do not. A Post with no Comments
  * shows the form too. A removed Comment with a Reply in view is a line in its place, with no name,
  * Avatar, date or action, and so is a Hidden one, to everyone but its own Member.
  *

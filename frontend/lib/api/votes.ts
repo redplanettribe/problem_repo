@@ -1,4 +1,5 @@
 import type { components, paths } from "../api-types";
+import type { ThreadOrder } from "./comments";
 
 /** Why the API refused a press of a Post's pill, a group of codes that every page with one receives. */
 export type VoteCode = components["schemas"]["VoteCode"];
@@ -54,4 +55,4 @@ export type VotedFrom = Omit<components["schemas"]["VoteForm"], "desde"> & {
  */
 export type VotedFromThread = Required<
   components["schemas"]["CommentVoteForm"]
-> & { orden: components["schemas"]["ThreadOrder"] };
+> & { orden: ThreadOrder };
